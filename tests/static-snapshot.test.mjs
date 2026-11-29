@@ -114,14 +114,23 @@ test('snapshot table rounds displayed numeric values to two decimals without cha
 test('snapshot value cell shows a localized revision label only when the snapshot item has a revision', async () => {
   const brent = snapshot.items.find(item => item.ticker === 'BZ=F');
   assert.ok(brent, 'Brent fixture is present');
-  const fixtures = [
-    { name: 'without revision', data: structuredClone(snapshot), hasRevision: false },
-    { name: 'pending revision', data: structuredClone(snapshot), hasRevision: true },
-  ];
-  fixtures[1].data.items.find(item => item.ticker === 'BZ=F').revision = {
+  const withoutRevision = structuredClone(snapshot);
+  const brentWithoutRevision = withoutRevision.items.find(item => item.ticker === 'BZ=F');
+  // The refresh runner tests a live snapshot, which may already contain an audit revision.
+  // Remove it explicitly so this fixture always exercises the no-annotation case.
+  delete brentWithoutRevision.revision;
+
+  const withPendingRevision = structuredClone(snapshot);
+  const brentWithPendingRevision = withPendingRevision.items.find(item => item.ticker === 'BZ=F');
+  // Inject this fixture's revision unconditionally; never inherit it from the live snapshot.
+  brentWithPendingRevision.revision = {
     status: 'pending review', originalValue: brent.value, revisedValue: '90.8399963379',
     deltaPct: -4.81978833, source: 'Yahoo Finance',
   };
+  const fixtures = [
+    { name: 'without revision', data: withoutRevision, hasRevision: false },
+    { name: 'pending revision', data: withPendingRevision, hasRevision: true },
+  ];
 
   for (const fixture of fixtures) {
     const { dom, cleanup } = await renderSnapshotFixture(fixture.data);
