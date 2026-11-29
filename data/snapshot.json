@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "exportedAt": "2026-11-29T05:00:15.983563Z",
+  "exportedAt": "2026-11-29T09:00:17.355318Z",
   "items": [
     {
       "ticker": "BZ=F",
@@ -8,6 +8,16 @@
       "value": "95.4400024414",
       "unit": "USD за баррель",
       "observedAt": "2026-11-27",
+      "revision": {
+        "status": "pending review",
+        "originalValue": "95.4400024414",
+        "revisedValue": "90.8399963379",
+        "deltaPct": -4.81978833,
+        "source": "Yahoo Finance",
+        "firstSeenAt": "2026-11-27T05:20:09.635247+00:00",
+        "revisionSeenAt": "2026-11-29T05:20:13.976698+00:00",
+        "note": "Closed daily close changed by -4.8198%; canonical value retained pending review."
+      },
       "basis": "Дневное наблюдение Yahoo Finance BZ=F, дата торговой сессии без времени; текущий незакрытый день исключён. Не спотовая цена Brent.",
       "source": {
         "name": "Yahoo Finance",
@@ -31,7 +41,7 @@
       "instrument": "Золото, спот XAU/USD",
       "value": "3650.0000000000",
       "unit": "USD за тройскую унцию",
-      "observedAt": "2026-11-29T04:59:57.000000Z",
+      "observedAt": "2026-11-29T08:59:58.000000Z",
       "basis": "Последнее сохранённое наблюдение gold-api.com за UTC-сутки; не официальный close. Время наблюдения взято из price_timestamp в Supabase. Точность числа сохранена из базы.",
       "source": {
         "name": "gold-api.com",
@@ -111,5 +121,5 @@
       }
     ]
   },
-  "lastSuccessfulHeartbeatAt": "2026-11-29T05:00:18.019Z"
+  "lastSuccessfulHeartbeatAt": "2026-11-29T09:00:19.224Z"
 }
