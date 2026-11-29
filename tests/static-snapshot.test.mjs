@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir, mkdtemp, rm, copyFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { JSDOM } from 'jsdom';
@@ -10,6 +13,43 @@ import { formatObservationTimestamp } from '../src/lib/dateDisplay.mjs';
 const exec = promisify(execFile);
 const root = new URL('../', import.meta.url);
 const snapshot = JSON.parse(await readFile(new URL('data/snapshot.json', root), 'utf8'));
+
+const revisionLabelFor = item =>
+  `Значение за дату пересмотрено источником${item.revision?.status === 'pending review' ? ' · ожидает проверки' : ''}`;
+
+function assertSnapshotValueCell(cell, item) {
+  const expectedValue = Number(item.value).toFixed(2);
+  assert.ok(cell.textContent.startsWith(expectedValue), `numeric text begins with ${expectedValue}`);
+  assert.equal(cell.firstChild?.nodeType, 3, 'the renderer keeps the formatted number in its own leading text node');
+  assert.equal(cell.firstChild.nodeValue, expectedValue, 'the formatted numeric text is exact');
+
+  const revisionLabel = cell.querySelector('.static-snapshot__revision');
+  if (item.revision) {
+    assert.ok(revisionLabel, 'revision annotation is rendered when snapshot item has a revision');
+    assert.equal(revisionLabel.textContent, revisionLabelFor(item));
+  } else {
+    assert.equal(revisionLabel, null, 'revision annotation is absent when snapshot item has no revision');
+  }
+}
+
+async function renderSnapshotFixture(fixture) {
+  const dir = await mkdtemp(join(tmpdir(), 'snapshot-revision-fixture-'));
+  try {
+    for (const path of ['scripts', 'src/lib', 'data']) await mkdir(join(dir, path), { recursive: true });
+    for (const path of ['scripts/static-document.mjs', 'src/lib/pageDescriptions.json', 'src/lib/methodology.json', 'src/lib/dateDisplay.mjs']) {
+      await copyFile(new URL(`../${path}`, import.meta.url), join(dir, path));
+    }
+    await writeFile(join(dir, 'data/snapshot.json'), JSON.stringify(fixture));
+    const moduleUrl = pathToFileURL(join(dir, 'scripts/static-document.mjs'));
+    moduleUrl.searchParams.set('fixture', `${Date.now()}-${Math.random()}`);
+    const { staticDocument: render } = await import(moduleUrl.href);
+    const dom = new JSDOM(render(''));
+    return { dom, cleanup: () => rm(dir, { recursive: true, force: true }) };
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true });
+    throw error;
+  }
+}
 
 test('home snapshot preserves all supplied values, dates, units, source links and observation basis without JS', () => {
   const dom = new JSDOM(staticDocument(''));
@@ -48,7 +88,7 @@ test('home snapshot preserves all supplied values, dates, units, source links an
     const row = rows[index];
     assert.equal(row.querySelector('th[scope="row"]').textContent, `${item.ticker} — ${item.instrument}`);
     const cells = row.querySelectorAll('td');
-    assert.equal(cells[0].textContent, Number(item.value).toFixed(2));
+    assertSnapshotValueCell(cells[0], item);
     assert.equal(cells[1].textContent, item.unit);
     assert.equal(cells[2].querySelector('time').getAttribute('datetime'), item.observedAt);
     assert.equal(cells[2].textContent, formatObservationTimestamp(item.observedAt));
@@ -64,11 +104,39 @@ test('home snapshot preserves all supplied values, dates, units, source links an
 
 test('snapshot table rounds displayed numeric values to two decimals without changing stored source precision', () => {
   const dom = new JSDOM(staticDocument(''));
-  const values = [...dom.window.document.querySelectorAll('[aria-labelledby="static-snapshot-title"] tbody tr td:first-of-type')]
-    .map(cell => cell.textContent);
-  assert.deepEqual(values, snapshot.items.map(item => Number(item.value).toFixed(2)));
+  const cells = [...dom.window.document.querySelectorAll('[aria-labelledby="static-snapshot-title"] tbody tr td:first-of-type')];
+  assert.equal(cells.length, snapshot.items.length);
+  snapshot.items.forEach((item, index) => assertSnapshotValueCell(cells[index], item));
   assert.ok(snapshot.items.every(item => /^\d+\.\d{2,}$/.test(item.value)), 'source strings retain their full decimal precision');
   dom.window.close();
+});
+
+test('snapshot value cell shows a localized revision label only when the snapshot item has a revision', async () => {
+  const brent = snapshot.items.find(item => item.ticker === 'BZ=F');
+  assert.ok(brent, 'Brent fixture is present');
+  const fixtures = [
+    { name: 'without revision', data: structuredClone(snapshot), hasRevision: false },
+    { name: 'pending revision', data: structuredClone(snapshot), hasRevision: true },
+  ];
+  fixtures[1].data.items.find(item => item.ticker === 'BZ=F').revision = {
+    status: 'pending review', originalValue: brent.value, revisedValue: '90.8399963379',
+    deltaPct: -4.81978833, source: 'Yahoo Finance',
+  };
+
+  for (const fixture of fixtures) {
+    const { dom, cleanup } = await renderSnapshotFixture(fixture.data);
+    try {
+      const row = [...dom.window.document.querySelectorAll('[aria-labelledby="static-snapshot-title"] tbody tr')]
+        .find(candidate => candidate.querySelector('th[scope="row"]').textContent.startsWith('BZ=F —'));
+      assert.ok(row, `Brent row rendered ${fixture.name}`);
+      const item = fixture.data.items.find(candidate => candidate.ticker === 'BZ=F');
+      assertSnapshotValueCell(row.querySelector('td'), item);
+      assert.equal(Boolean(row.querySelector('.static-snapshot__revision')), fixture.hasRevision);
+    } finally {
+      dom.window.close();
+      await cleanup();
+    }
+  }
 });
 
 test('snapshot export contains 3 independently labelled observations no older than seven days at export', () => {
