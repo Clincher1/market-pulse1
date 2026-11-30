@@ -14,11 +14,11 @@ jobs:
   isolated-recovery:
     runs-on: ubuntu-24.04
     env:
-      BACKUP_PG_IMAGE: postgres:17
+      BACKUP_PG_IMAGE: postgres:16
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:17
+        image: postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: fixture-only

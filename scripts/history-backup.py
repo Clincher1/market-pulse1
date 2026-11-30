@@ -124,9 +124,12 @@ def main():
                 raise RuntimeError('Required historical tables are missing')
             if conn.execute("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('p','f')").fetchone()[0]:
                 raise RuntimeError('Partitioned/foreign tables require an explicit backup extension')
+            # Keep STORED generated expressions when recreating the isolated
+            # schema: pg_restore omits generated columns from COPY input, while
+            # row_to_json fingerprints include their computed values.
             columns = {}
             for name in tables:
-                columns[name] = conn.execute("SELECT a.attname, format_type(a.atttypid,a.atttypmod) FROM pg_attribute a WHERE a.attrelid=%s::regclass AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum", ('public.' + '"' + name.replace('"', '""') + '"',)).fetchall()
+                columns[name] = conn.execute("SELECT a.attname, format_type(a.atttypid,a.atttypmod), a.attgenerated, CASE WHEN a.attgenerated <> '' THEN pg_get_expr(d.adbin,d.adrelid) END FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid=%s::regclass AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum", ('public.' + '"' + name.replace('"', '""') + '"',)).fetchall()
                 manifest['tables'][name] = table_fingerprint(conn, name)
             # Password/DSN is passed only via subprocess environment, never argv.
             env = pg_environment(source)
@@ -144,7 +147,17 @@ def main():
                 raise RuntimeError('Restore database is not empty; nothing was overwritten')
             PHASE = 'restore-data'
             for name, cols in columns.items():
-                recovered.execute(sql.SQL('CREATE TABLE public.{} ({})').format(sql.Identifier(name), sql.SQL(',').join(sql.SQL('{} {}').format(sql.Identifier(col), sql.SQL(kind)) for col, kind in cols)))
+                definitions = []
+                for col, kind, generated, expression in cols:
+                    if generated:
+                        if generated != 's' or not expression:
+                            raise RuntimeError('Unsupported generated column definition in restore snapshot')
+                        definitions.append(sql.SQL('{} {} GENERATED ALWAYS AS ({}) STORED').format(
+                            sql.Identifier(col), sql.SQL(kind), sql.SQL(expression)))
+                    else:
+                        definitions.append(sql.SQL('{} {}').format(sql.Identifier(col), sql.SQL(kind)))
+                recovered.execute(sql.SQL('CREATE TABLE public.{} ({})').format(
+                    sql.Identifier(name), sql.SQL(',').join(definitions)))
             listing = run(['pg_restore', '--list', str(dump)]).decode()
             # Load only TABLE DATA records. Do not activate captured triggers,
             # functions, policies, sequences or cron during the restore drill.
