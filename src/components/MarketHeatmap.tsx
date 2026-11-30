@@ -1554,7 +1554,7 @@ export default function MarketHeatmap({
             <Grid2x2 className="h-5 w-5 text-cyan-800" />
             Тепловая карта мировых рынков
           </h3>
-          <span className="market-contour-badge ml-auto inline-flex items-center gap-[var(--space-1)] rounded-full border border-cyan-200 bg-cyan-50 px-[var(--space-1)] py-[var(--space-1)] text-[11px] font-extrabold uppercase tracking-[0.12em] text-cyan-900">
+          <span className="ml-auto inline-flex items-center gap-[var(--space-1)] rounded-full border border-cyan-200 bg-cyan-50 px-[var(--space-1)] py-[var(--space-1)] text-[11px] font-extrabold uppercase tracking-[0.12em] text-cyan-900">
             <Globe className="h-3.5 w-3.5" />
             Глобальный контур
           </span>

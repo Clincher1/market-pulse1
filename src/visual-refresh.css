@@ -2341,33 +2341,6 @@ body {
   }
 }
 
-/* Replace the washed-out footer link and contour label with intentional filled accents. */
-#root .site-footer__links .footer-about-link {
-  border-color: #a78bfa !important;
-  background-color: #7546c8 !important;
-  background-image: none !important;
-  color: #fff !important;
-  box-shadow: none !important;
-}
-
-#root .site-footer__links .footer-about-link:hover {
-  border-color: #c4b5fd !important;
-  background-color: #8659dc !important;
-  background-image: none !important;
-}
-
-#root .site-footer__links .footer-about-link svg {
-  color: #ede9fe;
-}
-
-#root .market-contour-badge {
-  border-color: #22b8d1 !important;
-  background-color: #087c94 !important;
-  background-image: none !important;
-  color: #ecfeff !important;
-  box-shadow: none !important;
-}
-
 @media (prefers-reduced-motion: reduce) {
   #root .overview-hero .pulse-orbit__brand,
   #root .overview-hero .overview-hero__primary-action {

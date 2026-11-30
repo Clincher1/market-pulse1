@@ -41,7 +41,7 @@ export default function Footer() {
             </a>
             <a
               href="/about"
-              className="footer-about-link inline-flex min-h-11 items-center gap-[var(--space-1)] rounded-full border border-slate-300/25 bg-slate-400/10 px-[var(--space-2)] py-[var(--space-1)] text-sm font-extrabold text-text-primary transition-colors hover:border-slate-300/60 hover:bg-slate-400/15 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-slate-300"
+              className="inline-flex min-h-11 items-center gap-[var(--space-1)] rounded-full border border-slate-300/25 bg-slate-400/10 px-[var(--space-2)] py-[var(--space-1)] text-sm font-extrabold text-text-primary transition-colors hover:border-slate-300/60 hover:bg-slate-400/15 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-slate-300"
             >
               <Info className="h-4 w-4 text-text-secondary" />
               О проекте
