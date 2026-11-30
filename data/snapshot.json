@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "exportedAt": "2026-11-30T20:30:16.601947Z",
+  "exportedAt": "2026-11-30T21:00:17.967056Z",
   "items": [
     {
       "ticker": "BZ=F",
@@ -39,9 +39,9 @@
     {
       "ticker": "XAU",
       "instrument": "Золото, спот XAU/USD",
-      "value": "3655.7500000000",
+      "value": "3653.7700200000",
       "unit": "USD за тройскую унцию",
-      "observedAt": "2026-11-30T20:30:01.000000Z",
+      "observedAt": "2026-11-30T21:00:01.000000Z",
       "basis": "Последнее сохранённое наблюдение gold-api.com за UTC-сутки; не официальный close. Время наблюдения взято из price_timestamp в Supabase. Точность числа сохранена из базы.",
       "source": {
         "name": "gold-api.com",
@@ -109,9 +109,9 @@
       },
       {
         "observedAt": "2026-11-30",
-        "value": "3655.7500000000"
+        "value": "3653.7700200000"
       }
     ]
   },
-  "lastSuccessfulHeartbeatAt": "2026-11-30T20:30:18.662Z"
+  "lastSuccessfulHeartbeatAt": "2026-11-30T21:00:20.229Z"
 }
