@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { freshnessTone } from '../src/lib/asOf.ts';
+
+test('intraday quote freshness uses the instrument age budget, not only calendar date', () => {
+  const now = new Date('2026-12-02T18:00:00.000Z');
+  assert.equal(freshnessTone('2026-12-02T17:55:00.000Z', now, 180), 'live');
+  assert.equal(freshnessTone('2026-12-02T14:59:00.000Z', now, 180), 'stale');
+  assert.equal(freshnessTone('2026-12-02T15:59:00.000Z', now, 120), 'live');
+  assert.equal(freshnessTone('2026-12-02T15:59:00.000Z', now, 119), 'stale');
+});
+
+test('date-only market observations keep calendar-based closed/stale semantics', () => {
+  const now = new Date('2026-12-02T18:00:00.000Z');
+  assert.equal(freshnessTone('2026-12-02', now, 180), 'closed');
+  assert.equal(freshnessTone('2026-12-01', now, 180), 'stale');
+});
+
+test('invalid or missing timestamp cannot be labelled as a live quote with an age budget', () => {
+  const now = new Date('2026-12-02T18:00:00.000Z');
+  assert.equal(freshnessTone(undefined, now, 180), 'closed');
+  assert.equal(freshnessTone('not-a-date', now, 180), 'closed');
+});
