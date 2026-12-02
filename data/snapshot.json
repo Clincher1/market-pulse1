@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "exportedAt": "2026-12-02T17:00:23.019656Z",
+  "exportedAt": "2026-12-02T17:30:21.365414Z",
   "items": [
     {
       "ticker": "BZ=F",
@@ -8,6 +8,16 @@
       "value": "91.6699981689",
       "unit": "USD за баррель",
       "observedAt": "2026-12-01",
+      "revision": {
+        "status": "pending review",
+        "originalValue": "91.6699981689",
+        "revisedValue": "94.7900009155",
+        "deltaPct": 3.40351566,
+        "source": "Yahoo Finance",
+        "firstSeenAt": "2026-12-01T05:20:08.383933+00:00",
+        "revisionSeenAt": "2026-12-02T17:20:08.162041+00:00",
+        "note": "Closed daily close changed by 3.4035%; canonical value retained pending review."
+      },
       "basis": "Дневное наблюдение Yahoo Finance BZ=F, дата торговой сессии без времени; текущий незакрытый день исключён. Не спотовая цена Brent.",
       "source": {
         "name": "Yahoo Finance",
@@ -17,9 +27,18 @@
     {
       "ticker": "^GSPC",
       "instrument": "Индекс S&P 500",
-      "value": "7390.3300781250",
+      "value": "7404.2001953125",
       "unit": "пункты индекса",
       "observedAt": "2026-12-01",
+      "revision": {
+        "status": "accepted",
+        "originalValue": "7390.3300781250",
+        "revisedValue": "7404.2001953125",
+        "deltaPct": 0.18767927,
+        "source": "Yahoo Finance",
+        "revisionSeenAt": "2026-12-02T17:30:21.365414Z",
+        "note": "Изменение закрытой точки не превышает 2%; новая версия принята и помечена."
+      },
       "basis": "Дневное наблюдение ряда Yahoo Finance ^GSPC, сохранённое в Supabase. Дата сессии без времени; не внутридневная котировка. Точность числа сохранена из базы.",
       "source": {
         "name": "Yahoo Finance",
@@ -69,7 +88,7 @@
       },
       {
         "observedAt": "2026-12-01",
-        "value": "7390.3300781250"
+        "value": "7404.2001953125"
       }
     ],
     "XAU": [
@@ -99,5 +118,5 @@
       }
     ]
   },
-  "lastSuccessfulHeartbeatAt": "2026-12-02T17:01:26.068Z"
+  "lastSuccessfulHeartbeatAt": "2026-12-02T17:30:23.344Z"
 }
