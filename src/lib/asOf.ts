@@ -109,7 +109,14 @@ export function observationLagLabel(asOf?: string | null, now = new Date()): str
 /** True when an intraday quote timestamp cannot be trusted as an observation time. */
 export function quoteTimestampUnverified(asOf?: string | null, now = new Date()): boolean {
   if (!asOf?.trim()) return true;
-  const observedAt = Date.parse(asOf.trim());
+  const iso = asOf.trim();
+  // Date-only values (including Postgres midnight-UTC date encodings) do not
+  // prove an intraday observation time for assets with a quote-age budget.
+  const dateOnly =
+    /^\d{4}-\d{2}-\d{2}$/.test(iso) ||
+    /^\d{4}-\d{2}-\d{2}[T ]00:00(:00(\.0+)?)?(Z|[+-]00(:?00)?)$/.test(iso);
+  if (dateOnly) return true;
+  const observedAt = Date.parse(iso);
   const nowMs = now.getTime();
   return !Number.isFinite(observedAt) || !Number.isFinite(nowMs) || observedAt > nowMs;
 }

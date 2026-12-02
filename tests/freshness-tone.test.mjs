@@ -31,5 +31,7 @@ test('future intraday observations and an invalid reference clock cannot be labe
   assert.equal(quoteTimestampUnverified('2026-12-02T18:00:00.001Z', now), true);
   assert.equal(quoteTimestampUnverified('not-a-date', now), true);
   assert.equal(quoteTimestampUnverified(undefined, now), true);
+  assert.equal(quoteTimestampUnverified('2026-12-02', now), true);
+  assert.equal(quoteTimestampUnverified('2026-12-02T00:00:00Z', now), true);
   assert.equal(quoteTimestampUnverified('2026-12-02T17:59:00.000Z', now), false);
 });
