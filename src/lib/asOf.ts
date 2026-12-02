@@ -131,8 +131,12 @@ export function freshnessTone(
       return 'closed';
     }
     const observedAt = Date.parse(asOf.trim());
-    if (!Number.isFinite(observedAt)) return 'closed';
-    return now.getTime() - observedAt > maxQuoteAgeMinutes * 60_000 ? 'stale' : 'live';
+    const nowMs = now.getTime();
+    // A future observation (or invalid reference clock) cannot prove freshness.
+    if (!Number.isFinite(observedAt) || !Number.isFinite(nowMs) || observedAt > nowMs) {
+      return 'closed';
+    }
+    return nowMs - observedAt > maxQuoteAgeMinutes * 60_000 ? 'stale' : 'live';
   }
 
   const lag = observationLagLabel(asOf, now);

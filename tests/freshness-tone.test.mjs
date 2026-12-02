@@ -23,3 +23,9 @@ test('invalid or missing timestamp cannot be labelled as a live quote with an ag
   assert.equal(freshnessTone(undefined, now, 180), 'closed');
   assert.equal(freshnessTone('not-a-date', now, 180), 'closed');
 });
+
+test('future intraday observations and an invalid reference clock cannot be labelled live', () => {
+  const now = new Date('2026-12-02T18:00:00.000Z');
+  assert.equal(freshnessTone('2026-12-02T18:00:00.001Z', now, 180), 'closed');
+  assert.equal(freshnessTone('2026-12-02T17:59:00.000Z', new Date('invalid'), 180), 'closed');
+});
