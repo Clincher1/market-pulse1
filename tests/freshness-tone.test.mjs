@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { freshnessTone } from '../src/lib/asOf.ts';
+import { freshnessTone, quoteTimestampUnverified } from '../src/lib/asOf.ts';
 
 test('intraday quote freshness uses the instrument age budget, not only calendar date', () => {
   const now = new Date('2026-12-02T18:00:00.000Z');
@@ -28,4 +28,8 @@ test('future intraday observations and an invalid reference clock cannot be labe
   const now = new Date('2026-12-02T18:00:00.000Z');
   assert.equal(freshnessTone('2026-12-02T18:00:00.001Z', now, 180), 'closed');
   assert.equal(freshnessTone('2026-12-02T17:59:00.000Z', new Date('invalid'), 180), 'closed');
+  assert.equal(quoteTimestampUnverified('2026-12-02T18:00:00.001Z', now), true);
+  assert.equal(quoteTimestampUnverified('not-a-date', now), true);
+  assert.equal(quoteTimestampUnverified(undefined, now), true);
+  assert.equal(quoteTimestampUnverified('2026-12-02T17:59:00.000Z', now), false);
 });

@@ -9,7 +9,7 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
-import { freshnessTone, moscowClock, observationLabel, observationLagLabel } from "@/lib/asOf";
+import { freshnessTone, moscowClock, observationLabel, observationLagLabel, quoteTimestampUnverified } from "@/lib/asOf";
 import FreshnessDot from "./FreshnessDot";
 import { formatCapPercent, formatPercent } from "@/lib/percent";
 import { formatPriceText } from "@/lib/price";
@@ -373,9 +373,14 @@ function HeatTile({
     (!Number.isFinite(updatedAtMs) || requestTimeMs - updatedAtMs > 15 * 60 * 1000);
   // Match the quote-age budgets used by the backend data contract.
   const quoteMaxAgeMinutes = asset.id === "gold" ? 180 : asset.id === "btc" ? 120 : undefined;
+  const quoteReferenceTime = new Date(requestTimeMs ?? Date.now());
+  const quoteTimeUnverified = quoteMaxAgeMinutes !== undefined && quoteTimestampUnverified(
+    asset.asOf,
+    quoteReferenceTime,
+  );
   const quoteStale = quoteMaxAgeMinutes !== undefined && freshnessTone(
     asset.asOf,
-    new Date(requestTimeMs ?? Date.now()),
+    quoteReferenceTime,
     quoteMaxAgeMinutes,
   ) === "stale";
   const provider = asset.sourceLabel || ASSET_SOURCE_META[asset.id]?.provider || '';
@@ -394,7 +399,7 @@ function HeatTile({
     "Площадь плитки одинакова для всех активов и ничего не кодирует. " +
     "Нажмите на плитку, чтобы развернуть график, статистику периода, диапазон сохранённых значений и источник данных." +
     (yahooLag ? ` Дата Yahoo: ${yahooLag}.` : "") +
-    (quoteStale ? " Внимание: момент котировки старше допустимого интервала." : "") +
+    (quoteTimeUnverified ? " Внимание: время котировки не подтверждено (отсутствует, некорректно или находится в будущем)." : quoteStale ? " Внимание: момент котировки старше допустимого интервала." : "") +
     (isFallback
       ? " Внимание: свежая цена для этой плитки не получена, поэтому цена и изменение не показаны."
       : "");
@@ -428,13 +433,13 @@ function HeatTile({
             {asset.name}
           </span>
           <div className="flex items-center gap-[var(--space-1)]">
-            {(isBrentStale || quoteStale) && (
+            {(isBrentStale || quoteStale || quoteTimeUnverified) && (
               <span
-                data-testid={quoteStale ? "quote-stale-status" : "brent-stale-status"}
+                data-testid={quoteTimeUnverified ? "quote-time-unverified-status" : quoteStale ? "quote-stale-status" : "brent-stale-status"}
                 role="status"
                 className="rounded-full border border-amber-200 bg-amber-50 px-[var(--space-1)] py-[var(--space-1)] text-[10px] font-black uppercase tracking-wider text-amber-900"
               >
-                {quoteStale ? "Цена устарела" : "Stale"}
+                {quoteTimeUnverified ? "Время не подтверждено" : quoteStale ? "Цена устарела" : "Stale"}
               </span>
             )}
             <DirectionIcon
@@ -1667,7 +1672,7 @@ export default function MarketHeatmap({
           <span>Цвет показывает направление и силу изменения; процент — точное значение.</span>
         </div>
         <p className="freshness-legend">
-          Точка перед источником: зелёная — свежая котировка; серая — дневное закрытие; янтарная — котировка старше допустимого интервала или дата отстаёт на день и более.
+          Точка перед источником: зелёная — свежая котировка; серая — дневное закрытие или время котировки не подтверждено; янтарная — котировка старше допустимого интервала или дата отстаёт на день и более.
         </p>
         <p className="mt-[var(--space-2)] text-xs leading-relaxed text-text-secondary">
           {paletteId === "colorblind"

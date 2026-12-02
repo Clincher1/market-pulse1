@@ -107,6 +107,14 @@ export function observationLagLabel(asOf?: string | null, now = new Date()): str
   return `отстаёт от сегодняшней даты на ${days} ${calendarDaysWord(days)}`;
 }
 
+/** True when an intraday quote timestamp cannot be trusted as an observation time. */
+export function quoteTimestampUnverified(asOf?: string | null, now = new Date()): boolean {
+  if (!asOf?.trim()) return true;
+  const observedAt = Date.parse(asOf.trim());
+  const nowMs = now.getTime();
+  return !Number.isFinite(observedAt) || !Number.isFinite(nowMs) || observedAt > nowMs;
+}
+
 /** Presentation tone derived only from the existing observation-date labels. */
 export type FreshnessTone = 'live' | 'closed' | 'stale';
 
@@ -130,13 +138,9 @@ export function freshnessTone(
     if (!asOf?.trim() || !Number.isFinite(maxQuoteAgeMinutes) || maxQuoteAgeMinutes <= 0) {
       return 'closed';
     }
-    const observedAt = Date.parse(asOf.trim());
-    const nowMs = now.getTime();
-    // A future observation (or invalid reference clock) cannot prove freshness.
-    if (!Number.isFinite(observedAt) || !Number.isFinite(nowMs) || observedAt > nowMs) {
-      return 'closed';
-    }
-    return nowMs - observedAt > maxQuoteAgeMinutes * 60_000 ? 'stale' : 'live';
+    if (quoteTimestampUnverified(asOf, now)) return 'closed';
+    const ageMs = now.getTime() - Date.parse(asOf.trim());
+    return ageMs > maxQuoteAgeMinutes * 60_000 ? 'stale' : 'live';
   }
 
   const lag = observationLagLabel(asOf, now);

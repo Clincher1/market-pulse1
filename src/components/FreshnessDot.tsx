@@ -1,4 +1,4 @@
-import { freshnessTone, observationLagLabel, observationLabel } from '@/lib/asOf';
+import { freshnessTone, observationLagLabel, observationLabel, quoteTimestampUnverified } from '@/lib/asOf';
 
 export default function FreshnessDot({
   asOf,
@@ -7,15 +7,19 @@ export default function FreshnessDot({
   asOf?: string | null;
   maxAgeMinutes?: number;
 }) {
-  const tone = freshnessTone(asOf, new Date(), maxAgeMinutes);
+  const now = new Date();
+  const tone = freshnessTone(asOf, now, maxAgeMinutes);
   const detail = observationLagLabel(asOf) || observationLabel(asOf);
+  const timestampUnverified = maxAgeMinutes !== undefined && quoteTimestampUnverified(asOf, now);
   const ageExceeded = tone === 'stale' && maxAgeMinutes !== undefined &&
     observationLabel(asOf).startsWith('на ');
-  const title = ageExceeded
-    ? `Котировка старше допустимых ${maxAgeMinutes} мин.: ${observationLabel(asOf)}`
-    : tone === 'live' ? 'Свежая котировка'
-      : tone === 'stale' ? `Данные отстают: ${detail}`
-        : 'Дневное наблюдение или закрытие';
+  const title = timestampUnverified
+    ? 'Время котировки не подтверждено: отсутствует, некорректно или находится в будущем'
+    : ageExceeded
+      ? `Котировка старше допустимых ${maxAgeMinutes} мин.: ${observationLabel(asOf)}`
+      : tone === 'live' ? 'Свежая котировка'
+        : tone === 'stale' ? `Данные отстают: ${detail}`
+          : 'Дневное наблюдение или закрытие';
 
   return <span className={`freshness-dot freshness-dot--${tone}`} role="img" title={title} aria-label={title} data-freshness={tone} />;
 }
