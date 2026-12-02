@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "exportedAt": "2026-12-02T06:30:26.705690Z",
+  "exportedAt": "2026-12-02T07:00:22.492375Z",
   "items": [
     {
       "ticker": "BZ=F",
@@ -99,5 +99,5 @@
       }
     ]
   },
-  "lastSuccessfulHeartbeatAt": "2026-12-02T06:30:28.931Z"
+  "lastSuccessfulHeartbeatAt": "2026-12-02T07:00:25.512Z"
 }
