@@ -8,7 +8,8 @@ test('intraday quote freshness uses the instrument age budget, not only calendar
   assert.equal(freshnessTone('2026-12-02T14:59:00.000Z', now, 180), 'stale');
   // Exactly 120 minutes is still within the configured budget.
   assert.equal(freshnessTone('2026-12-02T16:00:00.000Z', now, 120), 'live');
-  assert.equal(freshnessTone('2026-12-02T16:01:00.000Z', now, 119), 'stale');
+  // 119 minutes exceeds a stricter 118-minute budget.
+  assert.equal(freshnessTone('2026-12-02T16:01:00.000Z', now, 118), 'stale');
 });
 
 test('date-only market observations keep calendar-based closed/stale semantics', () => {
