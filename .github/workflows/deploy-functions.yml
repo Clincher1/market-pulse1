@@ -25,6 +25,20 @@ on:
       - 'vercel.json'
       - 'supabase/config.toml'
       - '.github/workflows/deploy-functions.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/functions/**'
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
+      - 'vite.config.ts'
+      - 'api/**'
+      - 'tests/**'
+      - 'vercel.json'
+      - 'supabase/config.toml'
+      - '.github/workflows/deploy-functions.yml'
   workflow_dispatch:
 
 permissions:
@@ -81,11 +95,12 @@ jobs:
         run: npm run build
 
       - name: File an issue if the checks fail
-        if: failure()
+        if: failure() && github.event_name != 'pull_request'
         env:
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
         run: .github/report-failure.sh "Проверка перед выкатом не прошла"
 
+  # PR and manual feature-branch runs validate only; Production deploy is main-only.
   deploy:
     if: github.ref == 'refs/heads/main'
     needs: check
