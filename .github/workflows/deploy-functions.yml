@@ -11,7 +11,15 @@ name: Verify and deploy
 # Secrets are never read from the repository: functions pick them up from
 # Supabase at runtime, and Linear's key stays in repository secrets.
 on:
+  # Production Edge Functions deploy only when their source or Supabase
+  # function configuration changes. Frontend, tests, and workflow-only edits
+  # must never redeploy all functions or rewrite Production Telegram secrets.
   push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/**'
+      - 'supabase/config.toml'
+  pull_request:
     branches: [main]
     paths:
       - 'supabase/functions/**'
@@ -27,11 +35,10 @@ on:
       - '.github/workflows/deploy-functions.yml'
   workflow_dispatch:
 
+# Default token scope is read-only. Write access is granted only to the
+# deploy job below, which needs it to file a failure issue.
 permissions:
   contents: read
-  # Нужен, чтобы упавший выкат сам оставлял журнал в issue: логи Actions
-  # лежат в чужом хранилище, и из закрытой сети их не прочитать.
-  issues: write
 
 concurrency:
   group: verify-and-deploy
@@ -42,6 +49,8 @@ env:
 
 jobs:
   check:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -81,12 +90,17 @@ jobs:
         run: npm run build
 
       - name: File an issue if the checks fail
-        if: failure()
+        if: failure() && github.event_name != 'pull_request'
         env:
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
         run: .github/report-failure.sh "Проверка перед выкатом не прошла"
 
+  # PR and manual feature-branch runs validate only; Production deploy is main-only.
   deploy:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      issues: write
     needs: check
     runs-on: ubuntu-latest
     env:
