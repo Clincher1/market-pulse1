@@ -9,7 +9,7 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
-import { moscowClock, observationLabel, observationLagLabel } from "@/lib/asOf";
+import { freshnessTone, moscowClock, observationLabel, observationLagLabel } from "@/lib/asOf";
 import FreshnessDot from "./FreshnessDot";
 import { formatCapPercent, formatPercent } from "@/lib/percent";
 import { formatPriceText } from "@/lib/price";
@@ -371,6 +371,13 @@ function HeatTile({
   const updatedAtMs = asset.updatedAt ? Date.parse(asset.updatedAt) : Number.NaN;
   const isBrentStale = asset.id === "brent" && requestTimeMs !== null &&
     (!Number.isFinite(updatedAtMs) || requestTimeMs - updatedAtMs > 15 * 60 * 1000);
+  // Match the quote-age budgets used by the backend data contract.
+  const quoteMaxAgeMinutes = asset.id === "gold" ? 180 : asset.id === "btc" ? 120 : undefined;
+  const quoteStale = quoteMaxAgeMinutes !== undefined && freshnessTone(
+    asset.asOf,
+    new Date(requestTimeMs ?? Date.now()),
+    quoteMaxAgeMinutes,
+  ) === "stale";
   const provider = asset.sourceLabel || ASSET_SOURCE_META[asset.id]?.provider || '';
   const isYahooDaily = (asset.id === 'sp500' || asset.id === 'brent') && /yahoo finance/i.test(provider);
   const yahooLag = isYahooDaily ? observationLagLabel(asset.asOf) : '';
@@ -387,6 +394,7 @@ function HeatTile({
     "Площадь плитки одинакова для всех активов и ничего не кодирует. " +
     "Нажмите на плитку, чтобы развернуть график, статистику периода, диапазон сохранённых значений и источник данных." +
     (yahooLag ? ` Дата Yahoo: ${yahooLag}.` : "") +
+    (quoteStale ? " Внимание: момент котировки старше допустимого интервала." : "") +
     (isFallback
       ? " Внимание: свежая цена для этой плитки не получена, поэтому цена и изменение не показаны."
       : "");
@@ -420,13 +428,13 @@ function HeatTile({
             {asset.name}
           </span>
           <div className="flex items-center gap-[var(--space-1)]">
-            {isBrentStale && (
+            {(isBrentStale || quoteStale) && (
               <span
-                data-testid="brent-stale-status"
+                data-testid={quoteStale ? "quote-stale-status" : "brent-stale-status"}
                 role="status"
                 className="rounded-full border border-amber-200 bg-amber-50 px-[var(--space-1)] py-[var(--space-1)] text-[10px] font-black uppercase tracking-wider text-amber-900"
               >
-                Stale
+                {quoteStale ? "Цена устарела" : "Stale"}
               </span>
             )}
             <DirectionIcon
@@ -458,7 +466,7 @@ function HeatTile({
 
         {!isFallback && (
           <div className="mt-[var(--space-1)] flex flex-wrap items-center gap-x-[var(--space-1)] gap-y-[var(--space-1)] text-[11px] font-medium text-text-muted">
-            <FreshnessDot asOf={asset.asOf} />
+            <FreshnessDot asOf={asset.asOf} maxAgeMinutes={quoteMaxAgeMinutes} />
             <span>{provider}</span>
             {(observed || asset.updatedAt) && <span>{observed || `обновлено ${asOf} МСК`}</span>}
             {yahooLag && <span data-testid="yahoo-observation-lag">{yahooLag}</span>}
@@ -1659,7 +1667,7 @@ export default function MarketHeatmap({
           <span>Цвет показывает направление и силу изменения; процент — точное значение.</span>
         </div>
         <p className="freshness-legend">
-          Точка перед источником: зелёная — live-котировка; серая — дневное закрытие; янтарная — дата отстаёт на день и более.
+          Точка перед источником: зелёная — свежая котировка; серая — дневное закрытие; янтарная — котировка старше допустимого интервала или дата отстаёт на день и более.
         </p>
         <p className="mt-[var(--space-2)] text-xs leading-relaxed text-text-secondary">
           {paletteId === "colorblind"
