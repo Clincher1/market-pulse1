@@ -110,9 +110,32 @@ export function observationLagLabel(asOf?: string | null, now = new Date()): str
 /** Presentation tone derived only from the existing observation-date labels. */
 export type FreshnessTone = 'live' | 'closed' | 'stale';
 
-export function freshnessTone(asOf?: string | null, now = new Date()): FreshnessTone {
+export function freshnessTone(
+  asOf?: string | null,
+  now = new Date(),
+  maxQuoteAgeMinutes?: number,
+): FreshnessTone {
+  const label = observationLabel(asOf);
+  // Date-only observations (daily closes and official rates) are judged by
+  // their source calendar day, not by an invented intraday timestamp.
+  if (label.startsWith('за ')) {
+    const lag = observationLagLabel(asOf, now);
+    return lag.startsWith('отстаёт') ? 'stale' : 'closed';
+  }
+
+  // Intraday quotes need an instrument-specific age budget. A timestamp from
+  // earlier today is not automatically live: Gold can be many hours old while
+  // still sharing today's Moscow calendar date.
+  if (maxQuoteAgeMinutes !== undefined) {
+    if (!asOf?.trim() || !Number.isFinite(maxQuoteAgeMinutes) || maxQuoteAgeMinutes <= 0) {
+      return 'closed';
+    }
+    const observedAt = Date.parse(asOf.trim());
+    if (!Number.isFinite(observedAt)) return 'closed';
+    return now.getTime() - observedAt > maxQuoteAgeMinutes * 60_000 ? 'stale' : 'live';
+  }
+
   const lag = observationLagLabel(asOf, now);
   if (lag.startsWith('отстаёт')) return 'stale';
-  if (observationLabel(asOf).startsWith('на ')) return 'live';
-  return 'closed';
+  return label.startsWith('на ') ? 'live' : 'closed';
 }
