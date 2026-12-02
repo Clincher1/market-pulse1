@@ -41,11 +41,10 @@ on:
       - '.github/workflows/deploy-functions.yml'
   workflow_dispatch:
 
+# Default token scope is read-only. Write access is granted only to the
+# deploy job below, which needs it to file a failure issue.
 permissions:
   contents: read
-  # Нужен, чтобы упавший выкат сам оставлял журнал в issue: логи Actions
-  # лежат в чужом хранилище, и из закрытой сети их не прочитать.
-  issues: write
 
 concurrency:
   group: verify-and-deploy
@@ -56,6 +55,8 @@ env:
 
 jobs:
   check:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -103,6 +104,9 @@ jobs:
   # PR and manual feature-branch runs validate only; Production deploy is main-only.
   deploy:
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      issues: write
     needs: check
     runs-on: ubuntu-latest
     env:
