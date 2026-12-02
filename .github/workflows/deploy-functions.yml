@@ -11,20 +11,14 @@ name: Verify and deploy
 # Secrets are never read from the repository: functions pick them up from
 # Supabase at runtime, and Linear's key stays in repository secrets.
 on:
+  # Production Edge Functions deploy only when their source or Supabase
+  # function configuration changes. Frontend, tests, and workflow-only edits
+  # must never redeploy all functions or rewrite Production Telegram secrets.
   push:
     branches: [main]
     paths:
       - 'supabase/functions/**'
-      - 'src/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'tsconfig*.json'
-      - 'vite.config.ts'
-      - 'api/**'
-      - 'tests/**'
-      - 'vercel.json'
       - 'supabase/config.toml'
-      - '.github/workflows/deploy-functions.yml'
   pull_request:
     branches: [main]
     paths:
