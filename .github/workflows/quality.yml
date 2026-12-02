@@ -36,6 +36,39 @@ jobs:
 
       # Run every independent check after installation, even when an earlier
       # check fails, so one Actions run reports the full set of blockers.
+      - name: Report dependency audit details
+        if: ${{ always() && steps.dependencies.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          set +e
+          npm audit --json > "$RUNNER_TEMP/npm-audit.json"
+          audit_status=$?
+          set -e
+          echo "npm audit exit code: $audit_status"
+          node --input-type=commonjs <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/npm-audit.json`, 'utf8'));
+          const vulnerabilities = Object.entries(report.vulnerabilities ?? {}).map(([name, item]) => ({
+            name,
+            severity: item.severity,
+            range: item.range,
+            isDirect: item.isDirect,
+            via: (item.via ?? []).map((advisory) => typeof advisory === 'string' ? advisory : ({
+              name: advisory.name,
+              title: advisory.title,
+              url: advisory.url,
+              severity: advisory.severity,
+              range: advisory.range,
+            })),
+            fixAvailable: item.fixAvailable,
+          }));
+          console.log(JSON.stringify({
+            metadata: report.metadata?.vulnerabilities,
+            vulnerabilities,
+            error: report.error,
+          }, null, 2));
+          NODE
+
       - name: Run tests
         if: ${{ always() && steps.dependencies.outcome == 'success' }}
         run: npm test
