@@ -5,55 +5,248 @@ import {
   BACKUP_RUNS_API,
   assessBackupAge,
   backupAlertMessage,
+  backupArtifactsApi,
   backupTransitionNotification,
   getLatestBackupStatus,
 } from '../supabase/functions/_shared/backup-age.mjs';
 
 const nowMs = Date.parse('2026-11-25T19:00:00.000Z');
 
-function fetchRuns(runs) {
-  return async (url, init) => {
-    assert.equal(String(url), BACKUP_RUNS_API);
-    assert.equal(init.headers.authorization, 'Bearer fixture-github-token');
-    assert.equal(init.method, undefined, 'the Actions API request must remain read-only');
-    return Response.json({ workflow_runs: runs });
+function runFixture(overrides = {}) {
+  return {
+    id: 424242,
+    conclusion: 'success',
+    head_branch: 'main',
+    event: 'schedule',
+    updated_at: new Date(nowMs - 60 * 60 * 1000).toISOString(),
+    ...overrides,
   };
 }
 
-test('fresh successful backup produces no watchdog alert', async () => {
-  const status = await getLatestBackupStatus({
-    fetchImpl: fetchRuns([{
-      conclusion: 'success',
-      updated_at: new Date(nowMs - 25 * 60 * 60 * 1000).toISOString(),
-    }]),
+function artifactFixture(runId, overrides = {}) {
+  return {
+    id: 9001,
+    name: `encrypted-history-${runId}`,
+    expired: false,
+    size_in_bytes: 10_510_520,
+    ...overrides,
+  };
+}
+
+function mockFetch({ runs, artifactsByRunId = {}, runsStatus = 200, artifactsStatus = 200, badJsonFor = null, artifactsPayloadOverride = undefined } = {}) {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    assert.equal(init.method, undefined, 'the Actions API request must remain read-only');
+    const target = String(url);
+    if (target === BACKUP_RUNS_API) {
+      assert.equal(init.headers.authorization, 'Bearer fixture-github-token');
+      calls.push('runs');
+      if (badJsonFor === 'runs') return new Response('not json', { status: 200 });
+      if (runsStatus !== 200) return new Response('', { status: runsStatus });
+      return Response.json({ workflow_runs: runs ?? [] });
+    }
+    const match = target.match(/\/actions\/runs\/(\d+)\/artifacts$/);
+    if (match) {
+      assert.equal(init.headers.authorization, 'Bearer fixture-github-token');
+      const runId = Number(match[1]);
+      calls.push(`artifacts:${runId}`);
+      if (badJsonFor === 'artifacts') return new Response('not json', { status: 200 });
+      if (artifactsStatus !== 200) return new Response('', { status: artifactsStatus });
+      if (artifactsPayloadOverride !== undefined) return Response.json(artifactsPayloadOverride);
+      return Response.json({ artifacts: artifactsByRunId[runId] ?? [] });
+    }
+    throw new Error(`Unexpected fetch URL: ${target}`);
+  };
+  fetchImpl.calls = calls;
+  return fetchImpl;
+}
+
+async function statusWith(fixture) {
+  return getLatestBackupStatus({
+    fetchImpl: mockFetch(fixture),
     token: 'fixture-github-token',
     nowMs,
   });
+}
+
+test('1. fresh successful main run with a valid encrypted artifact produces no watchdog alert', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242)] },
+  });
   assert.equal(status.ok, true);
+  assert.match(status.detail, /limit 26 hours/);
   assert.equal(backupAlertMessage(status), null);
 });
 
-test('stale successful backup produces a watchdog alert after 26 hours', async () => {
-  const status = await getLatestBackupStatus({
-    fetchImpl: fetchRuns([{
-      conclusion: 'success',
-      updated_at: new Date(nowMs - 27 * 60 * 60 * 1000).toISOString(),
-    }]),
-    token: 'fixture-github-token',
-    nowMs,
+test('2. a successful run outside main is not a production backup', async () => {
+  const fetchImpl = mockFetch({
+    runs: [runFixture({ head_branch: 'codex/some-feature' })],
+    artifactsByRunId: { 424242: [artifactFixture(424242)] },
+  });
+  const status = await getLatestBackupStatus({ fetchImpl, token: 'fixture-github-token', nowMs });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /No successful production history backup/);
+  assert.deepEqual(fetchImpl.calls, ['runs'], 'artifact lookup must not run for a non-main run');
+});
+
+test('3. a successful run with an unexpected event is not counted', async () => {
+  const status = await statusWith({
+    runs: [runFixture({ event: 'push' })],
+    artifactsByRunId: { 424242: [artifactFixture(424242)] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /No successful production history backup/);
+});
+
+test('4. a missing artifact makes the latest successful run unhealthy', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /encrypted-history-424242 is missing/);
+  assert.doesNotMatch(status.detail, /zero size/, 'a missing artifact must not be reported as a zero-size backup');
+  assert.notEqual(backupAlertMessage(status), null);
+});
+
+test('5. an expired artifact makes the backup unhealthy', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { expired: true })] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /encrypted-history-424242 is expired/);
+});
+
+test('6. a zero-size artifact makes the backup unhealthy', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { size_in_bytes: 0 })] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /encrypted-history-424242 is empty \(zero size_in_bytes\)/);
+});
+
+test('7. an artifact with an unexpected name is rejected', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { name: 'backup-424242' })] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /no artifact named encrypted-history-424242/);
+});
+
+test('8. an artifact name carrying a different run id is rejected', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(999999, { name: 'encrypted-history-999999' })] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /no artifact named encrypted-history-424242/);
+});
+
+test('9. the latest run without an artifact does not fall back to an older archive', async () => {
+  const fetchImpl = mockFetch({
+    runs: [
+      runFixture({ id: 424242 }),
+      runFixture({ id: 111111, updated_at: new Date(nowMs - 3 * 60 * 60 * 1000).toISOString() }),
+    ],
+    artifactsByRunId: {
+      424242: [],
+      111111: [artifactFixture(111111)],
+    },
+  });
+  const status = await getLatestBackupStatus({ fetchImpl, token: 'fixture-github-token', nowMs });
+  assert.equal(status.ok, false, 'an older valid artifact must never substitute the latest run');
+  assert.match(status.detail, /run 424242/);
+  assert.deepEqual(fetchImpl.calls, ['runs', 'artifacts:424242'], 'only the latest eligible run may be inspected');
+});
+
+test('10. a stale successful run stays unhealthy even with a valid artifact', async () => {
+  const status = await statusWith({
+    runs: [runFixture({ updated_at: new Date(nowMs - 27 * 60 * 60 * 1000).toISOString() })],
+    artifactsByRunId: { 424242: [artifactFixture(424242)] },
   });
   assert.equal(status.ok, false);
   assert.match(backupAlertMessage(status), /History backup alert/);
   assert.match(backupAlertMessage(status), /26 hours/);
 });
 
-test('missing successful backup history produces a watchdog alert', async () => {
-  const status = await getLatestBackupStatus({
-    fetchImpl: fetchRuns([]),
-    token: 'fixture-github-token',
-    nowMs,
+test('11. invalid and future completion times cannot be treated as a fresh backup', () => {
+  const invalid = assessBackupAge({ conclusion: 'success', updated_at: 'not-a-date' }, nowMs);
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.detail, /invalid completion time/);
+  const future = assessBackupAge({
+    conclusion: 'success',
+    updated_at: new Date(nowMs + 60_000).toISOString(),
+  }, nowMs);
+  assert.equal(future.ok, false);
+  assert.notEqual(backupAlertMessage(future), null);
+});
+
+test('12. GitHub API failures and malformed responses throw instead of reporting healthy', async () => {
+  await assert.rejects(
+    getLatestBackupStatus({ fetchImpl: mockFetch({ runsStatus: 503 }), token: 'fixture-github-token', nowMs }),
+    /GitHub backup workflow query failed with HTTP 503/,
+  );
+  await assert.rejects(
+    getLatestBackupStatus({ fetchImpl: mockFetch({ badJsonFor: 'runs' }), token: 'fixture-github-token', nowMs }),
+    /GitHub backup workflow response was not valid JSON/,
+  );
+  await assert.rejects(
+    getLatestBackupStatus({ fetchImpl: mockFetch({ runs: [runFixture()], artifactsPayloadOverride: { artifacts: 'nope' } }), token: 'fixture-github-token', nowMs }),
+    /GitHub backup artifacts response had an unexpected format/,
+  );
+  await assert.rejects(
+    getLatestBackupStatus({ fetchImpl: mockFetch({ runs: [runFixture()], artifactsStatus: 500 }), token: 'fixture-github-token', nowMs }),
+    /GitHub backup artifacts query failed with HTTP 500/,
+  );
+  await assert.rejects(
+    getLatestBackupStatus({ fetchImpl: mockFetch({ runs: [runFixture()], badJsonFor: 'artifacts' }), token: 'fixture-github-token', nowMs }),
+    /GitHub backup artifacts response was not valid JSON/,
+  );
+});
+
+test('13. artifact loss transitions to unhealthy and a restored artifact recovers once', async () => {
+  const healthy = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242)] },
   });
+  const broken = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [] },
+  });
+  const fixed = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242)] },
+  });
+
+  const firstFailure = backupTransitionNotification(healthy, broken);
+  assert.match(firstFailure, /became unhealthy/);
+  assert.match(firstFailure, /encrypted-history-424242 is missing/);
+
+  const recovery = backupTransitionNotification(broken, fixed);
+  assert.match(recovery, /recovered/);
+});
+
+test('14. repeated identical statuses do not resend notifications', async () => {
+  const healthy = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242)] },
+  });
+  const broken = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { expired: true })] },
+  });
+  assert.equal(backupTransitionNotification(healthy, healthy), null, 'stable healthy state is quiet');
+  assert.equal(backupTransitionNotification(broken, broken), null, 'repeated failure does not resend');
+});
+
+test('missing successful backup history produces a watchdog alert', async () => {
+  const status = await statusWith({ runs: [] });
   assert.equal(status.ok, false);
+  assert.match(backupAlertMessage(status), /History backup alert/);
   assert.match(backupAlertMessage(status), /No successful production history backup/);
 });
 
@@ -73,31 +266,12 @@ test('watchdog workflow grants only Actions read permission and passes its built
   assert.match(workflow, /GITHUB_TOKEN: \$\{\{ github\.token \}\}/);
 });
 
-test('backup failure notifies on transition, not on repeated failures, and recovery notifies once', () => {
-  const healthy = { ok: true, detail: 'backup fresh' };
-  const failed = { ok: false, detail: 'backup older than 26 hours' };
-
-  const firstFailure = backupTransitionNotification(healthy, failed);
-  assert.match(firstFailure, /became unhealthy/);
-  assert.equal(backupTransitionNotification(failed, failed), null, 'repeated failure does not resend');
-
-  const recovery = backupTransitionNotification(failed, healthy);
-  assert.match(recovery, /recovered/);
-  assert.equal(backupTransitionNotification(healthy, healthy), null, 'stable healthy state is quiet');
-});
-
-test('Actions API uses the verified workflow file path, never a numeric workflow id', () => {
+test('Actions API targets the verified workflow on main and exact artifact endpoint per run', () => {
   const workflow = readFileSync(new URL('../.github/workflows/backup-history.yml', import.meta.url), 'utf8');
   assert.match(workflow, /name: Verified encrypted history backup/);
-  assert.match(BACKUP_RUNS_API, /\/actions\/workflows\/backup-history\.yml\/runs\?status=success&per_page=1$/);
+  assert.match(workflow, /schedule:/);
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(BACKUP_RUNS_API, /\/actions\/workflows\/backup-history\.yml\/runs\?branch=main&status=success&per_page=20$/);
   assert.doesNotMatch(BACKUP_RUNS_API, /workflows\/\d+\/runs/);
-});
-
-test('future-dated completion cannot be treated as a fresh backup', () => {
-  const status = assessBackupAge({
-    conclusion: 'success',
-    updated_at: new Date(nowMs + 60_000).toISOString(),
-  }, nowMs);
-  assert.equal(status.ok, false);
-  assert.notEqual(backupAlertMessage(status), null);
+  assert.equal(backupArtifactsApi(424242), 'https://api.github.com/repos/Clincher1/market-pulse1/actions/runs/424242/artifacts');
 });
