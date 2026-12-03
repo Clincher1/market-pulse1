@@ -261,19 +261,22 @@ export const ASSET_CONTRACTS: AssetContract[] = [
     // XAU/USD отдавал последнюю котировку сессии, и в 06:50 UTC плитка
     // показывала цену одиннадцатичасовой давности. Допуск трое суток — это
     // выходные и пауза, а не разрешение отставать: каденция пять минут.
-    // Смена источника 03.12.2026: без ключа остаётся прежний путь gold-api.com
-    // с рядом gold_api_xau_observed_daily; с ключом — GoldPrice.dev с отдельным
-    // рядом gold_goldprice_xau_spot_daily. При отказе GoldPrice.dev старый
-    // источник молча не подставляется: остаётся последняя проверенная
-    // котировка со своей настоящей датой наблюдения. computed_at GoldPrice.dev —
-    // момент расчёта/кэша поставщика, а не время сделки upstream; Free-тариф
-    // добавляет задержку 15 минут. Публичный показ — со ссылкой goldprice.dev.
-    historyInstrumentId: 'gold_goldprice_xau_spot_daily',
+    // Смена источника live-котировки 03.12.2026: без ключа остаётся прежний
+    // путь gold-api.com с рядом gold_api_xau_observed_daily; с ключом —
+    // GoldPrice.dev с отдельным рядом gold_goldprice_xau_spot_daily. При отказе
+    // GoldPrice.dev старый источник молча не подставляется: остаётся последняя
+    // проверенная котировка со своей настоящей датой наблюдения. computed_at
+    // GoldPrice.dev — момент расчёта/кэша поставщика, а не время сделки
+    // upstream; Free-тариф добавляет задержку 15 минут. Публичный показ — со
+    // ссылкой goldprice.dev. Реестровый is_primary остаётся за gold-api до
+    // отдельного этапа переключения (docs/DATA-CONTRACT.md §4.3): наличие или
+    // отсутствие ключа основной источник само по себе не переключает.
+    historyInstrumentId: 'gold_api_xau_observed_daily',
     // Экран выбирает первый ряд с данными; оба ряда своих провайдеров
     // допустимы, но в одном графике никогда не смешиваются.
     historyInstrumentIds: ['gold_goldprice_xau_spot_daily', 'gold_api_xau_observed_daily'],
     displayUnit: 'usd_per_troy_ounce',
-    rationale: 'спот XAU/USD; GoldPrice.dev — основной при ключе, gold-api.com — keyless-путь без изменений; ряды разделены, показ со ссылкой goldprice.dev (Free); при отказе сохраняется прежняя дата',
+    rationale: 'спот XAU/USD; GoldPrice.dev — источник live-котировки при ключе (is_primary остаётся за gold-api до этапа переключения), gold-api.com — keyless-путь без изменений; ряды разделены, показ со ссылкой goldprice.dev (Free); при отказе сохраняется прежняя дата',
     quoteLagMode: 'timestamp',
     quoteLagMinutes: 180,
     trading: { closeDay: 5, closeHourUtc: 21, openDay: 0, openHourUtc: 22 },

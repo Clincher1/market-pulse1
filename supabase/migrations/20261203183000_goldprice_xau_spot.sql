@@ -1,6 +1,13 @@
--- GoldPrice.dev — новый основной источник спота XAU/USD при настроенном
--- секрете GOLDPRICE_API_KEY. Ключ здесь не нужен и не упоминается: SQL
--- добавляет только ряд, функцию записи и правила подписи.
+-- GoldPrice.dev — новый источник спота XAU/USD при настроенном секрете
+-- GOLDPRICE_API_KEY. Ключ здесь не нужен и не упоминается: SQL добавляет
+-- только ряд, функцию записи и правила подписи.
+--
+-- ВАЖНО: основной источник здесь НЕ переключается. Ряд gold-api
+-- (gold_api_xau_observed_daily) остаётся is_primary=true до отдельного этапа
+-- переключения после реального smoke test GoldPrice.dev и подтверждения
+-- накопления данных (этап описан в docs/DATA-CONTRACT.md §4.3; отдельная
+-- миграция переключения сейчас НЕ создаётся). Наличие или отсутствие
+-- GOLDPRICE_API_KEY на is_primary не влияет.
 --
 -- Переход намеренно без переноса значений: старый ряд gold_api_xau_observed_daily
 -- остаётся как есть и доступен для аудита; новая история GoldPrice.dev живёт в
@@ -8,17 +15,19 @@
 -- однократное заполнение закрытыми барами /v1/bars выполняется только явным
 -- вызовом update-assets с ?goldprice_bars_backfill=1.
 
--- 1. Реестр инструментов: новый ряд — основной, прежний gold-api остаётся
---    включённым для аудита и keyless-пути, но перестаёт быть основным.
+-- 1. Реестр инструментов: новый ряд добавляется enabled, но НЕ основным.
+--    Основным остаётся gold-api: Market Memory и оценки событий продолжают
+--    работать с проверенным рядом, пока новый источник не подтверждён.
 INSERT INTO public.asset_instruments_v2
  (id,asset_key,provider,provider_symbol,display_name,instrument_type,currency,unit,frequency,is_primary,enabled,notes)
 VALUES ('gold_goldprice_xau_spot_daily','gold','goldprice.dev','XAU-USD-SPOT',
  'Gold spot XAU/USD: GoldPrice.dev spot, 15-minute delayed',
- 'commodity_spot','USD','usd_per_troy_ounce','daily',true,true,
- 'Separate series only. GoldPrice.dev computed_at per completed UTC day (settled /v1/bars on explicit one-time request). Free tier: price delayed 15 minutes, 30 days of daily bars. No gold-api.com rows are copied here.');
+ 'commodity_spot','USD','usd_per_troy_ounce','daily',false,true,
+ 'Separate series only. GoldPrice.dev computed_at per completed UTC day (settled /v1/bars on explicit one-time request). Free tier: price delayed 15 minutes, 30 days of daily bars. No gold-api.com rows are copied here. Primary stays on gold_api_xau_observed_daily until the documented switchover step.');
 
+-- Явное сохранение прежнего основного ряда (идемпотентно, не переключение).
 UPDATE public.asset_instruments_v2
-SET is_primary = false, enabled = true, updated_at = now()
+SET is_primary = true, enabled = true, updated_at = now()
 WHERE id = 'gold_api_xau_observed_daily';
 
 -- 2. Монотонная запись наблюдения: более поздний запрос с задержкой не может

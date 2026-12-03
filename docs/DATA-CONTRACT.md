@@ -95,8 +95,8 @@
 
 | Путь | Когда | Котировка | Ряд истории | Подпись |
 |---|---|---|---|---|
-| GoldPrice.dev | настроен секрет `GOLDPRICE_API_KEY` | `GET https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT&include=sources` | `gold_goldprice_xau_spot_daily` (отдельный инструмент, `computed_at` за завершённые UTC-сутки) | `GoldPrice.dev · XAU/USD spot, задержка 15 минут` |
-| gold-api.com (прежний) | ключа нет | `GET https://api.gold-api.com/price/XAU` | `gold_api_xau_observed_daily` (как раньше) | `gold-api.com · последние наблюдения UTC, не официальный close` |
+| GoldPrice.dev | настроен секрет `GOLDPRICE_API_KEY` | `GET https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT&include=sources` | `gold_goldprice_xau_spot_daily` (отдельный инструмент, `computed_at` за завершённые UTC-сутки, `enabled=true`, **не primary**) | `GoldPrice.dev · XAU/USD spot, задержка 15 минут` |
+| gold-api.com (прежний, **primary**) | ключа нет (и по умолчанию при ключе — см. ниже) | `GET https://api.gold-api.com/price/XAU` | `gold_api_xau_observed_daily` (как раньше, остаётся основным) | `gold-api.com · последние наблюдения UTC, не официальный close` |
 
 Правила перехода (кандидат, см. миграцию `20261203183000_goldprice_xau_spot.sql`):
 
@@ -126,11 +126,41 @@
   NOTHING`, формирующийся бар исключается). Скрытого backfill нет; старые
   строки gold-api не удаляются, не переписываются и не переносятся под новым
   именем. Старый инструмент сохранён в реестре (`enabled=true`,
-  `is_primary=false`) и доступен для аудита.
+  `is_primary=true` — остаётся основным, см. §4.3) и доступен для аудита.
+- **Основной ряд не переключается.** `is_primary` остаётся за
+  `gold_api_xau_observed_daily` независимо от наличия или отсутствия
+  `GOLDPRICE_API_KEY`: ключ управляет только источником live-котировки.
+  Market Memory и оценки событий продолжают работать с проверенным рядом и
+  не получают пустых или фиктивных значений.
 
 `computed_at` попадает в `cached_assets.as_of` и в дальнейшее сравнение
 `ASSET_TRUTH.gold` — это время, на которое верна цена по поставщику
 (задержанное на 15 минут), а не время запуска.
+
+### 4.3. Будущий этап: переключение основного ряда (сейчас НЕ выполняется)
+
+Отдельная миграция смены `is_primary` создаётся **позже**, только после всех
+условий ниже. В этой миграции её нет, и наличием ключа она не запускается:
+
+1. Секрет `GOLDPRICE_API_KEY` настроен владельцем (см. инструкцию в PR).
+2. Реальный smoke test API: `GET /v1/prices` возвращает валидную котировку
+   XAU/USD (проверены symbol/валюта/единица/тип/is_stale/computed_at).
+3. Ряд `gold_goldprice_xau_spot_daily` накопил данные: минимум 5 завершённых
+   UTC-суток наблюдений подряд без пропусков, значения пересекаются с
+   gold-api в пределах разумного расхождения (сверка до переключения).
+4. `assets_asof` и selfcheck (`asset_history_panel`, мониторинг 48 часов)
+   показывают свежие значения без ошибок источника.
+
+Что сделает будущая миграция переключения (одна, идемпотентная):
+
+- `UPDATE asset_instruments_v2 SET is_primary = true` для
+  `gold_goldprice_xau_spot_daily` и `is_primary = false` для
+  `gold_api_xau_observed_daily` (оба остаются `enabled=true` для аудита);
+- `historyInstrumentId` в `data-contract.ts` → `gold_goldprice_xau_spot_daily`;
+- сверка selfcheck «первичный ряд ↔ ряд на экране» после смены.
+
+Откат: обратная миграция возвращает `is_primary` gold-api; ряды не смешаны,
+поэтому потеря данных исключена.
 
 ### 4.1. Date-only `as_of`: дата источника и время события
 

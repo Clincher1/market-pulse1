@@ -199,8 +199,12 @@ test('миграция: новый инструмент без переноса 
   const sql = await readFile(new URL('../supabase/migrations/20261203183000_goldprice_xau_spot.sql', import.meta.url), 'utf8');
   assert.match(sql, /INSERT INTO public\.asset_instruments_v2/);
   assert.match(sql, /'gold_goldprice_xau_spot_daily','gold','goldprice\.dev','XAU-USD-SPOT'/);
-  assert.match(sql, /VALUES \('gold_goldprice_xau_spot_daily','gold',.*true,true/s);
-  assert.match(sql, /UPDATE public\.asset_instruments_v2\s+SET is_primary = false, enabled = true/);
+  assert.match(sql, /'commodity_spot','USD','usd_per_troy_ounce','daily',false,true,/,
+    'новый ряд: enabled=true, но is_primary=false — преждевременного переключения нет');
+  assert.match(sql, /UPDATE public\.asset_instruments_v2\s+SET is_primary = true, enabled = true/,
+    'gold_api_xau_observed_daily явно сохраняется основным');
+  assert.ok(!/SET is_primary\s*=\s*false/i.test(sql),
+    'миграция не снимает primary: смена основного источника — отдельный будущий этап');
   assert.ok(!/DELETE\s+FROM\s+public\.asset_instruments_v2/i.test(sql), 'старый инструмент не удаляется');
   assert.ok(!/DELETE\s+FROM\s+public\.asset_price_snapshots_v2/i.test(sql), 'старые строки не удаляются');
   assert.ok(!/gold_api_xau_observed_daily'\s*,\s*'gold_api/i.test(sql), 'перенос старых значений под новым именем запрещён');
@@ -292,6 +296,8 @@ test('fetchGold с ключом: GoldPrice.dev единственный исто
   assert.equal(result.meta.as_of, '2026-12-03T11:45:00.000Z', 'computed_at поставщика, не время запуска');
   assert.ok(calls.some((url) => url.includes('record_goldprice_observation')));
   assert.ok(calls.every((url) => !url.includes('gold-api.com')), 'без ключа старый источник молча не подставляется');
+  assert.ok(calls.every((url) => !url.includes('asset_instruments_v2')),
+    'реестр инструментов не переписывается: наличие ключа не переключает primary');
 });
 
 test('fetchGold с ключом: отказ API — прежняя котировка остаётся, gold-api не спрашивается', async (t) => {
@@ -315,6 +321,7 @@ test('fetchGold с ключом: отказ API — прежняя котиро�
   assert.ok(calls.every((url) => url.includes('api.goldprice.dev')), 'спрашивается только GoldPrice.dev');
   assert.ok(calls.every((url) => !url.includes('gold-api.com')), 'молчаливой подмены источником нет');
   assert.ok(calls.every((url) => !url.includes('/rpc/')), 'ничего не записано: старая котировка с её датой остаётся');
+  assert.ok(calls.every((url) => !url.includes('asset_instruments_v2')), 'ошибка источника не трогает реестр и primary');
 });
 
 test('fetchGold без ключа: прежняя схема gold-api.com работает без изменений', async (t) => {
@@ -333,6 +340,8 @@ test('fetchGold без ключа: прежняя схема gold-api.com раб
   const result = await fetchGold(fetchedAt, { publish: true });
   assert.ok(calls.some((url) => url.includes('gold-api.com/price/XAU')));
   assert.ok(calls.every((url) => !url.includes('api.goldprice.dev')), 'без ключа GoldPrice.dev не спрашивается');
+  assert.ok(calls.every((url) => !url.includes('asset_instruments_v2')),
+    'реестр инструментов не переписывается: отсутствие ключа не переключает primary');
   assert.equal(result.meta.provider, 'gold-api.com · последние наблюдения UTC, не официальный close');
   assert.equal(result.meta.instrument, 'gold_api_xau_observed_daily');
 });
