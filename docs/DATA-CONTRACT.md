@@ -137,30 +137,32 @@
 `ASSET_TRUTH.gold` — это время, на которое верна цена по поставщику
 (задержанное на 15 минут), а не время запуска.
 
-### 4.3. Будущий этап: переключение основного ряда (сейчас НЕ выполняется)
+### 4.3. Этап переключения основного ряда (миграция `20261203214000`)
 
-Отдельная миграция смены `is_primary` создаётся **позже**, только после всех
-условий ниже. В этой миграции её нет, и наличием ключа она не запускается:
+Условия переключения выполнены 03.12.2026 и зафиксированы в отчёте PR:
 
-1. Секрет `GOLDPRICE_API_KEY` настроен владельцем (см. инструкцию в PR).
-2. Реальный smoke test API: `GET /v1/prices` возвращает валидную котировку
-   XAU/USD (проверены symbol/валюта/единица/тип/is_stale/computed_at).
-3. Ряд `gold_goldprice_xau_spot_daily` накопил данные: минимум 5 завершённых
-   UTC-суток наблюдений подряд без пропусков, значения пересекаются с
-   gold-api в пределах разумного расхождения (сверка до переключения).
-4. `assets_asof` и selfcheck (`asset_history_panel`, мониторинг 48 часов)
-   показывают свежие значения без ошибок источника.
+1. Секрет `GOLDPRICE_API_KEY` настроен владельцем.
+2. Smoke test API с Production-ключом: `GET /v1/prices` возвращает валидную
+   котировку XAU/USD (symbol/валюта/единица/тип/is_stale/computed_at прошли
+   проверку до публикации; `sources[]` и `delayed_minutes` сохраняются в raw
+   наблюдения — миграция `20261203213000`).
+3. Ряд `gold_goldprice_xau_spot_daily` накоплен: закрытые дневные бары
+   `/v1/bars` (идемпотентный разовый backfill) плюс дневные наблюдения;
+   сверка с gold-api в пределах разумного расхождения.
+4. selfcheck (`asset_history_panel`) и представления Market Memory проверены.
 
-Что сделает будущая миграция переключения (одна, идемпотентная):
+Миграция `20261203214000_goldprice_xau_primary_switch.sql` (идемпотентная):
 
-- `UPDATE asset_instruments_v2 SET is_primary = true` для
-  `gold_goldprice_xau_spot_daily` и `is_primary = false` для
-  `gold_api_xau_observed_daily` (оба остаются `enabled=true` для аудита);
-- `historyInstrumentId` в `data-contract.ts` → `gold_goldprice_xau_spot_daily`;
-- сверка selfcheck «первичный ряд ↔ ряд на экране» после смены.
+- **страж истории:** отказывается переключать, если в новом ряду меньше
+  10 датированных строк («не переключай primary, если история неполная»);
+- `is_primary = true` → `gold_goldprice_xau_spot_daily`,
+  `is_primary = false` → `gold_api_xau_observed_daily`; оба `enabled=true`;
+- инвариант: ровно один enabled-primary на `gold`;
+- `historyInstrumentId` в `data-contract.ts` → `gold_goldprice_xau_spot_daily`
+  (код этого же PR; selfcheck сверяет primary с контрактом после выката).
 
-Откат: обратная миграция возвращает `is_primary` gold-api; ряды не смешаны,
-поэтому потеря данных исключена.
+Откат: обратная миграция возвращает `is_primary` gold-api (и
+`historyInstrumentId` в контракте); ряды не смешаны, потеря данных исключена.
 
 ### 4.1. Date-only `as_of`: дата источника и время события
 

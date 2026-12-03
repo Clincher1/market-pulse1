@@ -232,6 +232,20 @@ test('миграция меты: sources и delayed_minutes сохраняютс
   assert.match(writer, /delayed_minutes: live\.delayedMinutes/, 'задержка тарифа сохраняется');
 });
 
+test('миграция переключения: primary — GoldPrice.dev, старый ряд сохранён, страж истории', async () => {
+  const sql = await readFile(new URL('../supabase/migrations/20261203214000_goldprice_xau_primary_switch.sql', import.meta.url), 'utf8');
+  assert.match(sql, /SET is_primary = true, updated_at = now\(\)\s+WHERE id = 'gold_goldprice_xau_spot_daily'/,
+    'primary переходит на GoldPrice.dev');
+  assert.match(sql, /SET is_primary = false, updated_at = now\(\)\s+WHERE id = 'gold_api_xau_observed_daily'/,
+    'gold-api теряет primary, но не enabled');
+  assert.ok(!/enabled\s*=\s*false/i.test(sql), 'оба ряда остаются enabled: старый — архив и откат');
+  assert.ok(!/DELETE\s+FROM/i.test(sql), 'строки и инструменты не удаляются');
+  assert.match(sql, /< 10 THEN\s+RAISE EXCEPTION 'goldprice history is too short/,
+    'переключение отказывается работать на неполной истории');
+  assert.match(sql, /gold must have exactly one enabled primary instrument/,
+    'инвариант единственного primary проверяется после смены');
+});
+
 test('бэкфилд: только явный вызов, только закрытые бары, существующие строки не переписываются', async () => {
   const writer = await readFile(new URL('../supabase/functions/update-assets/index.ts', import.meta.url), 'utf8');
   assert.match(writer, /goldprice_bars_backfill/);
