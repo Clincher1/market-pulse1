@@ -50,13 +50,20 @@ be stale.
 
 ## Repository and Git
 
-- Check `git branch --show-current` before Git operations. Work only on the current branch;
-  do not switch, create, push or rename another branch.
+- Before any Git operation, inspect `git status --short` and
+  `git branch --show-current`. Never alter, clean, stash, reset, rebase, switch, or
+  delete the original working branch or its uncommitted files.
+- All new implementation work must happen in a separate isolated Git worktree created
+  from a freshly verified `origin/main` commit. Do not reuse a dirty worktree.
+- Creating a uniquely named task branch inside that isolated worktree is permitted only
+  for the explicitly scoped task. Record the exact base SHA before work and verify that
+  `main` has not changed before opening a pull request.
+- Push only the task branch and open a Draft pull request to `main`. Never push directly
+  to `main`, merge a pull request, deploy, or change Production through this workflow.
+- Do not modify or delete unrelated branches, pull requests, tags, or Git history.
 - Keep fixes narrow. The owner requires one concrete defect/slot per commit; avoid bundling
   unrelated repairs. When a commit is requested, use `Clincher1
   <88886535+Clincher1@users.noreply.github.com>`.
-- Do not rewrite or delete Git history. Do not run a broad history scan when a targeted file
-  or current diff is enough.
 - The canonical public reference is
   <https://github.com/Clincher1/market-pulse1/tree/main>. A work branch is not a separate
   source of truth.
