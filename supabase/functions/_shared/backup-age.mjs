@@ -1,5 +1,10 @@
 export const BACKUP_MAX_AGE_MS = 26 * 60 * 60 * 1000;
-export const BACKUP_RUNS_API = 'https://api.github.com/repos/Clincher1/market-pulse1/actions/workflows/backup-history.yml/runs?status=success&per_page=1';
+export const BACKUP_RUNS_API = 'https://api.github.com/repos/Clincher1/market-pulse1/actions/workflows/backup-history.yml/runs?branch=main&status=success&per_page=20';
+export const BACKUP_ALLOWED_EVENTS = ['schedule', 'workflow_dispatch'];
+
+export function backupArtifactsApi(runId) {
+  return `https://api.github.com/repos/Clincher1/market-pulse1/actions/runs/${encodeURIComponent(String(runId))}/artifacts`;
+}
 
 export function assessBackupAge(run, nowMs = Date.now()) {
   if (!run || run.conclusion !== 'success') {
@@ -32,6 +37,50 @@ export function assessBackupAge(run, nowMs = Date.now()) {
   };
 }
 
+function selectBackupRun(runs) {
+  for (const run of runs) {
+    if (!run || run.conclusion !== 'success') continue;
+    if (run.head_branch !== 'main') continue;
+    if (!BACKUP_ALLOWED_EVENTS.includes(run.event)) continue;
+    return run;
+  }
+  return null;
+}
+
+export function assessBackupArtifact(run, artifacts) {
+  const expectedName = `encrypted-history-${run.id}`;
+  const match = artifacts.find((artifact) => artifact && artifact.name === expectedName);
+  if (!match) {
+    return {
+      valid: false,
+      detail: artifacts.length === 0
+        ? `The latest successful history backup run ${run.id} has no artifacts at all: the expected encrypted archive ${expectedName} is missing.`
+        : `The latest successful history backup run ${run.id} has no artifact named ${expectedName}.`,
+    };
+  }
+  if (match.expired !== false) {
+    return {
+      valid: false,
+      detail: match.expired === true
+        ? `The expected encrypted archive ${expectedName} is expired.`
+        : `The expected encrypted archive ${expectedName} does not confirm expired === false.`,
+    };
+  }
+  if (
+    typeof match.size_in_bytes !== 'number'
+    || !Number.isFinite(match.size_in_bytes)
+    || match.size_in_bytes <= 0
+  ) {
+    return {
+      valid: false,
+      detail: match.size_in_bytes === 0
+        ? `The expected encrypted archive ${expectedName} is empty (zero size_in_bytes).`
+        : `The expected encrypted archive ${expectedName} does not confirm a positive numeric size_in_bytes.`,
+    };
+  }
+  return { valid: true, detail: '' };
+}
+
 export async function getLatestBackupStatus({
   fetchImpl = globalThis.fetch,
   token,
@@ -44,13 +93,11 @@ export async function getLatestBackupStatus({
     'x-github-api-version': '2022-11-28',
   };
   if (token) headers.authorization = `Bearer ${token}`;
+  const request = { headers, signal: AbortSignal.timeout(15_000) };
 
   let response;
   try {
-    response = await fetchImpl(BACKUP_RUNS_API, {
-      headers,
-      signal: AbortSignal.timeout(15_000),
-    });
+    response = await fetchImpl(BACKUP_RUNS_API, request);
   } catch {
     throw new Error('Could not query the GitHub backup workflow history.');
   }
@@ -66,14 +113,44 @@ export async function getLatestBackupStatus({
     throw new Error('GitHub backup workflow response had an unexpected format.');
   }
 
-  return assessBackupAge(payload.workflow_runs[0] ?? null, nowMs);
+  const run = selectBackupRun(payload.workflow_runs);
+  const ageStatus = assessBackupAge(run, nowMs);
+  if (!ageStatus.ok) return ageStatus;
+
+  let artifactsResponse;
+  try {
+    artifactsResponse = await fetchImpl(backupArtifactsApi(run.id), request);
+  } catch {
+    throw new Error('Could not query the GitHub backup artifacts.');
+  }
+  if (!artifactsResponse.ok) throw new Error(`GitHub backup artifacts query failed with HTTP ${artifactsResponse.status}.`);
+
+  let artifactsPayload;
+  try {
+    artifactsPayload = await artifactsResponse.json();
+  } catch {
+    throw new Error('GitHub backup artifacts response was not valid JSON.');
+  }
+  if (!Array.isArray(artifactsPayload?.artifacts)) {
+    throw new Error('GitHub backup artifacts response had an unexpected format.');
+  }
+
+  const artifactStatus = assessBackupArtifact(run, artifactsPayload.artifacts);
+  if (!artifactStatus.valid) {
+    return {
+      ok: false,
+      completedAt: ageStatus.completedAt,
+      ageMs: ageStatus.ageMs,
+      detail: artifactStatus.detail,
+    };
+  }
+  return ageStatus;
 }
 
 export function backupAlertMessage(status) {
   if (status.ok) return null;
-  const completed = status.completedAt ? ` Last success: ${status.completedAt}.` : '';
-  const detail = status.completedAt ? '' : ` ${status.detail}`;
-  return `⚠️ History backup alert: no successful production backup within 26 hours.${completed}${detail}`;
+  const completed = status.completedAt ? ` Last successful run: ${status.completedAt}.` : '';
+  return `⚠️ History backup alert: ${status.detail}${completed}`;
 }
 
 export function backupTransitionNotification(previous, current) {
