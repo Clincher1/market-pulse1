@@ -219,6 +219,33 @@ test('миграция: новый инструмент без переноса 
   assert.match(sql, /NOTIFY pgrst, 'reload schema'/);
 });
 
+test('миграция меты: sources и delayed_minutes сохраняются в raw наблюдения', async () => {
+  const sql = await readFile(new URL('../supabase/migrations/20261203213000_goldprice_observation_raw.sql', import.meta.url), 'utf8');
+  assert.match(sql, /p_raw jsonb DEFAULT NULL/, 'сигнатура расширена необязательным p_raw');
+  assert.match(sql, /DROP FUNCTION IF EXISTS public\.record_goldprice_observation\(numeric, timestamptz\)/, 'без перегрузок');
+  assert.match(sql, /\|\| coalesce\(p_raw,'\{\}'::jsonb\)/, 'мета вливается в raw');
+  assert.match(sql, /jsonb_typeof\(p_raw\) <> 'object'/, 'валидация сырого блока');
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.record_goldprice_observation\(numeric,timestamptz,jsonb\) TO service_role/);
+  const writer = await readFile(new URL('../supabase/functions/update-assets/index.ts', import.meta.url), 'utf8');
+  assert.match(writer, /p_raw:\s*\{/, 'писатель передаёт сырую мету');
+  assert.match(writer, /sources: live\.sources/, 'sources[] доходят до БД');
+  assert.match(writer, /delayed_minutes: live\.delayedMinutes/, 'задержка тарифа сохраняется');
+});
+
+test('миграция переключения: primary — GoldPrice.dev, старый ряд сохранён, страж истории', async () => {
+  const sql = await readFile(new URL('../supabase/migrations/20261203214000_goldprice_xau_primary_switch.sql', import.meta.url), 'utf8');
+  assert.match(sql, /SET is_primary = true, updated_at = now\(\)\s+WHERE id = 'gold_goldprice_xau_spot_daily'/,
+    'primary переходит на GoldPrice.dev');
+  assert.match(sql, /SET is_primary = false, updated_at = now\(\)\s+WHERE id = 'gold_api_xau_observed_daily'/,
+    'gold-api теряет primary, но не enabled');
+  assert.ok(!/enabled\s*=\s*false/i.test(sql), 'оба ряда остаются enabled: старый — архив и откат');
+  assert.ok(!/DELETE\s+FROM/i.test(sql), 'строки и инструменты не удаляются');
+  assert.match(sql, /< 10 THEN\s+RAISE EXCEPTION 'goldprice history is too short/,
+    'переключение отказывается работать на неполной истории');
+  assert.match(sql, /gold must have exactly one enabled primary instrument/,
+    'инвариант единственного primary проверяется после смены');
+});
+
 test('бэкфилд: только явный вызов, только закрытые бары, существующие строки не переписываются', async () => {
   const writer = await readFile(new URL('../supabase/functions/update-assets/index.ts', import.meta.url), 'utf8');
   assert.match(writer, /goldprice_bars_backfill/);
@@ -248,6 +275,13 @@ test('разделение историй: фронт выбирает один 
   assert.match(historyModule, /const loaded = await loadInstrumentHistory/);
 });
 
+test('Market Memory и паспорта: свидетельства Gold — из живых рядов, не из мёртвого twelve', async () => {
+  const passports = await readFile(new URL('../src/data/dailyPassports.ts', import.meta.url), 'utf8');
+  assert.ok(!passports.includes('gold_twelve_xauusd_daily'), 'мёртвый ряд twelve больше не источник свидетельств');
+  assert.match(passports, /fetchAssetPriceHistory\('gold'\)/, 'единый руль выбора ряда: один провайдер, без склейки');
+  assert.match(passports, /auditPassportGold/, 'аудит паспорта сохранён');
+});
+
 // Хвост: фактический запуск fetchGold с настроенным ключом (сеть замокана).
 const directory = new URL('../.local/goldprice-tests/', import.meta.url);
 await mkdir(directory, { recursive: true });
@@ -268,6 +302,7 @@ async function loadWriter() {
   return import(output.href);
 }
 const { fetchGold } = await loadWriter();
+const goldpriceHandler = globalThis.__goldpriceHandler;
 delete globalThis.__goldpriceHandler;
 
 after(() => rm(directory, { recursive: true, force: true }));
@@ -344,4 +379,80 @@ test('fetchGold без ключа: прежняя схема gold-api.com раб
     'реестр инструментов не переписывается: отсутствие ключа не переключает primary');
   assert.equal(result.meta.provider, 'gold-api.com · последние наблюдения UTC, не официальный close');
   assert.equal(result.meta.instrument, 'gold_api_xau_observed_daily');
+});
+
+test('fetchGold с ключом: неверный ключ — ошибка источника, без подмены данными', async (t) => {
+  const previousDeno = globalThis.Deno;
+  globalThis.Deno = { env: { get: (key) => key === 'GOLDPRICE_API_KEY' ? 'wrong-key' : undefined } };
+  t.after(() => { if (previousDeno === undefined) delete globalThis.Deno; else globalThis.Deno = previousDeno; });
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    calls.push(String(url));
+    return new Response('{"message":"invalid api key"}', { status: 401, headers: { 'Content-Type': 'application/json' } });
+  });
+  await assert.rejects(
+    fetchGold(fetchedAt, { publish: true, goldpriceKeyPresent: true }),
+    (error) => {
+      assert.match(error.message, /HTTP 401/, 'ошибка источника видна, а не скрыта');
+      assert.deepEqual(error.sourceOutcomes, { 'goldprice-dev': 'failed' });
+      return true;
+    },
+  );
+  assert.ok(calls.every((url) => url.includes('api.goldprice.dev')), 'спрашивается только GoldPrice.dev');
+  assert.ok(calls.every((url) => !url.includes('gold-api.com')), 'неверный ключ не открывает fallback на старый источник');
+});
+
+test('бэкфилд: идемпотентен, без дублей и перезаписи; пустые бары — не ошибка', async (t) => {
+  const previousDeno = globalThis.Deno;
+  globalThis.Deno = { env: { get: (key) => key === 'GOLDPRICE_API_KEY' ? 'fixture-key' : (key === 'SUPABASE_SERVICE_ROLE_KEY' ? 'fixture-service' : undefined) } };
+  t.after(() => { if (previousDeno === undefined) delete globalThis.Deno; else globalThis.Deno = previousDeno; });
+  const posts = [];
+  let barsCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    const u = String(url);
+    assert.ok(!u.includes('fixture-key'), 'ключ не попадает в URL');
+    if (u.includes('api.goldprice.dev') && u.includes('/v1/bars')) {
+      barsCalls += 1;
+      if (barsCalls <= 2) {
+        return Response.json({ symbol: 'XAU', interval: '1d', bars: [
+          { bar_start: '2026-12-02T00:00:00Z', open: '3600.1', high: '3620.0', low: '3590.0', close: '3610.2', volume: null, is_closed: true },
+          { bar_start: '2026-12-03T00:00:00Z', open: '3610.2', high: '3615.0', low: '3600.0', close: '3606.5', volume: null, is_closed: false },
+          { bar_start: '2026-12-01T00:00:00Z', open: '3580.0', high: '3605.0', low: '3575.0', close: '3601.9', volume: null, is_closed: true },
+        ] });
+      }
+      return Response.json({ symbol: 'XAU', interval: '1d', bars: [] });
+    }
+    if (u.includes('asset_price_snapshots_v2') && (init.method ?? 'GET') === 'POST') {
+      const body = JSON.parse(init.body);
+      const rawHeaders = init.headers ?? {};
+      const prefer = typeof rawHeaders.get === 'function' ? rawHeaders.get('Prefer') : String(rawHeaders.Prefer ?? '');
+      posts.push({ prefer: String(prefer ?? ''), keys: body.map((row) => row.snapshot_key) });
+      return Response.json(posts.length === 1 ? body.map((row, index) => ({ id: index + 1, ...row })) : []);
+    }
+    return Response.json([]);
+  });
+  const call = () => goldpriceHandler(new Request(
+    'https://example.test/functions/v1/update-assets?goldprice_bars_backfill=1',
+    { headers: { Authorization: 'Bearer fixture-service' } },
+  ));
+  const first = await (await call()).json();
+  assert.equal(first.success, true);
+  assert.equal(first.closed_bars, 2, 'формирующийся бар исключён');
+  assert.equal(first.inserted, 2);
+  assert.equal(first.already_present, 0);
+  assert.deepEqual(posts[0].keys, [
+    'gold_goldprice_xau_spot_daily|2026-12-01|',
+    'gold_goldprice_xau_spot_daily|2026-12-02|',
+  ], 'snapshot_key без времени — повтор не создаёт дублей');
+  assert.match(posts[0].prefer, /ignore-duplicates/, 'повторный ключ не перезаписывает старое');
+
+  const second = await (await call()).json();
+  assert.deepEqual(posts[1].keys, posts[0].keys, 'идемпотентный повтор шлёт те же ключи');
+  assert.equal(second.inserted, 0);
+  assert.equal(second.already_present, 2, 'второй прогон видит строки как уже существующие');
+
+  const third = await (await call()).json();
+  assert.equal(third.success, true);
+  assert.equal(third.closed_bars, 0, 'отсутствие исторических баров — не ошибка');
+  assert.equal(posts.length, 2, 'при пустых барах в snapshots ничего не пишется');
 });

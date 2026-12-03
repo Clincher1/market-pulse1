@@ -469,12 +469,11 @@ test('контракт: у каждого ряда назван ряд, кото
     'usd-eur': ['eurusd_ecb_daily', 'usd_per_eur'],
     btc: ['btc_kraken_xbtusd_daily', 'usd_per_btc'],
     // Золото — единственный актив с двумя путями источника (03.12.2026):
-    // основным остаётся проверенный ряд gold-api.com до отдельного этапа
-    // переключения (docs/DATA-CONTRACT.md §4.3); ряд GoldPrice.dev включён,
-    // но не primary, и его наличие ключ не переключает. Контракт называет
-    // основной ряд и полный список допустимых; экран выбирает первый с
-    // данными и не смешивает их.
-    gold: ['gold_api_xau_observed_daily', 'usd_per_troy_ounce'],
+    // этап переключения выполнен — основным рядом стал GoldPrice.dev
+    // (миграция 20261203214000), прежний gold-api.com сохранён enabled как
+    // архив и keyless-путь. Контракт называет основной ряд и полный список
+    // допустимых; экран выбирает первый с данными и не смешивает их.
+    gold: ['gold_goldprice_xau_spot_daily', 'usd_per_troy_ounce'],
   };
   for (const [id, [instrument, unit]] of Object.entries(expected)) {
     const contract = contractFor(id);

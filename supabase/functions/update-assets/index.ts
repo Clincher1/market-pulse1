@@ -780,7 +780,24 @@ async function fetchGoldFromGoldprice(updatedAt: string, publish: boolean): Prom
   try {
     if (publish) {
       await restJson("rpc/record_goldprice_observation", {
-        method: "POST", body: JSON.stringify({ p_price: live.price, p_at: live.at }),
+        method: "POST", body: JSON.stringify({
+          p_price: live.price,
+          p_at: live.at,
+          // Дефект-фикс: сырые метаданные котировки сохраняются в raw
+          // наблюдения — sources[] (происхождение и статусы поставщика),
+          // delayed_minutes и computed_at. Ключ и Authorization сюда не
+          // попадают: их нет ни в одном поле.
+          p_raw: {
+            symbol: "XAU",
+            quote_currency: "USD",
+            unit: "troy_ounce",
+            contract_type: "spot",
+            is_stale: false,
+            computed_at: live.at,
+            delayed_minutes: live.delayedMinutes,
+            sources: live.sources,
+          },
+        }),
       });
     }
     points = goldpriceHistory(await restJson(
