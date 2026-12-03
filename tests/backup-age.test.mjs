@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   BACKUP_RUNS_API,
   assessBackupAge,
+  assessBackupArtifact,
   backupAlertMessage,
   backupArtifactsApi,
   backupTransitionNotification,
@@ -173,6 +174,104 @@ test('strict expiration 5: an artifact with an unknown expired value is rejected
   });
   assert.equal(status.ok, false);
   assert.match(status.detail, /encrypted-history-424242 does not confirm expired === false/);
+});
+
+test('strict size 1: a numeric size of 14003425 is accepted', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { size_in_bytes: 14_003_425 })] },
+  });
+  assert.equal(status.ok, true);
+  assert.equal(backupAlertMessage(status), null);
+});
+
+test('strict size 2: a string size is rejected without coercion', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { size_in_bytes: '14003425' })] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /encrypted-history-424242 does not confirm a positive numeric size_in_bytes/);
+  assert.doesNotMatch(status.detail, /zero/, 'an unknown size must not be described as zero');
+});
+
+test('strict size 3: boolean true is rejected', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { size_in_bytes: true })] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /does not confirm a positive numeric size_in_bytes/);
+  assert.doesNotMatch(status.detail, /zero/);
+});
+
+test('strict size 4: boolean false is rejected', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { size_in_bytes: false })] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /does not confirm a positive numeric size_in_bytes/);
+  assert.doesNotMatch(status.detail, /zero/);
+});
+
+test('strict size 5: null is rejected', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { size_in_bytes: null })] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /does not confirm a positive numeric size_in_bytes/);
+  assert.doesNotMatch(status.detail, /zero/);
+});
+
+test('strict size 6: a missing size field is rejected', async () => {
+  const artifactWithoutSize = { id: 9001, name: 'encrypted-history-424242', expired: false };
+  assert.equal('size_in_bytes' in artifactWithoutSize, false);
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactWithoutSize] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /does not confirm a positive numeric size_in_bytes/);
+  assert.doesNotMatch(status.detail, /zero/);
+});
+
+test('strict size 7: zero is rejected as an empty artifact', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { size_in_bytes: 0 })] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /encrypted-history-424242 is empty \(zero size_in_bytes\)/);
+});
+
+test('strict size 8: a negative size is rejected', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { size_in_bytes: -1 })] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /does not confirm a positive numeric size_in_bytes/);
+  assert.doesNotMatch(status.detail, /zero/);
+});
+
+test('strict size 9: NaN is rejected in a unit mock', () => {
+  const result = assessBackupArtifact({ id: 424242 }, [
+    { name: 'encrypted-history-424242', expired: false, size_in_bytes: NaN },
+  ]);
+  assert.equal(result.valid, false);
+  assert.match(result.detail, /does not confirm a positive numeric size_in_bytes/);
+  assert.doesNotMatch(result.detail, /zero/);
+});
+
+test('strict size 10: Infinity is rejected in a unit mock', () => {
+  const result = assessBackupArtifact({ id: 424242 }, [
+    { name: 'encrypted-history-424242', expired: false, size_in_bytes: Infinity },
+  ]);
+  assert.equal(result.valid, false);
+  assert.match(result.detail, /does not confirm a positive numeric size_in_bytes/);
+  assert.doesNotMatch(result.detail, /zero/);
 });
 
 test('7. an artifact with an unexpected name is rejected', async () => {

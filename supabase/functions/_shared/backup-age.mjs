@@ -47,7 +47,7 @@ function selectBackupRun(runs) {
   return null;
 }
 
-function assessBackupArtifact(run, artifacts) {
+export function assessBackupArtifact(run, artifacts) {
   const expectedName = `encrypted-history-${run.id}`;
   const match = artifacts.find((artifact) => artifact && artifact.name === expectedName);
   if (!match) {
@@ -66,11 +66,16 @@ function assessBackupArtifact(run, artifacts) {
         : `The expected encrypted archive ${expectedName} does not confirm expired === false.`,
     };
   }
-  const size = Number(match.size_in_bytes);
-  if (!Number.isFinite(size) || size <= 0) {
+  if (
+    typeof match.size_in_bytes !== 'number'
+    || !Number.isFinite(match.size_in_bytes)
+    || match.size_in_bytes <= 0
+  ) {
     return {
       valid: false,
-      detail: `The expected encrypted archive ${expectedName} is empty (zero size_in_bytes).`,
+      detail: match.size_in_bytes === 0
+        ? `The expected encrypted archive ${expectedName} is empty (zero size_in_bytes).`
+        : `The expected encrypted archive ${expectedName} does not confirm a positive numeric size_in_bytes.`,
     };
   }
   return { valid: true, detail: '' };
