@@ -128,6 +128,53 @@ test('6. a zero-size artifact makes the backup unhealthy', async () => {
   assert.match(status.detail, /encrypted-history-424242 is empty \(zero size_in_bytes\)/);
 });
 
+test('strict expiration 1: an artifact with expired === false is accepted', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { expired: false })] },
+  });
+  assert.equal(status.ok, true);
+  assert.equal(backupAlertMessage(status), null);
+});
+
+test('strict expiration 2: an artifact with expired === true is rejected', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { expired: true })] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /encrypted-history-424242 is expired/);
+});
+
+test('strict expiration 3: an artifact without an expired field is rejected', async () => {
+  const artifactWithoutExpiredField = { id: 9001, name: 'encrypted-history-424242', size_in_bytes: 10_510_520 };
+  assert.equal('expired' in artifactWithoutExpiredField, false);
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactWithoutExpiredField] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /encrypted-history-424242 does not confirm expired === false/);
+});
+
+test('strict expiration 4: an artifact with expired === null is rejected', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { expired: null })] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /encrypted-history-424242 does not confirm expired === false/);
+});
+
+test('strict expiration 5: an artifact with an unknown expired value is rejected', async () => {
+  const status = await statusWith({
+    runs: [runFixture()],
+    artifactsByRunId: { 424242: [artifactFixture(424242, { expired: 'false' })] },
+  });
+  assert.equal(status.ok, false);
+  assert.match(status.detail, /encrypted-history-424242 does not confirm expired === false/);
+});
+
 test('7. an artifact with an unexpected name is rejected', async () => {
   const status = await statusWith({
     runs: [runFixture()],

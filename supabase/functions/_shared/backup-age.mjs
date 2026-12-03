@@ -58,10 +58,12 @@ function assessBackupArtifact(run, artifacts) {
         : `The latest successful history backup run ${run.id} has no artifact named ${expectedName}.`,
     };
   }
-  if (match.expired === true) {
+  if (match.expired !== false) {
     return {
       valid: false,
-      detail: `The expected encrypted archive ${expectedName} is expired.`,
+      detail: match.expired === true
+        ? `The expected encrypted archive ${expectedName} is expired.`
+        : `The expected encrypted archive ${expectedName} does not confirm expired === false.`,
     };
   }
   const size = Number(match.size_in_bytes);
