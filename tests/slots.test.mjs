@@ -170,10 +170,19 @@ test('каждый источник слотов описан квотой: ин
   assert.deepEqual(missing, [], `источники без квоты: ${missing.join(', ')}`);
   // И наоборот: квота без слота означает, что мы считаем расход источника,
   // которого никто не спрашивает, — счётчик будет вечно нулевым и незаметно
-  // сломается.
+  // сломается. Исключение одно и задокументированное: goldprice-dev обслуживает
+  // слот price.gold при настроенном GOLDPRICE_API_KEY — источник выбирается
+  // секретом окружения, а не выбором владельца, поэтому его нет в реестре
+  // слотов (slots.ts); писатель ведёт его через шлюз квот явно, и это
+  // проверяет tests/goldprice-dev.test.mjs. Без ключа источник не спрашивается.
+  const routedWithoutSlotRegistry = new Set(['goldprice-dev']);
   const slots = new Set(priceSources);
-  const unused = [...budgeted].filter((id) => !slots.has(id));
+  const unused = [...budgeted].filter((id) => !slots.has(id) && !routedWithoutSlotRegistry.has(id));
   assert.deepEqual(unused, [], `квота без слота: ${unused.join(', ')}`);
+  // Исключение не мёртвое: писатель обязан направлять goldprice-dev в price.gold.
+  const { readFile } = await import('node:fs/promises');
+  const writer = await readFile(new URL('../supabase/functions/update-assets/index.ts', import.meta.url), 'utf8');
+  assert.match(writer, /plan\.slotId === "price\.gold" && goldpriceActive/, 'goldprice-dev не привязан к price.gold');
 });
 
 test('сторож: писатель цен берёт источник слота из выбора владельца, а не из кода', async () => {

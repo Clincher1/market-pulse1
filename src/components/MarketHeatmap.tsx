@@ -275,6 +275,24 @@ const ASSET_SOURCE_META: Record<string, AssetSourceMeta> = {
   },
 };
 
+/**
+ * Meta для золота, когда фактический источник — GoldPrice.dev (котировка
+ * подписана его именем). Видимая ссылка на goldprice.dev рядом с ценой —
+ * условие бесплатного тарифа (terms §6, проверено 03.12.2026).
+ */
+const GOLDPRICE_META = {
+  provider: "GoldPrice.dev",
+  series: "XAU/USD — спот золота, задержка 15 минут",
+  url: "https://goldprice.dev/",
+  note: "Источник — GoldPrice.dev: цена отстаёт на 15 минут (Free-тариф). Время котировки — computed_at поставщика (момент расчёта/кэша), а не время сделки upstream. Ряд истории — отдельный инструмент GoldPrice.dev; наблюдения gold-api.com с ним не смешиваются.",
+};
+
+/** Фактический источник карточки: подпись из кэша важнее статичного списка. */
+function sourceMetaFor(assetId: string, providerLabel: string) {
+  if (assetId === "gold" && providerLabel.includes("GoldPrice.dev")) return GOLDPRICE_META;
+  return ASSET_SOURCE_META[assetId as keyof typeof ASSET_SOURCE_META];
+}
+
 /** Значения плитки печатаются одинаково: два знака, запятая, пробел между тысячами. */
 function formatWindowValue(value: number): string {
   return new Intl.NumberFormat("ru-RU", {
@@ -384,6 +402,7 @@ function HeatTile({
     quoteMaxAgeMinutes,
   ) === "stale";
   const provider = asset.sourceLabel || ASSET_SOURCE_META[asset.id]?.provider || '';
+  const goldpriceAttribution = asset.id === 'gold' && provider.includes('GoldPrice.dev');
   const isYahooDaily = (asset.id === 'sp500' || asset.id === 'brent') && /yahoo finance/i.test(provider);
   const yahooLag = isYahooDaily ? observationLagLabel(asset.asOf) : '';
   const tooltip =
@@ -472,7 +491,21 @@ function HeatTile({
         {!isFallback && (
           <div className="mt-[var(--space-1)] flex flex-wrap items-center gap-x-[var(--space-1)] gap-y-[var(--space-1)] text-[11px] font-medium text-text-muted">
             <FreshnessDot asOf={asset.asOf} maxAgeMinutes={quoteMaxAgeMinutes} />
-            <span>{provider}</span>
+            {goldpriceAttribution ? (
+              // Видимая ссылка на goldprice.dev рядом с котировкой — условие
+              // коммерческого показа на бесплатном тарифе GoldPrice.dev.
+              <a
+                href="https://goldprice.dev/"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="goldprice-attribution"
+                className="underline decoration-dotted underline-offset-2 hover:text-text-primary"
+              >
+                {provider}
+              </a>
+            ) : (
+              <span>{provider}</span>
+            )}
             {(observed || asset.updatedAt) && <span>{observed || `обновлено ${asOf} МСК`}</span>}
             {yahooLag && <span data-testid="yahoo-observation-lag">{yahooLag}</span>}
           </div>
@@ -933,7 +966,7 @@ function AssetPanel({
     points.length >= 2 && selectedIntervals > 0
       ? points.length - 1 - selectedIntervals
       : null;
-  const meta = ASSET_SOURCE_META[asset.id];
+  const meta = sourceMetaFor(asset.id, asset.sourceLabel ?? '');
   const windowValues = points.slice(-30);
   const windowMin = windowValues.length > 0 ? Math.min(...windowValues) : null;
   const windowMax = windowValues.length > 0 ? Math.max(...windowValues) : null;
@@ -1087,7 +1120,7 @@ function AssetPanel({
             </span>{" "}
             {asset.id === 'gold' ? 'к последнему наблюдению завершённых UTC-суток' : 'за день'}
           </p>
-          {asset.id === 'gold' && <p className="mt-[var(--space-1)] text-xs text-text-secondary">{ASSET_SOURCE_META.gold.note}</p>}
+          {asset.id === 'gold' && <p className="mt-[var(--space-1)] text-xs text-text-secondary">{sourceMetaFor('gold', asset.sourceLabel ?? '')?.note ?? ASSET_SOURCE_META.gold.note}</p>}
           <CopyQuoteButton key={asset.id} asset={asset} sourceUrl={meta?.url ?? ''} unavailable={isFallback} />
         </div>
         <button

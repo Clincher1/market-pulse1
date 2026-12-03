@@ -1270,7 +1270,14 @@ serveWithErrorReporting("selfcheck", async (req: Request) => {
       for (const row of rows) {
         const id = String(row.frontend_asset_id ?? '');
         const date = String(row.observation_date ?? '').slice(0, 10);
-        if (!id || !date || row.instrument_id !== contractFor(id)?.historyInstrumentId) continue;
+        // У золота два допустимых ряда (GoldPrice.dev при ключе и прежний
+        // gold-api.com без ключа): экран показывает первый с данными, и панель
+        // обязана считать свежим любой из них, иначе keyless-режим получит
+        // ложное «нет свежих точек». Ряды при этом не смешиваются: берётся
+        // просто максимальная дата, а не склейка точек.
+        const contract = contractFor(id);
+        const series = contract?.historyInstrumentIds ?? (contract ? [contract.historyInstrumentId] : []);
+        if (!id || !date || !series.includes(String(row.instrument_id))) continue;
         const seen = latest.get(id);
         if (!seen || date > seen) latest.set(id, date);
       }

@@ -120,6 +120,23 @@ export const PRICE_SOURCES: PriceSourceSpec[] = [
     fallback: 'нет: инструмент и методика не подменяются',
   },
   {
+    id: 'goldprice-dev',
+    host: 'api.goldprice.dev',
+    tier: 'commercial-api',
+    assets: ['gold'],
+    endpoint: 'v1/prices?symbol=XAU-USD-SPOT&include=sources',
+    // Free-тариф: 5000 запросов в месяц (месячная квота с запасом: 90 × 31 =
+    // 2790, плюс разовый запас на однократное заполнение /v1/bars) и 10
+    // запросов в минуту. Интервал 15 минут согласован с задержкой тарифа:
+    // спрашивать чаще нет смысла, цена всё равно отстаёт на 15 минут.
+    dailyBudget: 90,
+    minIntervalMinutes: 15,
+    pauseAfterFailures: 3,
+    pauseMinutes: 45,
+    onFailure: 'остаётся последняя проверенная котировка золота с её настоящим временем наблюдения; gold-api.com молча не подставляется',
+    fallback: 'нет при настроенном ключе: инструмент и методика не подменяются; без ключа работает прежняя схема gold-api.com',
+  },
+  {
     id: 'coinbase',
     host: 'api.coinbase.com, api.exchange.coinbase.com',
     tier: 'first-party',

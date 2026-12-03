@@ -468,12 +468,22 @@ test('контракт: у каждого ряда назван ряд, кото
     sp500: ['sp500_yahoo_gspc', 'index_points'],
     'usd-eur': ['eurusd_ecb_daily', 'usd_per_eur'],
     btc: ['btc_kraken_xbtusd_daily', 'usd_per_btc'],
-    gold: ['gold_api_xau_observed_daily', 'usd_per_troy_ounce'],
+    // Золото — единственный актив с двумя путями источника (03.12.2026):
+    // основной ряд — GoldPrice.dev при ключе, прежний gold-api.com сохранён
+    // для keyless-режима и аудита. Контракт называет основной ряд и полный
+    // список допустимых; экран выбирает первый с данными и не смешивает их.
+    gold: ['gold_goldprice_xau_spot_daily', 'usd_per_troy_ounce'],
   };
   for (const [id, [instrument, unit]] of Object.entries(expected)) {
     const contract = contractFor(id);
     assert.equal(contract?.historyInstrumentId, instrument, `${id}: ряд на экране`);
     assert.equal(contract?.displayUnit, unit, `${id}: единица на экране`);
+    if (id === 'gold') {
+      assert.deepEqual(contract?.historyInstrumentIds, [
+        'gold_goldprice_xau_spot_daily',
+        'gold_api_xau_observed_daily',
+      ], 'золото: оба ряда названы и не смешиваются');
+    }
   }
 });
 
