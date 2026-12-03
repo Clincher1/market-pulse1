@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "exportedAt": "2026-12-03T05:30:23.966652Z",
+  "exportedAt": "2026-12-03T06:00:19.843746Z",
   "items": [
     {
       "ticker": "BZ=F",
@@ -27,17 +27,18 @@
     {
       "ticker": "^GSPC",
       "instrument": "Индекс S&P 500",
-      "value": "7401.2597656250",
+      "value": "7401.259765625",
       "unit": "пункты индекса",
       "observedAt": "2026-12-02",
       "revision": {
         "status": "accepted",
         "originalValue": "7403.8500976563",
-        "revisedValue": "7401.2597656250",
+        "revisedValue": "7401.259765625",
         "deltaPct": -0.03498628,
         "source": "Yahoo Finance",
-        "revisionSeenAt": "2026-12-03T05:30:23.966652Z",
-        "note": "Изменение закрытой точки не превышает 2%; новая версия принята и помечена."
+        "firstSeenAt": "2026-12-02T17:20:08.70802+00:00",
+        "revisionSeenAt": "2026-12-03T05:20:08.114408+00:00",
+        "note": "Closed daily close changed by -0.0350%; update accepted under the 2% threshold."
       },
       "basis": "Дневное наблюдение ряда Yahoo Finance ^GSPC, сохранённое в Supabase. Дата сессии без времени; не внутридневная котировка. Точность числа сохранена из базы.",
       "source": {
@@ -92,7 +93,7 @@
       },
       {
         "observedAt": "2026-12-02",
-        "value": "7401.2597656250"
+        "value": "7401.259765625"
       }
     ],
     "XAU": [
@@ -118,5 +119,5 @@
       }
     ]
   },
-  "lastSuccessfulHeartbeatAt": "2026-12-03T05:30:28.085Z"
+  "lastSuccessfulHeartbeatAt": "2026-12-03T06:00:22.125Z"
 }
