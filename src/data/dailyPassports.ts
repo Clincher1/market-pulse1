@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import type { DailySnapshot } from './dailySnapshots';
 import { auditPassportGold, type GoldClose } from '@/lib/passportGold';
+import { fetchAssetPriceHistory } from '@/data/assetPriceHistory';
 
 /**
  * Архив дневных паспортов.
@@ -129,13 +130,13 @@ export async function fetchDailyPassports(limit = 14): Promise<PassportResult> {
     const rows = Array.isArray(data) ? data.filter(isRecord) : [];
     // Only the identical XAU/USD instrument can supply evidence for Gold.
     // A failed audit read must not hide the snapshot or reuse an unverified %.
+    // Ряды провайдеров не смешиваются: fetchAssetPriceHistory берёт первый
+    // ряд золота с данными целиком (GoldPrice.dev, затем прежние наблюдения
+    // gold-api). Мёртвый ряд twelve с 11.11 в свидетельства не идёт.
     let goldHistory: GoldClose[] = [];
     try {
-      const history = await supabase.from('asset_price_history_v1')
-        .select('observation_date,price')
-        .eq('frontend_asset_id', 'gold').eq('instrument_id', 'gold_twelve_xauusd_daily')
-        .order('observation_date', { ascending: false }).limit(500);
-      if (!history.error && Array.isArray(history.data)) goldHistory = history.data.map((p) => ({ date: p.observation_date, value: Number(p.price) }));
+      const loaded = await fetchAssetPriceHistory('gold');
+      if (loaded) goldHistory = loaded.points;
     } catch { /* Snapshot remains readable, Gold is explicitly unverified. */ }
     return { days: rows.map((row) => normalizeDay(row, goldHistory)), error: false };
   } catch (e) {
