@@ -1,23 +1,13 @@
 {
   "schemaVersion": 1,
-  "exportedAt": "2026-12-02T23:30:20.933876Z",
+  "exportedAt": "2026-12-03T00:00:22.118731Z",
   "items": [
     {
       "ticker": "BZ=F",
       "instrument": "Brent, фьючерс ближайшего месяца NYMEX",
-      "value": "91.6699981689",
+      "value": "92.2699966431",
       "unit": "USD за баррель",
-      "observedAt": "2026-12-01",
-      "revision": {
-        "status": "pending review",
-        "originalValue": "91.6699981689",
-        "revisedValue": "94.7900009155",
-        "deltaPct": 3.40351566,
-        "source": "Yahoo Finance",
-        "firstSeenAt": "2026-12-01T05:20:08.383933+00:00",
-        "revisionSeenAt": "2026-12-02T17:20:08.162041+00:00",
-        "note": "Closed daily close changed by 3.4035%; canonical value retained pending review."
-      },
+      "observedAt": "2026-12-02",
       "basis": "Дневное наблюдение Yahoo Finance BZ=F, дата торговой сессии без времени; текущий незакрытый день исключён. Не спотовая цена Brent.",
       "source": {
         "name": "Yahoo Finance",
@@ -27,19 +17,9 @@
     {
       "ticker": "^GSPC",
       "instrument": "Индекс S&P 500",
-      "value": "7404.2001953125",
+      "value": "7403.8500976563",
       "unit": "пункты индекса",
-      "observedAt": "2026-12-01",
-      "revision": {
-        "status": "accepted",
-        "originalValue": "7390.330078125",
-        "revisedValue": "7404.2001953125",
-        "deltaPct": 0.18767927,
-        "source": "Yahoo Finance",
-        "firstSeenAt": "2026-12-01T17:20:09.120645+00:00",
-        "revisionSeenAt": "2026-12-02T17:20:08.162041+00:00",
-        "note": "Closed daily close changed by 0.1877%; update accepted under the 2% threshold."
-      },
+      "observedAt": "2026-12-02",
       "basis": "Дневное наблюдение ряда Yahoo Finance ^GSPC, сохранённое в Supabase. Дата сессии без времени; не внутридневная котировка. Точность числа сохранена из базы.",
       "source": {
         "name": "Yahoo Finance",
@@ -62,10 +42,6 @@
   "series": {
     "BZ=F": [
       {
-        "observedAt": "2026-11-26",
-        "value": "91.2300033569"
-      },
-      {
         "observedAt": "2026-11-27",
         "value": "95.4400024414"
       },
@@ -76,6 +52,10 @@
       {
         "observedAt": "2026-12-01",
         "value": "91.6699981689"
+      },
+      {
+        "observedAt": "2026-12-02",
+        "value": "92.2699966431"
       }
     ],
     "^GSPC": [
@@ -90,13 +70,13 @@
       {
         "observedAt": "2026-12-01",
         "value": "7404.2001953125"
+      },
+      {
+        "observedAt": "2026-12-02",
+        "value": "7403.8500976563"
       }
     ],
     "XAU": [
-      {
-        "observedAt": "2026-11-26",
-        "value": "3566.699951"
-      },
       {
         "observedAt": "2026-11-27",
         "value": "3650"
@@ -119,5 +99,5 @@
       }
     ]
   },
-  "lastSuccessfulHeartbeatAt": "2026-12-02T23:30:23.067Z"
+  "lastSuccessfulHeartbeatAt": "2026-12-03T00:00:24.599Z"
 }
