@@ -1,5 +1,16 @@
 // Public cached_assets updater.
 import { GOLD_OBSERVED_INSTRUMENT, GOLD_OBSERVED_LABEL, goldQuote, goldHistory } from "../_shared/gold-observed.ts";
+import {
+  GOLDPRICE_BARS_URL,
+  GOLDPRICE_HOME_URL,
+  GOLDPRICE_INSTRUMENT,
+  GOLDPRICE_LABEL,
+  GOLDPRICE_SOURCE_ID,
+  fetchGoldpriceQuote,
+  goldpriceConfigured,
+  goldpriceHistory,
+  parseGoldpriceBars,
+} from "../_shared/goldprice-dev.ts";
 import { closedHistory, previousClosedValue } from "../_shared/asset-history.ts";
 import { isFormingBar, parseYahooDaily } from "../_shared/yahoo-chart.ts";
 import { fetchBrentDaily, parseStooqDaily, stooqBrentDailyUrl } from "../_shared/stooq-daily.mjs";
@@ -25,7 +36,10 @@ import {
 } from "../_shared/price-sources.ts";
 //
 // Security/provenance notes:
-// - Gold uses only the keyless gold-api.com endpoint; no restricted history fallback.
+// - Gold: GoldPrice.dev XAU/USD spot при настроенном GOLDPRICE_API_KEY
+//   (задержка 15 минут, отдельный ряд истории); без ключа — keyless
+//   gold-api.com с прежним рядом наблюдений. Молчаливого перехода между
+//   источниками нет; restricted history fallback отсутствует в обоих путях.
 // - The shadow slug (update-assets-v2-shadow) never writes cached_assets.
 // - The production slug (update-assets) publishes every row that passed
 //   validation; a partial failure leaves the failed row untouched instead of
@@ -36,7 +50,9 @@ import {
 //           фьючерс: это не спот EIA, и одно слово «Brent» их не примиряет;
 //   USD/EUR = inverse of the ECB EUR/USD reference rate;
 //   BTC = Kraken XBT/USD daily candles (latest UTC candle may be partial);
-//   Gold = gold-api.com XAU/USD spot; our last observation per completed UTC day.
+//   Gold = XAU/USD spot: GoldPrice.dev (при ключе, задержка 15 минут) либо
+//          gold-api.com (keyless); наши наблюдения за завершённые UTC-сутки
+//          живут в отдельных рядах и никогда не смешиваются;
 // - Один упавший источник больше не замораживает остальные: строки, которые
 //   прошли проверку, публикуются, упавшая остаётся прежней со своей старой
 //   датой наблюдения. Раньше ответ 502 от FRED останавливал запись всего кэша,
@@ -700,7 +716,12 @@ async function fetchBtc(updatedAt: string): Promise<AssetResult> {
 }
 
 /** Live gold and our own observed history share one source, unit and UTC calendar. */
-export async function fetchGold(updatedAt: string, options: { publish: boolean }): Promise<AssetResult> {
+export async function fetchGold(updatedAt: string, options: { publish: boolean; goldpriceKeyPresent?: boolean }): Promise<AssetResult> {
+  // При настроенном GOLDPRICE_API_KEY GoldPrice.dev — единственный источник:
+  // старый источник молча не подставляется (см. fetchGoldFromGoldprice).
+  if (options.goldpriceKeyPresent) {
+    return await fetchGoldFromGoldprice(updatedAt, options.publish);
+  }
   // No fallback to restricted data. On failure the old *new-source* cache stays dated.
   const live = goldQuote(await fetchJson("https://api.gold-api.com/price/XAU"), updatedAt);
   let points: Point[] = [];
@@ -733,6 +754,119 @@ export async function fetchGold(updatedAt: string, options: { publish: boolean }
       history_method: "last_received_quote_per_completed_utc_day", history_error: historyError,
       source_outcomes: { "gold-api": "ok" } },
   };
+}
+
+/**
+ * GoldPrice.dev — основной путь XAU/USD при настроенном ключе. История
+ * накапливается в отдельном instrument_id и с наблюдениями gold-api.com не
+ * смешивается. При отказе API или валидации исключение уходит наверх со
+ * следом `sourceOutcomes`: молчаливой подмены старым источником нет, и
+ * последняя проверенная котировка остаётся со своей настоящей датой.
+ */
+async function fetchGoldFromGoldprice(updatedAt: string, publish: boolean): Promise<AssetResult> {
+  const apiKey = Deno.env.get("GOLDPRICE_API_KEY") ?? "";
+  let live;
+  try {
+    live = await fetchGoldpriceQuote((url, headers) => fetchJson(url, headers), apiKey, updatedAt);
+  } catch (error) {
+    const wrapped = error instanceof Error ? error : new Error(String(error));
+    (wrapped as Error & { sourceOutcomes?: Record<string, string> }).sourceOutcomes = {
+      [GOLDPRICE_SOURCE_ID]: "failed",
+    };
+    throw wrapped;
+  }
+  let points: Point[] = [];
+  let historyError: string | null = null;
+  try {
+    if (publish) {
+      await restJson("rpc/record_goldprice_observation", {
+        method: "POST", body: JSON.stringify({ p_price: live.price, p_at: live.at }),
+      });
+    }
+    points = goldpriceHistory(await restJson(
+      `asset_price_snapshots_v2?select=instrument_id,observation_date,price&instrument_id=eq.${GOLDPRICE_INSTRUMENT}&observation_date=lt.${live.at.slice(0, 10)}&order=observation_date.desc&limit=30`,
+    ), live.at, updatedAt);
+  } catch (error) {
+    historyError = error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300);
+    console.warn("goldprice: live price valid; observed history unavailable", historyError);
+  }
+  const previous = points.at(-1)?.value ?? null;
+  const change = previous ? round((live.price / previous - 1) * 100, 4) : null;
+  if (change !== null && Math.abs(change) > LIMITS.gold.maxAbsChangePct) {
+    throw new Error("gold: observed change outside plausibility range");
+  }
+  return {
+    row: { id: "gold", name: EXPECTED_NAMES.gold, price: formatUsd1(live.price), change,
+      sparkline: points.map(p => round(p.value, 8)), spark_dates: points.map(p => p.date),
+      as_of: live.at, updated_at: updatedAt },
+    meta: {
+      id: "gold", provider: GOLDPRICE_LABEL, instrument: GOLDPRICE_INSTRUMENT,
+      latest_price: live.price, previous_price: previous, change_pct: change, as_of: live.at,
+      points: points.length, history_last_date: points.at(-1)?.date ?? null,
+      history_method: "goldprice_settled_bars_plus_last_quote_per_completed_utc_day",
+      history_error: historyError,
+      // computed_at — момент расчёта/кэша поставщика, а не время сделки
+      // upstream; Free-тариф добавляет заявленную задержку 15 минут.
+      goldprice_delayed_minutes: live.delayedMinutes,
+      goldprice_sources: live.sources,
+      goldprice_home: GOLDPRICE_HOME_URL,
+      source_outcomes: { [GOLDPRICE_SOURCE_ID]: "ok" },
+    },
+  };
+}
+
+/**
+ * Однократное идемпотентное заполнение новой истории GoldPrice.dev закрытыми
+ * дневными барами /v1/bars (Free-тариф: 30 дней). Это не скрытый backfill:
+ * запускается только явным вызовом `?goldprice_bars_backfill=1` с обычной
+ * cron-авторизацией и настроенным ключом. Уже существующие строки никогда не
+ * переписываются (ON CONFLICT DO NOTHING по snapshot_key), формирующийся бар
+ * не включается, старые значения под новым именем источника не переносятся.
+ */
+async function goldpriceBarsBackfill(updatedAt: string): Promise<Response> {
+  const apiKey = Deno.env.get("GOLDPRICE_API_KEY") ?? "";
+  if (!apiKey) {
+    return Response.json({ success: false, error: "GOLDPRICE_API_KEY is not configured" }, { status: 409 });
+  }
+  const to = updatedAt.slice(0, 10);
+  const from = new Date(Date.parse(`${to}T00:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10);
+  const payload = await fetchJson(
+    `${GOLDPRICE_BARS_URL}&from=${from}&to=${to}&limit=100`,
+    { Authorization: `Bearer ${apiKey}` },
+  );
+  const bars = parseGoldpriceBars(payload);
+  const rows = bars.map((bar) => ({
+    instrument_id: GOLDPRICE_INSTRUMENT,
+    asset_key: "gold",
+    observation_date: bar.date,
+    price_timestamp: new Date(Date.parse(`${bar.date}T00:00:00Z`) + 86_400_000 - 1000).toISOString(),
+    snapshot_key: `${GOLDPRICE_INSTRUMENT}|${bar.date}|`,
+    price: bar.close,
+    close: bar.close,
+    source_url: GOLDPRICE_BARS_URL,
+    raw: { method: "daily_bar_close", is_closed: true, bar_start: bar.barStart, backfill: true },
+    retrieved_at: updatedAt,
+    first_retrieved_at: updatedAt,
+    updated_at: updatedAt,
+  }));
+  const inserted = rows.length
+    ? (await restJson("asset_price_snapshots_v2?on_conflict=snapshot_key", {
+        method: "POST",
+        headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
+        body: JSON.stringify(rows),
+      })) as unknown[]
+    : [];
+  const insertedCount = Array.isArray(inserted) ? inserted.length : 0;
+  return Response.json({
+    success: true,
+    goldprice_bars_backfill: true,
+    instrument_id: GOLDPRICE_INSTRUMENT,
+    window: { from, to },
+    closed_bars: rows.length,
+    inserted: insertedCount,
+    already_present: rows.length - insertedCount,
+    note: "Only settled daily bars (is_closed=true); the forming bar is excluded; existing rows are never overwritten.",
+  });
 }
 
 // Колонки as_of (миграция 20261030120000) и spark_dates (20261031193000)
@@ -903,6 +1037,12 @@ serveWithErrorReporting("update-assets", async (request) => {
   const publish = !isShadow;
   const updatedAt = new Date().toISOString();
 
+  // Явное однократное заполнение новой истории GoldPrice.dev закрытыми барами
+  // (?goldprice_bars_backfill=1). В обычных запусках крона не выполняется.
+  if (requestUrl.searchParams.get("goldprice_bars_backfill") === "1") {
+    return await goldpriceBarsBackfill(updatedAt);
+  }
+
   try {
     if (publish && await isFreshNewCache()) {
       return Response.json({
@@ -948,13 +1088,17 @@ serveWithErrorReporting("update-assets", async (request) => {
     // кодом. Пишем до публикации, чтобы отчёт был про актуальный реестр.
     await syncSlotRegistry();
 
+    // GoldPrice.dev при настроенном ключе — единственный источник золота.
+    // Ключ читается только из окружения и никуда не выводится.
+    const goldpriceActive = goldpriceConfigured((name) => Deno.env.get(name));
+
     const plans: Array<{ slotId: string; load: (sourceId: string) => Promise<AssetResult> }> = [
       { slotId: "price.usd-eur", load: (sourceId) => fetchUsdEurBySource(sourceId, updatedAt) },
       { slotId: "price.sp500", load: () => fetchSp500(updatedAt) },
       { slotId: "price.brent", load: (sourceId) => fetchBrent(updatedAt, sourceId, decisions.get("stooq")?.allowed ?? false) },
       {
         slotId: "price.gold",
-        load: () => fetchGold(updatedAt, { publish }),
+        load: () => fetchGold(updatedAt, { publish, goldpriceKeyPresent: goldpriceActive }),
       },
       { slotId: "price.btc", load: (sourceId) => fetchBtcBySource(sourceId, updatedAt) },
     ];
@@ -971,7 +1115,14 @@ serveWithErrorReporting("update-assets", async (request) => {
       }
       // Порядок с учётом выбора владельца. Источники, которых нет в реестре
       // квот, не спрашиваются вовсе: у них нет ни квоты, ни паузы.
-      const order = effectiveSources(slot, preferences).filter((source) => sourceSpec(source.id));
+      // GoldPrice.dev при настроенном ключе — исключение: он живёт в реестре
+      // квот (goldprice-dev), но не в слот-реестре, и действует как единственный
+      // источник золота; старый источник молча не подставляется.
+      const order = plan.slotId === "price.gold" && goldpriceActive
+        ? [sourceSpec(GOLDPRICE_SOURCE_ID)]
+            .filter((spec): spec is NonNullable<ReturnType<typeof sourceSpec>> => spec !== null)
+            .map((spec) => ({ id: spec.id, label: spec.host, note: spec.endpoint }))
+        : effectiveSources(slot, preferences).filter((source) => sourceSpec(source.id));
       // «Не пора по интервалу» — это наше расписание, а не отказ источника.
       // Запасной путь в таком случае брать нельзя: иначе BTC прыгал бы между
       // биржами через запуск, и график складывался бы из разных площадок.

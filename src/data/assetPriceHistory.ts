@@ -40,6 +40,16 @@ const HISTORY_INSTRUMENT_BY_ASSET: Record<string, string> = {
   btc: 'btc_kraken_xbtusd_daily',
 };
 
+/**
+ * Приоритетные instrument_id для плитки: для золота — два отдельных ряда
+ * разных провайдеров (GoldPrice.dev при настроенном ключе и прежний
+ * gold-api.com). Выбирается первый ряд с достаточными данными, ряды двух
+ * провайдеров никогда не смешиваются в одном графике.
+ */
+const HISTORY_INSTRUMENT_CANDIDATES: Record<string, string[]> = {
+  gold: ['gold_goldprice_xau_spot_daily', 'gold_api_xau_observed_daily'],
+};
+
 interface AssetPriceHistoryRow {
   frontend_asset_id: string;
   instrument_id: string;
@@ -68,9 +78,21 @@ function positiveNumber(value: number | string | null | undefined): number | nul
 export async function fetchAssetPriceHistory(
   assetId: string,
 ): Promise<AssetPriceHistory | null> {
-  const instrumentId = HISTORY_INSTRUMENT_BY_ASSET[assetId];
-  if (!instrumentId) return null;
+  const candidates = HISTORY_INSTRUMENT_CANDIDATES[assetId] ??
+    (HISTORY_INSTRUMENT_BY_ASSET[assetId] ? [HISTORY_INSTRUMENT_BY_ASSET[assetId]] : []);
+  for (const instrumentId of candidates) {
+    // Первый ряд с достаточными данными выигрывает целиком: график никогда
+    // не склеивается из точек двух провайдеров.
+    const loaded = await loadInstrumentHistory(assetId, instrumentId);
+    if (loaded) return loaded;
+  }
+  return null;
+}
 
+async function loadInstrumentHistory(
+  assetId: string,
+  instrumentId: string,
+): Promise<AssetPriceHistory | null> {
   try {
     const { data, error } = await supabase
       .from('asset_price_history_v1')

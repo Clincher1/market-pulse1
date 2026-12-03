@@ -128,6 +128,8 @@ export interface AssetContract {
    * прогнозы считали золото по индексу, то есть в 1,6 раза меньше.
    */
   historyInstrumentId: string;
+  /** Все ряды истории актива (по провайдерам), среди которых выбирает экран; без списка — только основной ряд. */
+  historyInstrumentIds?: string[];
   /** Единица ряда, который видит человек: ловит подмену инструмента того же рода. */
   displayUnit: string;
 }
@@ -246,10 +248,10 @@ export const ASSET_CONTRACTS: AssetContract[] = [
   {
     id: 'gold',
     label: 'Gold',
-    instrument: 'Золото, спот XAU/USD, доллары за тройскую унцию; история — последнее наше наблюдение за завершённые UTC-сутки',
-    provider: 'gold-api.com (котировка и наши дневные наблюдения)',
-    tier: 'undocumented-api',
-    endpoint: 'https://api.gold-api.com/price/XAU',
+    instrument: 'Золото, спот XAU/USD, доллары за тройскую унцию; при настроенном GOLDPRICE_API_KEY источник — GoldPrice.dev (задержка 15 минут), без ключа — gold-api.com; истории двух провайдеров никогда не смешиваются',
+    provider: 'GoldPrice.dev (при настроенном GOLDPRICE_API_KEY) либо gold-api.com (keyless)',
+    tier: 'commercial-api',
+    endpoint: 'https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT&include=sources',
     asOfKind: 'quote',
     cadenceMinutes: 5,
     // Золото торгуется почти круглосуточно, но с паузой 21:00–22:00 UTC и
@@ -259,9 +261,22 @@ export const ASSET_CONTRACTS: AssetContract[] = [
     // XAU/USD отдавал последнюю котировку сессии, и в 06:50 UTC плитка
     // показывала цену одиннадцатичасовой давности. Допуск трое суток — это
     // выходные и пауза, а не разрешение отставать: каденция пять минут.
+    // Смена источника live-котировки 03.12.2026: без ключа остаётся прежний
+    // путь gold-api.com с рядом gold_api_xau_observed_daily; с ключом —
+    // GoldPrice.dev с отдельным рядом gold_goldprice_xau_spot_daily. При отказе
+    // GoldPrice.dev старый источник молча не подставляется: остаётся последняя
+    // проверенная котировка со своей настоящей датой наблюдения. computed_at
+    // GoldPrice.dev — момент расчёта/кэша поставщика, а не время сделки
+    // upstream; Free-тариф добавляет задержку 15 минут. Публичный показ — со
+    // ссылкой goldprice.dev. Реестровый is_primary остаётся за gold-api до
+    // отдельного этапа переключения (docs/DATA-CONTRACT.md §4.3): наличие или
+    // отсутствие ключа основной источник само по себе не переключает.
     historyInstrumentId: 'gold_api_xau_observed_daily',
+    // Экран выбирает первый ряд с данными; оба ряда своих провайдеров
+    // допустимы, но в одном графике никогда не смешиваются.
+    historyInstrumentIds: ['gold_goldprice_xau_spot_daily', 'gold_api_xau_observed_daily'],
     displayUnit: 'usd_per_troy_ounce',
-    rationale: 'единый источник спот XAU/USD; история накапливается как наши наблюдения, не официальный close; при отказе сохраняется прежняя дата',
+    rationale: 'спот XAU/USD; GoldPrice.dev — источник live-котировки при ключе (is_primary остаётся за gold-api до этапа переключения), gold-api.com — keyless-путь без изменений; ряды разделены, показ со ссылкой goldprice.dev (Free); при отказе сохраняется прежняя дата',
     quoteLagMode: 'timestamp',
     quoteLagMinutes: 180,
     trading: { closeDay: 5, closeHourUtc: 21, openDay: 0, openHourUtc: 22 },
