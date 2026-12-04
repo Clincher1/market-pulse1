@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "exportedAt": "2026-12-04T11:30:23.831627Z",
+  "exportedAt": "2026-12-04T12:00:21.687446Z",
   "items": [
     {
       "ticker": "BZ=F",
@@ -49,9 +49,9 @@
     {
       "ticker": "XAU",
       "instrument": "Золото, спот XAU/USD",
-      "value": "3648.7700000000",
+      "value": "3658.0700000000",
       "unit": "USD за тройскую унцию",
-      "observedAt": "2026-12-04T11:10:00.607000Z",
+      "observedAt": "2026-12-04T11:45:00.569000Z",
       "basis": "Датированное наблюдение GoldPrice.dev: закрытые дневные бары плюс последняя котировка завершённых UTC-суток, не официальный close; задержка Free-тарифа 15 минут.",
       "source": {
         "name": "goldprice.dev",
@@ -115,9 +115,9 @@
       },
       {
         "observedAt": "2026-12-04",
-        "value": "3648.7700000000"
+        "value": "3658.0700000000"
       }
     ]
   },
-  "lastSuccessfulHeartbeatAt": "2026-12-04T11:30:26.085Z"
+  "lastSuccessfulHeartbeatAt": "2026-12-04T12:00:23.817Z"
 }
