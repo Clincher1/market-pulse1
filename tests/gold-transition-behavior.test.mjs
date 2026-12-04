@@ -163,8 +163,13 @@ const stageConfigs = [
 ];
 
 // ================================ СЦЕНАРИИ ================================
+// Названия не означают проверку Production целиком: тесты «[сцена этапа N]» —
+// это МОДЕЛЬ конфигурации этапа (какой код задеплоен + состояние реестра),
+// внутри которой исполняются реальные функции и выражения из раздела 1.
+// «[реально: …]» — прямое исполнение продакшн-логики (с моком хранилища),
+// «[исходник]» — проверки исходного кода.
 
-test('[реально] панель истории: выбор ряда — первый с данными, без склейки', async () => {
+test('[реально: продакшн-модуль] панель истории: выбор ряда — первый с данными, без склейки (Supabase замокан)', async () => {
   installMockSupabase({ gold_goldprice_xau_spot_daily: GOLDPRICE_ROWS, gold_api_xau_observed_daily: GOLDAPI_ROWS });
   const loaded = await fetchAssetPriceHistory('gold');
   assert.equal(loaded.instrumentId, 'gold_goldprice_xau_spot_daily');
@@ -174,7 +179,7 @@ test('[реально] панель истории: выбор ряда — пе
   assert.equal(byDate['2026-12-03'], 3756.47);
 });
 
-test('[реально] панель истории: порог >= 2 точек и незавершённые сутки исключаются', async () => {
+test('[реально: продакшн-модуль] панель истории: порог >= 2 точек и незавершённые сутки исключаются (Supabase замокан)', async () => {
   installMockSupabase({
     gold_goldprice_xau_spot_daily: [{ observation_date: '2026-12-03', price: 3756.47 }],
     gold_api_xau_observed_daily: GOLDAPI_ROWS,
@@ -196,7 +201,7 @@ test('[реально] панель истории: порог >= 2 точек �
   assert.equal(withToday.points.length, 2);
 });
 
-test('[реально] этап 1: панель — GoldPrice-ряд, MM/паспорта — неподтверждённый Gold, selfcheck согласован', async () => {
+test('[сцена этапа 1: модель реестра/деплоя + реальные функции] панель — GoldPrice-ряд, MM/паспорта — неподтверждённый Gold', async () => {
   installMockSupabase({ gold_goldprice_xau_spot_daily: GOLDPRICE_ROWS, gold_api_xau_observed_daily: GOLDAPI_ROWS });
   const panel = await fetchAssetPriceHistory('gold');
   assert.equal(panel.instrumentId, 'gold_goldprice_xau_spot_daily');
@@ -217,7 +222,7 @@ test('[реально] этап 1: панель — GoldPrice-ряд, MM/пас�
   assert.equal(problem, null, 'контракт деплоенного кода равен primary — тревоги нет');
 });
 
-test('[реально] этап 2: selfcheck сообщает расхождение, MM/паспорта остаются без GoldPrice-ряда', async () => {
+test('[сцена этапа 2: модель реестра/деплоя + реальные выражения selfcheck] расхождение видно, GoldPrice-ряд не публикуется', async () => {
   installMockSupabase({ gold_goldprice_xau_spot_daily: GOLDPRICE_ROWS, gold_api_xau_observed_daily: GOLDAPI_ROWS });
   const panel = await fetchAssetPriceHistory('gold');
   assert.equal(panel.instrumentId, 'gold_goldprice_xau_spot_daily', 'панель стабильна при переключении реестра');
@@ -234,7 +239,7 @@ test('[реально] этап 2: selfcheck сообщает расхожден
   assert.match(problem, /первичный ряд «gold_goldprice_xau_spot_daily», а человек видит «gold_api_xau_observed_daily»/);
 });
 
-test('[реально] этап 3: MM/паспорта получают GoldPrice-ряд (реальная цепочка выбор → аудит), selfcheck согласован', async () => {
+test('[сцена этапа 3: модель реестра/деплоя + реальная цепочка выбор→аудит] MM/паспорта подтверждают Gold', async () => {
   const candidateContract = await load('supabase/functions/_shared/data-contract.ts');
   const candidateMatch = candidateContract.match(/historyInstrumentId:\s*'(gold[a-z0-9_]+)'/);
   assert.ok(candidateMatch, 'контракт кандидата называет основной ряд золота');
@@ -260,7 +265,7 @@ test('[реально] этап 3: MM/паспорта получают GoldPric
   assert.equal(problem, null, 'контракт кандидата равен primary — selfcheck согласован');
 });
 
-test('[реально] отсутствие истории и несовпадение данных дают change=null, не ноль и не старый процент', async () => {
+test('[реально: auditPassportGold] отсутствие истории и несовпадение дают change=null, не ноль и не старый процент', async () => {
   installMockSupabase({ gold_goldprice_xau_spot_daily: GOLDPRICE_ROWS, gold_api_xau_observed_daily: GOLDAPI_ROWS });
   const panel = await fetchAssetPriceHistory('gold');
   for (const [label, evidence] of [['истории нет', []], ['данные не совпадают', panel.points]]) {
