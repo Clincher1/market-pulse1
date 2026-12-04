@@ -1,18 +1,33 @@
 // Поведение переходного периода XAU/USD → GoldPrice.dev: три этапа выката
-// (docs/DATA-CONTRACT.md §4.4). Тест проверяет НЕ наличие вызовов в исходниках,
-// а наблюдаемые результаты на каждом этапе: какой ряд показывает панель, какие
-// свидетельства получают Market Memory/паспорта, что сообщает selfcheck и
-// остаются ли оценки неподтверждёнными (без подмены нулями и без публикации
-// неподтверждённых данных).
+// (docs/DATA-CONTRACT.md §4.4).
 //
-// Реальная логика под тестом: auditPassportGold (src/lib/passportGold.ts) и
-// семантика выбора ряда fetchAssetPriceHistory (первый ряд с >= 2 точками,
-// без склейки; src/data/assetPriceHistory.ts). Конфигурация каждого этапа —
-// из реальных артефактов кандидата (текущие файлы) и слепка кода,
-// задеплоенного до активации (зафиксирован 04.12.2026, см. ниже).
-import test from 'node:test';
+// Честное разделение покрытия — это НЕ интеграционный тест Production:
+//
+// 1) РЕАЛЬНО ИСПОЛНЯЕМАЯ ПРОИЗВОДСТВЕННАЯ ЛОГИКА:
+//    - auditPassportGold (src/lib/passportGold.ts) — прямой импорт;
+//    - fetchAssetPriceHistory (src/data/assetPriceHistory.ts) — реальный
+//      модуль в бандле esbuild; Supabase замокан контролируемо (без сети и
+//      Production): исполняются реальные константы кандидатов, порог >= 2
+//      точек, исключение незавершённых суток и запрет склейки рядов;
+//    - выражения selfcheck (сравнение primary ↔ historyInstrumentId и шаблон
+//      текста проблемы) — извлекаются из supabase/functions/selfcheck/index.ts
+//      в рантайме и исполняются буквально (new Function), без загрузки всего
+//      обработчика и без изменения Production-кода.
+//
+// 2) МОДЕЛИРУЕМАЯ СЕМАНТИКА: конфигурация этапов (какой код задеплоен —
+//    слепок кода до активации от 04.12.2026 против текущего дерева) и
+//    фикстуры реестра Production по этапам.
+//
+// 3) ПРОВЕРКИ ИСХОДНОГО КОДА: якоря путей данных и документации.
+//
+// Отсутствие истории и несовпадение данных обязаны давать change=null —
+// не ноль и не прежний процент.
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { build } from 'esbuild';
 import { auditPassportGold } from '../src/lib/passportGold.ts';
 
 // Слепок поведения кода, задеплоенного в Production ДО активации переключения
@@ -24,25 +39,21 @@ import { auditPassportGold } from '../src/lib/passportGold.ts';
 const PRE_ACTIVATION = {
   passportsEvidence: 'gold_twelve_xauusd_daily',
   historyInstrumentId: 'gold_api_xau_observed_daily',
-  panelCandidates: ['gold_goldprice_xau_spot_daily', 'gold_api_xau_observed_daily'],
 };
 
-// Ряды этапов: двенадцатый ряд пуст, потому что инструмент отключён
-// (enabled=false) и публичное представление его не отдаёт — это поведение
-// схемы, проверенное на изолированном PG 17.11.
-const SERIES = {
-  gold_goldprice_xau_spot_daily: [
-    { date: '2026-12-02', value: 3766.1 },
-    { date: '2026-12-03', value: 3756.47 },
-    { date: '2026-12-01', value: 3740.0 },
-  ],
-  gold_api_xau_observed_daily: [
-    { date: '2026-12-01', value: 3766.1 },
-    { date: '2026-11-30', value: 3742.3 },
-    { date: '2026-11-29', value: 3730.9 },
-  ],
-  gold_twelve_xauusd_daily: [],
-};
+const todayIso = new Date().toISOString().slice(0, 10);
+
+// Строки представления asset_price_history_v1 (близко к схеме снимков).
+const GOLDPRICE_ROWS = [
+  { observation_date: '2026-12-03', price: 3756.47 },
+  { observation_date: '2026-12-02', price: 3766.1 },
+  { observation_date: '2026-12-01', price: 3740.0 },
+];
+const GOLDAPI_ROWS = [
+  { observation_date: '2026-12-01', price: 3766.1 },
+  { observation_date: '2026-11-30', price: 3742.3 },
+  { observation_date: '2026-11-29', price: 3730.9 },
+];
 
 const PASSPORT_SNAPSHOT = {
   id: 'gold',
@@ -54,111 +65,236 @@ const PASSPORT_SNAPSHOT = {
 
 const load = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
-// Семантика fetchAssetPriceHistory: кандидаты перебираются по порядку,
-// первый ряд с >= 2 валидными точками выигрывает целиком.
-function selectPanelSeries(candidates, seriesByInstrument) {
-  for (const instrumentId of candidates) {
-    const points = (seriesByInstrument[instrumentId] ?? []).filter((p) => Number.isFinite(p.value) && p.value > 0);
-    if (points.length >= 2) return instrumentId;
-  }
-  return null;
+// ============================ 1. РЕАЛЬНОЕ ИСПОЛНЕНИЕ ============================
+
+// Реальный fetchAssetPriceHistory: бандл esbuild с заглушкой '@/lib/supabase',
+// управляемой через globalThis.__mockSupabase. Вся логика выбора ряда — из
+// продакшн-модуля.
+const buildDir = await mkdtemp(join(tmpdir(), 'gold-transition-'));
+after(async () => { await rm(buildDir, { recursive: true, force: true }); });
+
+const historyBundle = join(buildDir, 'asset-price-history.mjs');
+await build({
+  entryPoints: ['src/data/assetPriceHistory.ts'],
+  outfile: historyBundle,
+  bundle: true,
+  platform: 'neutral',
+  format: 'esm',
+  logLevel: 'silent',
+  plugins: [{
+    name: 'stub-supabase',
+    setup(builder) {
+      builder.onResolve({ filter: /^@\/lib\/supabase$/ }, () => ({ path: 'stub', namespace: 'fixture' }));
+      builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
+        contents: 'export const supabase = { from: (table) => globalThis.__mockSupabase.from(table) };',
+      }));
+    },
+  }],
+});
+const { fetchAssetPriceHistory } = await import(historyBundle);
+
+function installMockSupabase(rowsByInstrument) {
+  globalThis.__mockSupabase = {
+    from(table) {
+      assert.equal(table, 'asset_price_history_v1', 'история читается только из публичного представления');
+      return {
+        select() {
+          const filters = {};
+          const chain = {
+            eq(key, value) { filters[key] = value; return chain; },
+            order() { return chain; },
+            limit(n) {
+              const rows = (rowsByInstrument[filters.instrument_id] ?? []).slice(0, n).map((row) => ({
+                frontend_asset_id: 'gold',
+                instrument_id: filters.instrument_id,
+                provider: 'fixture',
+                provider_symbol: 'X',
+                close: null,
+                updated_at: '2026-12-04T00:00:00Z',
+                ...row,
+              }));
+              return Promise.resolve({ data: rows, error: null });
+            },
+          };
+          return chain;
+        },
+      };
+    },
+  };
 }
 
-// Семантика selfcheck (supabase/functions/selfcheck/index.ts):
-// строгое равенство primary.id и contract.historyInstrumentId, иначе —
-// видимая проблема «первичный ряд ↔ человек видит», без глушения.
-function selfcheckPrimaryHistoryProblem(primaryId, historyInstrumentId) {
-  if (String(primaryId) === historyInstrumentId) return null;
-  return `gold: первичный ряд «${String(primaryId)}», а человек видит «${historyInstrumentId}»`;
-}
+// Реальные выражения selfcheck: условие и шаблон проблемы извлекаются из
+// исходника и исполняются буквально. Это исполнение продакшн-выражений, а не
+// их модель; окружение всего обработчика (REST-запросы, Deno) не поднимается.
+const selfcheckSource = await load('supabase/functions/selfcheck/index.ts');
+const selfcheckPair = selfcheckSource.match(
+  /if \((String\(primary\.id\) !== contract\.historyInstrumentId)\) \{\s*problems\.push\(`([^`]+)`\)/,
+);
+assert.ok(selfcheckPair, 'selfcheck обязан содержать сравнение и текст проблемы в ожидаемом виде');
+const runSelfcheckComparison = new Function(
+  'primary',
+  'contract',
+  `if (${selfcheckPair[1]}) { return \`${selfcheckPair[2]}\`; } return null;`,
+);
 
-const goldHistoryId = (contractSource) => {
-  const match = contractSource.match(/historyInstrumentId:\s*'(gold[a-z0-9_]+)'/);
-  assert.ok(match, 'контракт должен называть основной ряд золота');
-  return match[1];
-};
+// ============================ 2. МОДЕЛИРУЕМАЯ СЕМАНТИКА ============================
+// Конфигурации этапов: какой код задеплоен (слепок vs текущее дерево) и
+// какое состояние реестра. Это модель сценария, а не Production-интеграция.
 
-test('якорь семантики: selfcheck сравнивает primary с historyInstrumentId и сообщает о расхождении', async () => {
-  const selfcheck = await load('supabase/functions/selfcheck/index.ts');
-  assert.match(selfcheck, /String\(primary\.id\) !== contract\.historyInstrumentId/,
-    'сравнение остаётся строгим');
-  assert.match(selfcheck, /первичный ряд «\$\{String\(primary\.id\)\}», а человек видит «\$\{contract\.historyInstrumentId\}»/,
-    'сообщение остаётся видимым, ошибка не скрывается');
+const stageConfigs = [
+  {
+    name: 'до миграции ②',
+    registryPrimary: 'gold_api_xau_observed_daily',
+    contractHistoryId: PRE_ACTIVATION.historyInstrumentId,
+    passportsEvidenceSeries: PRE_ACTIVATION.passportsEvidence,
+  },
+  {
+    name: 'после ②, до деплоя',
+    registryPrimary: 'gold_goldprice_xau_spot_daily',
+    contractHistoryId: PRE_ACTIVATION.historyInstrumentId,
+    passportsEvidenceSeries: PRE_ACTIVATION.passportsEvidence,
+  },
+  {
+    name: 'после деплоя',
+    registryPrimary: 'gold_goldprice_xau_spot_daily',
+    contractHistoryId: 'gold_goldprice_xau_spot_daily', // сверяется с реальным файлом ниже
+    passportsEvidenceSeries: null, // свидетельства = ряд панели (реальный выбор)
+  },
+];
+
+// ================================ СЦЕНАРИИ ================================
+
+test('[реально] панель истории: выбор ряда — первый с данными, без склейки', async () => {
+  installMockSupabase({ gold_goldprice_xau_spot_daily: GOLDPRICE_ROWS, gold_api_xau_observed_daily: GOLDAPI_ROWS });
+  const loaded = await fetchAssetPriceHistory('gold');
+  assert.equal(loaded.instrumentId, 'gold_goldprice_xau_spot_daily');
+  assert.equal(loaded.points.length, 3);
+  const byDate = Object.fromEntries(loaded.points.map((p) => [p.date, p.value]));
+  assert.equal(byDate['2026-12-01'], 3740.0, 'значение ряда goldprice, а не gold-api — склейки нет');
+  assert.equal(byDate['2026-12-03'], 3756.47);
 });
 
-test('этап 1 (до миграции ②): панель — новый ряд, MM/паспорта — неподтверждённый Gold, selfcheck согласован', async () => {
-  const candidatesSource = await load('src/data/assetPriceHistory.ts');
-  assert.match(candidatesSource, /gold: \['gold_goldprice_xau_spot_daily', 'gold_api_xau_observed_daily'\]/,
-    'панель и в деплоенном коде уже предпочитает GoldPrice.dev');
+test('[реально] панель истории: порог >= 2 точек и незавершённые сутки исключаются', async () => {
+  installMockSupabase({
+    gold_goldprice_xau_spot_daily: [{ observation_date: '2026-12-03', price: 3756.47 }],
+    gold_api_xau_observed_daily: GOLDAPI_ROWS,
+  });
+  const fallback = await fetchAssetPriceHistory('gold');
+  assert.equal(fallback.instrumentId, 'gold_api_xau_observed_daily', 'ряд с одной точкой не проходит — берётся следующий кандидат');
 
-  const panel = selectPanelSeries(PRE_ACTIVATION.panelCandidates, SERIES);
-  assert.equal(panel, 'gold_goldprice_xau_spot_daily', 'панель истории показывает новый ряд');
+  installMockSupabase({
+    gold_goldprice_xau_spot_daily: [
+      { observation_date: todayIso, price: 3800 },
+      { observation_date: '2026-12-03', price: 3756.47 },
+      { observation_date: '2026-12-02', price: 3766.1 },
+    ],
+    gold_api_xau_observed_daily: GOLDAPI_ROWS,
+  });
+  const withToday = await fetchAssetPriceHistory('gold');
+  assert.ok(withToday.unfinishedDayExcluded, 'сегодняшняя точка помечена исключённой');
+  assert.ok(withToday.points.every((p) => p.date !== todayIso), 'незавершённые сутки не попадают в график');
+  assert.equal(withToday.points.length, 2);
+});
 
-  // Деплоенные паспорта читают twelve; отключённый инструмент не отдаёт строк.
-  const evidence = SERIES[PRE_ACTIVATION.passportsEvidence];
+test('[реально] этап 1: панель — GoldPrice-ряд, MM/паспорта — неподтверждённый Gold, selfcheck согласован', async () => {
+  installMockSupabase({ gold_goldprice_xau_spot_daily: GOLDPRICE_ROWS, gold_api_xau_observed_daily: GOLDAPI_ROWS });
+  const panel = await fetchAssetPriceHistory('gold');
+  assert.equal(panel.instrumentId, 'gold_goldprice_xau_spot_daily');
+
+  // Деплоенные паспорта читают twelve; отключённый инструмент не отдаёт строк
+  // (поведение представления проверено на изолированном PG).
+  const evidence = PRE_ACTIVATION.passportsEvidence === 'gold_twelve_xauusd_daily' ? [] : null;
   assert.deepEqual(evidence, [], 'путь twelve пуст на этапе 1');
   const audit = auditPassportGold(PASSPORT_SNAPSHOT, evidence);
-  assert.equal(audit.change, null, 'оценка Gold — неподтверждённая, не число и не ноль');
-  assert.equal(audit.baseDate, null);
+  assert.equal(audit.change, null, 'оценка Gold — неподтверждённая');
+  assert.notEqual(audit.change, 0, 'неподтверждённое не подменяется нулём');
+  assert.notEqual(audit.change, PASSPORT_SNAPSHOT.change, 'прежний процент не переиспользуется');
 
-  assert.equal(selfcheckPrimaryHistoryProblem('gold_api_xau_observed_daily', PRE_ACTIVATION.historyInstrumentId), null,
-    'контракт деплоенного кода равен primary реестра — тревоги нет');
+  const problem = runSelfcheckComparison(
+    { id: stageConfigs[0].registryPrimary },
+    { id: 'gold', historyInstrumentId: stageConfigs[0].contractHistoryId },
+  );
+  assert.equal(problem, null, 'контракт деплоенного кода равен primary — тревоги нет');
 });
 
-test('этап 2 (② применена, PR не выкачен): панель стабильна, MM/паспорта всё ещё без GoldPrice-ряда', async () => {
-  const panel = selectPanelSeries(PRE_ACTIVATION.panelCandidates, SERIES);
-  assert.equal(panel, 'gold_goldprice_xau_spot_daily', 'панель не меняется при переключении реестра');
+test('[реально] этап 2: selfcheck сообщает расхождение, MM/паспорта остаются без GoldPrice-ряда', async () => {
+  installMockSupabase({ gold_goldprice_xau_spot_daily: GOLDPRICE_ROWS, gold_api_xau_observed_daily: GOLDAPI_ROWS });
+  const panel = await fetchAssetPriceHistory('gold');
+  assert.equal(panel.instrumentId, 'gold_goldprice_xau_spot_daily', 'панель стабильна при переключении реестра');
 
-  // Ключевой тезис runbook: после ②, но до деплоя, Market Memory и паспорта
-  // работают по старому пути Twelve и НЕ получают согласованный GoldPrice-ряд.
-  const evidence = SERIES[PRE_ACTIVATION.passportsEvidence];
-  assert.deepEqual(evidence, [], 'twelve-путь остаётся пустым и после переключения primary');
+  const evidence = [];
   const audit = auditPassportGold(PASSPORT_SNAPSHOT, evidence);
   assert.equal(audit.change, null, 'оценка остаётся неподтверждённой — публикации неподтверждённых данных нет');
-});
 
-test('этап 2: selfcheck сообщает о расхождении primary ↔ контракт — ошибка видима', () => {
-  const problem = selfcheckPrimaryHistoryProblem('gold_goldprice_xau_spot_daily', PRE_ACTIVATION.historyInstrumentId);
-  assert.ok(problem, 'расхождение обнаруживается, а не проглатывается');
+  const problem = runSelfcheckComparison(
+    { id: stageConfigs[1].registryPrimary },
+    { id: 'gold', historyInstrumentId: stageConfigs[1].contractHistoryId },
+  );
+  assert.ok(problem, 'расхождение обнаруживается реальным выражением selfcheck');
   assert.match(problem, /первичный ряд «gold_goldprice_xau_spot_daily», а человек видит «gold_api_xau_observed_daily»/);
 });
 
-test('этап 3 (после деплоя PR): MM/паспорта получают GoldPrice-ряд и оценка подтверждается', async () => {
+test('[реально] этап 3: MM/паспорта получают GoldPrice-ряд (реальная цепочка выбор → аудит), selfcheck согласован', async () => {
   const candidateContract = await load('supabase/functions/_shared/data-contract.ts');
-  const candidateHistoryId = goldHistoryId(candidateContract);
-  assert.equal(candidateHistoryId, 'gold_goldprice_xau_spot_daily');
+  const candidateMatch = candidateContract.match(/historyInstrumentId:\s*'(gold[a-z0-9_]+)'/);
+  assert.ok(candidateMatch, 'контракт кандидата называет основной ряд золота');
+  stageConfigs[2].contractHistoryId = candidateMatch[1];
+  assert.equal(stageConfigs[2].contractHistoryId, 'gold_goldprice_xau_spot_daily');
 
-  const passports = await load('src/data/dailyPassports.ts');
-  assert.match(passports, /fetchAssetPriceHistory\('gold'\)/,
-    'паспорта используют общий руль выбора ряда');
+  installMockSupabase({ gold_goldprice_xau_spot_daily: GOLDPRICE_ROWS, gold_api_xau_observed_daily: GOLDAPI_ROWS });
+  const panel = await fetchAssetPriceHistory('gold');
+  assert.equal(panel.instrumentId, 'gold_goldprice_xau_spot_daily');
 
-  // Поведение: свидетельства берутся из ряда панели (кандидат №1 с данными).
-  const evidenceSeries = selectPanelSeries(PRE_ACTIVATION.panelCandidates, SERIES);
-  assert.equal(evidenceSeries, 'gold_goldprice_xau_spot_daily');
-  const audit = auditPassportGold(PASSPORT_SNAPSHOT, SERIES[evidenceSeries]);
+  // Реальная цепочка: свидетельства паспортов берутся из ряда панели,
+  // аудит считает процент из подтверждённых закрытий.
+  const audit = auditPassportGold(PASSPORT_SNAPSHOT, panel.points);
   assert.equal(typeof audit.change, 'number', 'оценка подтверждена числом');
   assert.equal(audit.baseDate, '2026-12-02');
   assert.equal(audit.baseValue, 3766.1);
-  assert.ok(Math.abs(audit.change - (3756.47 / 3766.1 - 1) * 100) < 1e-9, 'процент считается из подтверждённых закрытий');
+  assert.ok(Math.abs(audit.change - (3756.47 / 3766.1 - 1) * 100) < 1e-9);
 
-  assert.equal(selfcheckPrimaryHistoryProblem('gold_goldprice_xau_spot_daily', candidateHistoryId), null,
-    'контракт кандидата равен primary — selfcheck согласован');
+  const problem = runSelfcheckComparison(
+    { id: stageConfigs[2].registryPrimary },
+    { id: 'gold', historyInstrumentId: stageConfigs[2].contractHistoryId },
+  );
+  assert.equal(problem, null, 'контракт кандидата равен primary — selfcheck согласован');
 });
 
-test('расхождение в данных не даёт ложной оценки ни на одном этапе', () => {
-  for (const evidence of [[], SERIES.gold_goldprice_xau_spot_daily]) {
+test('[реально] отсутствие истории и несовпадение данных дают change=null, не ноль и не старый процент', async () => {
+  installMockSupabase({ gold_goldprice_xau_spot_daily: GOLDPRICE_ROWS, gold_api_xau_observed_daily: GOLDAPI_ROWS });
+  const panel = await fetchAssetPriceHistory('gold');
+  for (const [label, evidence] of [['истории нет', []], ['данные не совпадают', panel.points]]) {
     const audit = auditPassportGold({ ...PASSPORT_SNAPSHOT, last: 999 }, evidence);
-    assert.equal(audit.change, null, 'несовпадающие данные — оценка неподтверждённая');
-    assert.notEqual(audit.change, 0, 'неподтверждённое никогда не подменяется нулём');
+    assert.equal(audit.change, null, `${label}: оценка неподтверждённая`);
+    assert.notEqual(audit.change, 0, `${label}: не ноль`);
+    assert.notEqual(audit.change, PASSPORT_SNAPSHOT.change, `${label}: не прежний процент`);
+    assert.equal(audit.baseDate, null);
   }
+  const empty = await (async () => {
+    installMockSupabase({});
+    return fetchAssetPriceHistory('gold');
+  })();
+  assert.equal(empty, null, 'пустая история — ряда нет, а не фиктивные точки');
 });
 
-test('runbook §4.4 описывает все три этапа с фактическими рядами', async () => {
+// ============================ 3. ПРОВЕРКИ ИСХОДНОГО КОДА ============================
+
+test('[исходник] паспорта кандидата используют общий руль выбора ряда', async () => {
+  const passports = await load('src/data/dailyPassports.ts');
+  assert.match(passports, /fetchAssetPriceHistory\('gold'\)/);
+  assert.ok(!passports.includes('gold_twelve_xauusd_daily'), 'мёртвый twelve-путь не используется');
+});
+
+test('[исходник] §4.4 описывает этапы, разделение покрытия и запрет подмены', async () => {
   const docs = await load('docs/DATA-CONTRACT.md');
   assert.match(docs, /### 4\.4\./);
   for (const stage of [/До миграции ②/, /После ②, но до деплоя/, /После деплоя/]) {
     assert.match(docs, stage, `документация содержит этап: ${stage}`);
   }
+  assert.match(docs, /не\s+интеграционный тест Production/, 'моделирование не выдаётся за интеграционный тест');
+  assert.match(docs, /реально исполняется/, 'реальное исполнение указано отдельно');
+  assert.match(docs, /смоделировано/, 'модель указана отдельно');
+  assert.match(docs, /NOT VERIFIED/, 'непроверенное указано отдельно');
   assert.match(docs, /gold_twelve_xauusd_daily/, 'путь Twelve упомянут для переходного окна');
   assert.match(docs, /не подменя|без подмены|не подменяются/, 'запрет подмены нулями зафиксирован');
 });
