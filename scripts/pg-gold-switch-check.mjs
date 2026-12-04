@@ -19,7 +19,10 @@
 //   4. rollback (demote-first, single transaction) succeeds;
 //   5. rollback in the wrong order must fail with 23505;
 //   6. insufficient history (9 distinct dates) aborts the whole transaction;
-//   7. both history series are preserved throughout.
+//   7. both history series are preserved throughout;
+//   8. snapshot export RPC: the pinned id silently loses gold after the switch
+//      (reproduced breakage), migration 20261204130000 restores the payload and
+//      makes gold follow is_primary — including automatic rollback following.
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -30,6 +33,11 @@ const pg = require(process.env.PG_MODULE_PATH || 'pg');
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = resolve(ROOT, 'supabase/migrations/20261203214000_goldprice_xau_primary_switch.sql');
+const V2_SNAPSHOT_RPC = resolve(ROOT, 'supabase/migrations/20261125181705_track_static_snapshot_v2_rpc.sql');
+const SNAPSHOT_FOLLOWING_SQL = readFileSync(
+  resolve(ROOT, 'supabase/migrations/20261204130000_static_snapshot_gold_primary_following.sql'),
+  'utf8',
+);
 const HOST = process.env.PGHOST || '127.0.0.1';
 const PORT = Number(process.env.PGPORT || 54329);
 const USER = process.env.PGUSER || 'postgres';
@@ -277,6 +285,82 @@ try {
     counts.find((r) => r.instrument_id === 'gold_goldprice_xau_spot_daily')?.n === 24 &&
       counts.find((r) => r.instrument_id === 'gold_api_xau_observed_daily')?.n === 11,
     JSON.stringify(counts));
+
+  // ---- 8. Snapshot export RPC: gold follows is_primary (migration ③) ----
+  // Роли кластерные (глобальные): создаём только при отсутствии; чужие базы и
+  // роли не изменяются.
+  await exec(`
+DO $roles$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'CREATE ROLE anon NOLOGIN';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE 'CREATE ROLE authenticated NOLOGIN';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    EXECUTE 'CREATE ROLE service_role NOLOGIN';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'static_snapshot_reader') THEN
+    EXECUTE 'CREATE ROLE static_snapshot_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS';
+  END IF;
+END
+$roles$;
+GRANT USAGE ON SCHEMA public TO static_snapshot_reader;
+GRANT SELECT (id, provider, provider_symbol, instrument_type, currency, unit,
+  frequency, is_primary, enabled) ON public.asset_instruments_v2 TO static_snapshot_reader;
+GRANT SELECT (id, instrument_id, observation_date, price_timestamp, price, source_url)
+  ON public.asset_price_snapshots_v2 TO static_snapshot_reader;
+`);
+  // Точное применение миграции RPC v2 (закреплённый id) — как в Production.
+  await exec(readFileSync(V2_SNAPSHOT_RPC, 'utf8'));
+  // Brent/S&P, чтобы экспорт возвращал полный трёхинструментальный payload.
+  await exec(`
+INSERT INTO public.asset_instruments_v2
+  (id, asset_key, provider, provider_symbol, display_name, instrument_type, currency, unit, frequency, is_primary, enabled) VALUES
+  ('brent_yahoo_bzf', 'Brent', 'Yahoo Finance', 'BZ=F', 'Brent (Yahoo)', 'commodity_future', 'USD', 'usd_per_barrel', 'daily', true, true),
+  ('sp500_yahoo_gspc', 'sp500', 'Yahoo Finance', '^GSPC', 'S&P 500 (Yahoo)', 'cash_index', 'USD', 'index_points', 'daily', true, true);
+INSERT INTO public.asset_price_snapshots_v2
+  (instrument_id, asset_key, observation_date, snapshot_key, price, close) VALUES
+  ('brent_yahoo_bzf', 'Brent', '2026-12-03', 'brent_yahoo_bzf|2026-12-03|', 92.94, 92.94),
+  ('sp500_yahoo_gspc', 'sp500', '2026-12-03', 'sp500_yahoo_gspc|2026-12-03|', 7405.98, 7405.98);
+`);
+  const exportRows = async () => {
+    const { rows } = await exec('SELECT public.export_static_snapshot_v2() AS payload');
+    const exportRowsList = rows[0].payload.rows ?? [];
+    return {
+      ids: exportRowsList.map((r) => r.id),
+      gold: exportRowsList.find((r) => String(r.symbol ?? '').startsWith('XAU'))?.id,
+    };
+  };
+  const pinned = await exportRows();
+  assert('RPC с закреплённым id до переключения: 3 ряда, золото — gold-api',
+    pinned.ids.length === 3 && pinned.gold === 'gold_api_xau_observed_daily',
+    JSON.stringify(pinned));
+
+  // 8a. The pinned RPC silently loses gold after the switchover — reproducing
+  //     exactly the static-snapshot breakage migration ③ exists to fix.
+  await exec(MIGRATION_SQL);
+  const broken = await exportRows();
+  assert('после ② закреплённый RPC теряет золото (2 ряда) — воспроизведённая поломка снимка',
+    broken.ids.length === 2 && broken.gold === undefined,
+    JSON.stringify(broken));
+
+  // 8b. Migration ③ restores the payload and makes gold follow is_primary.
+  await exec(SNAPSHOT_FOLLOWING_SQL);
+  const fixed = await exportRows();
+  assert('миграция ③ восстанавливает 3 ряда: золото уже GoldPrice, правка RPC не нужна',
+    fixed.ids.length === 3 && fixed.gold === 'gold_goldprice_xau_spot_daily',
+    JSON.stringify(fixed));
+
+  // 8c. ③ is idempotent, and a rollback is followed automatically — no new
+  //     snapshot migration is needed when the gold series switches again.
+  await exec(SNAPSHOT_FOLLOWING_SQL);
+  await exec(ROLLBACK_SQL);
+  const rolled = await exportRows();
+  assert('повтор ③ идемпотентен; после отката золото само возвращается на gold-api',
+    rolled.ids.length === 3 && rolled.gold === 'gold_api_xau_observed_daily',
+    JSON.stringify(rolled));
 } catch (error) {
   assert('выполнение раннера без непредвиденных ошибок', false, error.message);
 } finally {
