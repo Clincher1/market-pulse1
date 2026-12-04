@@ -466,3 +466,13 @@ test('snapshot migration pins gold to is_primary and stays idempotent', async ()
   assert.match(sql, /drop policy if exists static_snapshot_prices_read/);
   assert.match(sql, /create or replace function public\.export_static_snapshot_v2\(\)/);
 });
+
+test('snapshot migration ④ excludes forming Yahoo bars at export time', async () => {
+  const sql = await readFile(new URL(
+    '../supabase/migrations/20261204140000_static_snapshot_exclude_forming_yahoo_bars.sql',
+    import.meta.url,
+  ), 'utf8');
+  assert.match(sql, /p\.observation_date < \(pg_catalog\.statement_timestamp\(\) at time zone 'UTC'\)::date/);
+  assert.match(sql, /i\.id not in \('brent_yahoo_bzf', 'sp500_yahoo_gspc'\)/);
+  assert.match(sql, /create or replace function public\.export_static_snapshot_v2\(\)/);
+});

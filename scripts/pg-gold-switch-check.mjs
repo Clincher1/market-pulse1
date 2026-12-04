@@ -38,6 +38,10 @@ const SNAPSHOT_FOLLOWING_SQL = readFileSync(
   resolve(ROOT, 'supabase/migrations/20261204130000_static_snapshot_gold_primary_following.sql'),
   'utf8',
 );
+const SNAPSHOT_NO_FORMING_SQL = readFileSync(
+  resolve(ROOT, 'supabase/migrations/20261204140000_static_snapshot_exclude_forming_yahoo_bars.sql'),
+  'utf8',
+);
 const HOST = process.env.PGHOST || '127.0.0.1';
 const PORT = Number(process.env.PGPORT || 54329);
 const USER = process.env.PGUSER || 'postgres';
@@ -331,6 +335,7 @@ INSERT INTO public.asset_price_snapshots_v2
     return {
       ids: exportRowsList.map((r) => r.id),
       gold: exportRowsList.find((r) => String(r.symbol ?? '').startsWith('XAU'))?.id,
+      brentObs: exportRowsList.find((r) => r.id === 'brent_yahoo_bzf')?.observationDate ?? null,
     };
   };
   const pinned = await exportRows();
@@ -361,6 +366,23 @@ INSERT INTO public.asset_price_snapshots_v2
   assert('повтор ③ идемпотентен; после отката золото само возвращается на gold-api',
     rolled.ids.length === 3 && rolled.gold === 'gold_api_xau_observed_daily',
     JSON.stringify(rolled));
+
+  // 8d. Migration ④: the export itself skips forming Yahoo daily bars — a
+  //     backfilled bar dated today can no longer leak into the snapshot, and
+  //     the documented "current forming bars are excluded" contract becomes
+  //     deterministic. Gold (timestamped) keeps its same-day observation.
+  await exec(SNAPSHOT_NO_FORMING_SQL);
+  await exec(SNAPSHOT_NO_FORMING_SQL);
+  await exec(`
+INSERT INTO public.asset_price_snapshots_v2
+  (instrument_id, asset_key, observation_date, snapshot_key, price, close) VALUES
+  ('brent_yahoo_bzf', 'Brent', current_date, 'brent_yahoo_bzf|forming|', 42.42, 42.42);
+`);
+  const closedOnly = await exportRows();
+  assert('миграция ④ (идемпотентна): экспорт берёт закрытый бар Brent, формирующийся пропущен',
+    closedOnly.ids.length === 3 && closedOnly.brentObs === '2026-12-03'
+      && closedOnly.gold === 'gold_api_xau_observed_daily',
+    JSON.stringify(closedOnly));
 } catch (error) {
   assert('выполнение раннера без непредвиденных ошибок', false, error.message);
 } finally {
