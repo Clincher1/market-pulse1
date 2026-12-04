@@ -26,8 +26,13 @@ async function denied(label, path, method, body) {
   console.log(`PASS ${label}: permission denied`);
 }
 const { response, data } = await request('rpc/export_static_snapshot_v2', 'POST', {});
+// Публичный контракт показа золота — тикер XAU; в сыром экспорте символ равен
+// provider_symbol выбранного ряда (XAU у gold-api.com, XAU-USD-SPOT у
+// GoldPrice.dev) — допускаются оба известных ряда, как и в сборщике снимка.
+const symbolSets = ['BZ=F,XAU,^GSPC', 'BZ=F,XAU-USD-SPOT,^GSPC'];
+const symbols = data?.rows?.map(row => row.symbol).sort().join(',');
 if (!response.ok || data?.rows?.length !== 3
-  || data.rows.map(row => row.symbol).sort().join(',') !== 'BZ=F,XAU,^GSPC'
+  || !symbolSets.includes(symbols)
   || !data.rows.every(row => typeof row.value === 'string' && row.sourceUrl)) {
   throw new Error(`Public RPC failed: HTTP ${response.status}`);
 }
