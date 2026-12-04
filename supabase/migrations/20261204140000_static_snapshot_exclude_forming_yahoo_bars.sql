@@ -1,14 +1,16 @@
--- Static snapshot: the export itself excludes forming Yahoo daily bars.
+-- Static snapshot: restore the forming-Yahoo-bar exclusion in the export.
 --
--- The export contract has always said "the latest CLOSED Yahoo daily
--- observation for BZ=F and ^GSPC ... Current forming Yahoo daily bars are
--- excluded" — but the exclusion was only guaranteed by the writer side (the
--- quote ingest never stored the forming daily bar). When a forming bar does
--- reach asset_price_snapshots_v2 (e.g. after an early contract-roll backfill),
--- it becomes the "latest" row, leaks into the export, and the snapshot
--- generator correctly fails closed with "current daily bar is incomplete".
+-- The tracked v2 RPC (migrations 20261123170000_static_snapshot_closed_yahoo_bars.sql
+-- and 20261125181705_track_static_snapshot_v2_rpc.sql) has always excluded
+-- forming Yahoo daily bars — "Current forming Yahoo daily bars are excluded" —
+-- by skipping rows dated on or after the export UTC date for BZ=F and ^GSPC.
+-- The 20261204130000 gold-primary-following redefine kept the gold-follows-
+-- is_primary change but accidentally dropped that date filter. A backfilled
+-- forming bar (e.g. after an early contract-roll history write) then became the
+-- "latest" row, leaked into the export, and failed the snapshot build with
+-- "current daily bar is incomplete and must not enter the static snapshot".
 --
--- This migration makes the documented contract deterministic: for the two
+-- This migration restores the documented contract deterministically: for the two
 -- Yahoo daily instruments the lateral join skips any row dated on or after
 -- the export's UTC date, so the export always returns the last closed
 -- session bar. Gold is timestamped and keeps its same-day observation.

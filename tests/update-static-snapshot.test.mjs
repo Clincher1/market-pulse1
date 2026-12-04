@@ -8,6 +8,15 @@ import { buildSnapshot, updateSnapshot } from '../scripts/update-static-snapshot
 const previous = JSON.parse(await readFile(new URL('../data/snapshot.json', import.meta.url), 'utf8'));
 // Fixed fixture clocks, not a live-data/freshness assertion about the checked-in file.
 previous.exportedAt = '2026-11-22T06:25:25.816306Z';
+// Фикстуры детерминированы: золотой ряд в data/snapshot.json следует за
+// is_primary (рабочий поток пишет файл уже с новым рядом), поэтому источники
+// закреплены константами и не читаются из живого файла.
+const FIXTURE_SOURCES = {
+  'BZ=F': { name: 'Yahoo Finance', url: 'https://query1.finance.yahoo.com/v8/finance/chart/BZ%3DF?range=1y&interval=1d' },
+  '^GSPC': { name: 'Yahoo Finance', url: 'https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=1y&interval=1d' },
+  XAU: { name: 'gold-api.com', url: 'https://api.gold-api.com/price/XAU' },
+};
+for (const item of previous.items) item.source = FIXTURE_SOURCES[item.ticker];
 const exportedAt = '2026-11-22T07:15:49.790667Z';
 const now = new Date('2026-11-22T07:15:50Z');
 function payload() {
@@ -15,15 +24,15 @@ function payload() {
     { id: 'brent_yahoo_bzf', symbol: 'BZ=F', provider: 'Yahoo Finance',
       instrumentType: 'commodity_future', unit: 'usd_per_barrel', currency: 'USD', frequency: 'daily',
       value: '89.9499969482', observationDate: '2026-11-20', priceTimestamp: null,
-      sourceUrl: previous.items[0].source.url },
+      sourceUrl: FIXTURE_SOURCES['BZ=F'].url },
     { id: 'sp500_yahoo_gspc', symbol: '^GSPC', provider: 'Yahoo Finance',
       instrumentType: 'cash_index', unit: 'index_points', currency: 'USD', frequency: 'daily',
       value: '6910.3901367188', observationDate: '2026-11-20', priceTimestamp: null,
-      sourceUrl: previous.items[1].source.url },
+      sourceUrl: FIXTURE_SOURCES['^GSPC'].url },
     { id: 'gold_api_xau_observed_daily', symbol: 'XAU', provider: 'gold-api.com',
       instrumentType: 'commodity_spot', unit: 'usd_per_troy_ounce', currency: 'USD', frequency: 'daily',
       value: '3539.0000000000', observationDate: '2026-11-22', priceTimestamp: '2026-11-22T07:09:39.000000Z',
-      sourceUrl: previous.items[2].source.url },
+      sourceUrl: FIXTURE_SOURCES.XAU.url },
   ] };
 }
 const build = data => buildSnapshot(data, structuredClone(previous), now);
