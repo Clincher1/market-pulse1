@@ -242,6 +242,8 @@ test('миграция переключения: primary — GoldPrice.dev, ст
   assert.ok(!/DELETE\s+FROM/i.test(sql), 'строки и инструменты не удаляются');
   assert.match(sql, /< 10 THEN\s+RAISE EXCEPTION 'goldprice history is too short/,
     'переключение отказывается работать на неполной истории');
+  assert.match(sql, /count\(DISTINCT observation_date\)/,
+    'страж считает различные даты наблюдений, а не строки');
   assert.match(sql, /gold must have exactly one enabled primary instrument/,
     'инвариант единственного primary проверяется после смены');
 });
