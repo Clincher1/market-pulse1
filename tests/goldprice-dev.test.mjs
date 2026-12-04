@@ -219,6 +219,19 @@ test('миграция: новый инструмент без переноса 
   assert.match(sql, /NOTIFY pgrst, 'reload schema'/);
 });
 
+test('миграция меты: sources и delayed_minutes сохраняются в raw наблюдения', async () => {
+  const sql = await readFile(new URL('../supabase/migrations/20261203213000_goldprice_observation_raw.sql', import.meta.url), 'utf8');
+  assert.match(sql, /p_raw jsonb DEFAULT NULL/, 'сигнатура расширена необязательным p_raw');
+  assert.match(sql, /DROP FUNCTION IF EXISTS public\.record_goldprice_observation\(numeric, timestamptz\)/, 'без перегрузок');
+  assert.match(sql, /\|\| coalesce\(p_raw,'\{\}'::jsonb\)/, 'мета вливается в raw');
+  assert.match(sql, /jsonb_typeof\(p_raw\) <> 'object'/, 'валидация сырого блока');
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.record_goldprice_observation\(numeric,timestamptz,jsonb\) TO service_role/);
+  const writer = await readFile(new URL('../supabase/functions/update-assets/index.ts', import.meta.url), 'utf8');
+  assert.match(writer, /p_raw:\s*\{/, 'писатель передаёт сырую мету');
+  assert.match(writer, /sources: live\.sources/, 'sources[] доходят до БД');
+  assert.match(writer, /delayed_minutes: live\.delayedMinutes/, 'задержка тарифа сохраняется');
+});
+
 test('бэкфилд: только явный вызов, только закрытые бары, существующие строки не переписываются', async () => {
   const writer = await readFile(new URL('../supabase/functions/update-assets/index.ts', import.meta.url), 'utf8');
   assert.match(writer, /goldprice_bars_backfill/);
