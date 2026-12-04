@@ -119,12 +119,31 @@ Only the five existing global instruments are offered; provider/instrument selec
 and database policies are unchanged. Favorites are a validated list of instrument IDs
 in localStorage, not a user identifier. Storage denial falls back to tab-only state.
 
-Gold now uses gold-api.com only. Its new history is the last successfully received quote
-per completed UTC day, not an official provider close; it starts without backfilled days.
-Missing change remains null until a comparable observation exists. Twelve Data records are
-preserved internally but disabled in the public history view, and legacy snapshots are
-served through a view excluding gold. Raw daily snapshots and withdrawn forecast views
-are not browser-readable. No new forecast issuance or manual morning snapshot is enabled.
+Gold quotes use GoldPrice.dev (`XAU-USD-SPOT`) when `GOLDPRICE_API_KEY` is
+configured — visible link to goldprice.dev, 15-minute Free-plan delay; without
+the key the previous gold-api.com path stays. The two providers keep separate
+history series (`gold_goldprice_xau_spot_daily`,
+`gold_api_xau_observed_daily`) that are never spliced in one chart; the panel
+picks the first series with sufficient data. Each series is the last
+successfully received quote per completed UTC day, not an official provider
+close; it starts without backfilled days. Missing change remains null until a
+comparable observation exists. Twelve Data records are preserved internally
+but disabled in the public history view, and legacy snapshots are served
+through a view excluding gold. Raw daily snapshots and withdrawn forecast
+views are not browser-readable. No new forecast issuance or manual morning
+snapshot is enabled.
+
+Gold transition status (04.12.2026): migration `20261203213000`
+(`goldprice_observation_raw`) is applied in Production;
+`20261203214000_goldprice_xau_primary_switch.sql` (registry `is_primary` →
+`gold_goldprice_xau_spot_daily`) is prepared but NOT applied — activation
+runs only after owner approval, per the runbook in `docs/DATA-CONTRACT.md`
+§4.4 (six-point publish plan, transition window, postflight, rollback).
+Market Memory event/forecast evaluators follow the registry `is_primary`, so
+they switch series without a separate code change; the external
+market-memory-v2 project itself remains NOT VERIFIED. Until the switch, gold
+passport changes stay explicitly unconfirmed (`change=null`) — never zero and
+never a carried-over percentage.
 
 Summary selection is deterministic: the largest absolute available percentage move
 within each contour. The Russian candidates are IMOEX, RGBI and USD/RUB; global moves
