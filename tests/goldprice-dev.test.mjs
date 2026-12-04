@@ -261,6 +261,13 @@ test('разделение историй: фронт выбирает один 
   assert.match(historyModule, /const loaded = await loadInstrumentHistory/);
 });
 
+test('Market Memory и паспорта: свидетельства Gold — из живых рядов, не из мёртвого twelve', async () => {
+  const passports = await readFile(new URL('../src/data/dailyPassports.ts', import.meta.url), 'utf8');
+  assert.ok(!passports.includes('gold_twelve_xauusd_daily'), 'мёртвый ряд twelve больше не источник свидетельств');
+  assert.match(passports, /fetchAssetPriceHistory\('gold'\)/, 'единый руль выбора ряда: один провайдер, без склейки');
+  assert.match(passports, /auditPassportGold/, 'аудит паспорта сохранён');
+});
+
 // Хвост: фактический запуск fetchGold с настроенным ключом (сеть замокана).
 const directory = new URL('../.local/goldprice-tests/', import.meta.url);
 await mkdir(directory, { recursive: true });
