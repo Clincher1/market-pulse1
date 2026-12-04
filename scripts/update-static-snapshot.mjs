@@ -27,7 +27,7 @@ const goldSeries = {
       'https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT&include=sources',
       'https://api.goldprice.dev/v1/bars?symbol=XAU-USD-SPOT&interval=1d',
     ],
-    basis: 'Датированное наблюдение GoldPrice.dev: закрытые дневные бары плюс последняя котировка завершённых UTC-суток; задержка Free-тарифа 15 минут.',
+    basis: 'Датированное наблюдение GoldPrice.dev: закрытые дневные бары плюс последняя котировка завершённых UTC-суток, не официальный close; задержка Free-тарифа 15 минут.',
   },
 };
 const goldSourceUrls = new Set(Object.values(goldSeries).flatMap(series => series.sourceUrls));
