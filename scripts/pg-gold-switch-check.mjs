@@ -5,7 +5,8 @@
 // (UNIQUE (lower(asset_key)) WHERE (is_primary AND enabled)), whose
 // promote-first intermediate state made the original migration impossible.
 //
-// Usage (any reachable PostgreSQL 17.11; a scratch database is created):
+// Usage (any reachable PostgreSQL 17.11; a UNIQUE scratch database is created
+// per run and dropped afterwards — an existing database is never touched):
 //   PG_MODULE_PATH=/path/to/node_modules/pg node scripts/pg-gold-switch-check.mjs
 // Connection env: PGHOST (127.0.0.1), PGPORT (54329), PGUSER (postgres).
 // Results JSON: RESULTS_PATH (default ./gold-switch-check-results.json).
@@ -32,7 +33,9 @@ const MIGRATION = resolve(ROOT, 'supabase/migrations/20261203214000_goldprice_xa
 const HOST = process.env.PGHOST || '127.0.0.1';
 const PORT = Number(process.env.PGPORT || 54329);
 const USER = process.env.PGUSER || 'postgres';
-const DB = 'gold_switch_check';
+// Уникальное имя базы на каждый запуск: чужие базы не удаляются и не
+// перезаписываются. Удаляется только база, созданная этим запуском.
+const DB = `gold_switch_check_${process.pid}_${Date.now()}`;
 
 // Точная схема Production (pg_indexes/pg_constraint, сверено 04.12.2026).
 const SCHEMA_SQL = `
@@ -155,6 +158,8 @@ async function expectError(name, sql, pattern) {
 }
 
 let c;
+let admin;
+let dbCreatedByThisRun = false;
 async function exec(sql) {
   return c.query(sql);
 }
@@ -178,11 +183,12 @@ const ROLLBACK_SQL = readFileSync(resolve(ROOT, 'docs/DATA-CONTRACT.md'), 'utf8'
 const MIGRATION_SQL = readFileSync(MIGRATION, 'utf8');
 
 try {
-  c = new pg.Client({ host: HOST, port: PORT, user: USER, database: 'postgres' });
-  await c.connect();
-  await exec(`DROP DATABASE IF EXISTS ${DB}`);
-  await exec(`CREATE DATABASE ${DB}`);
-  await c.end();
+  admin = new pg.Client({ host: HOST, port: PORT, user: USER, database: 'postgres' });
+  await admin.connect();
+  // Без DROP: имя уникально для запуска. Если база с таким именем уже есть —
+  // это ошибка, а не разрешение на удаление чужой базы.
+  await admin.query(`CREATE DATABASE ${DB}`);
+  dbCreatedByThisRun = true;
   c = new pg.Client({ host: HOST, port: PORT, user: USER, database: DB });
   await c.connect();
   await exec(SCHEMA_SQL);
@@ -277,6 +283,15 @@ try {
   try {
     await c?.end();
   } catch { /* уже закрыт */ }
+  if (admin && dbCreatedByThisRun) {
+    // Удаляем только базу, созданную этим запуском.
+    try {
+      await admin.query(`DROP DATABASE ${DB}`);
+    } catch { /* уже удалена или занята */ }
+    try {
+      await admin.end();
+    } catch { /* уже закрыт */ }
+  }
 }
 
 const pass = results.filter((r) => r.status === 'PASS').length;
