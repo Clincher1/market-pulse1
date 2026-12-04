@@ -268,17 +268,17 @@ export const ASSET_CONTRACTS: AssetContract[] = [
     // проверенная котировка со своей настоящей датой наблюдения. computed_at
     // GoldPrice.dev — момент расчёта/кэша поставщика, а не время сделки
     // upstream; Free-тариф добавляет задержку 15 минут. Публичный показ — со
-    // ссылкой goldprice.dev. Этап переключения основного ряда выполнен
-    // миграцией 20261203214000_goldprice_xau_primary_switch.sql (§4.3):
-    // primary и основной ряд — GoldPrice.dev, gold-api сохранён enabled как
-    // архив; наличие или отсутствие ключа по-прежнему управляет только
-    // источником live-котировки.
+    // ссылкой goldprice.dev. Этап переключения основного ряда задан миграцией
+    // 20261203214000_goldprice_xau_primary_switch.sql и выполняется по §4.4
+    // только после согласования владельца: primary и основной ряд —
+    // GoldPrice.dev, gold-api остаётся enabled архивом; наличие или отсутствие
+    // ключа по-прежнему управляет только источником live-котировки.
     historyInstrumentId: 'gold_goldprice_xau_spot_daily',
     // Экран выбирает первый ряд с данными; оба ряда своих провайдеров
     // допустимы, но в одном графике никогда не смешиваются.
     historyInstrumentIds: ['gold_goldprice_xau_spot_daily', 'gold_api_xau_observed_daily'],
     displayUnit: 'usd_per_troy_ounce',
-    rationale: 'спот XAU/USD; GoldPrice.dev — основной источник и live-котировки, и истории (is_primary переключён 03.12.2026), gold-api.com сохранён enabled как архив и keyless-путь; ряды разделены, показ со ссылкой goldprice.dev (Free); при отказе сохраняется прежняя дата',
+    rationale: 'спот XAU/USD; GoldPrice.dev — основной источник и live-котировки, и истории (is_primary переключается миграцией 20261203214000_goldprice_xau_primary_switch.sql в порядке §4.4), gold-api.com сохранён enabled как архив и keyless-путь; ряды разделены, показ со ссылкой goldprice.dev (Free); при отказе сохраняется прежняя дата',
     quoteLagMode: 'timestamp',
     quoteLagMinutes: 180,
     trading: { closeDay: 5, closeHourUtc: 21, openDay: 0, openHourUtc: 22 },
