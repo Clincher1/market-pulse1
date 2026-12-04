@@ -239,7 +239,7 @@ test('[сцена этапа 2: модель реестра/деплоя + ре�
   assert.match(problem, /первичный ряд «gold_goldprice_xau_spot_daily», а человек видит «gold_api_xau_observed_daily»/);
 });
 
-test('[сцена этапа 3: модель реестра/деплоя + реальная цепочка выбор→аудит] MM/паспорта подтверждают Gold', async () => {
+test('[сцена этапа 3: модель + локальный аудит] паспортный Gold подтверждается', async () => {
   const candidateContract = await load('supabase/functions/_shared/data-contract.ts');
   const candidateMatch = candidateContract.match(/historyInstrumentId:\s*'(gold[a-z0-9_]+)'/);
   assert.ok(candidateMatch, 'контракт кандидата называет основной ряд золота');
