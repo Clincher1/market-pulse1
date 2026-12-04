@@ -248,6 +248,25 @@ test('миграция переключения: primary — GoldPrice.dev, ст
     'инвариант единственного primary проверяется после смены');
 });
 
+test('миграция переключения: demote раньше promote и одна транзакция (индекс one_primary_per_key)', async () => {
+  const sql = await readFile(new URL('../supabase/migrations/20261203214000_goldprice_xau_primary_switch.sql', import.meta.url), 'utf8');
+  const demotePos = sql.search(/UPDATE public\.asset_instruments_v2\s+SET is_primary = false/);
+  const promotePos = sql.search(/UPDATE public\.asset_instruments_v2\s+SET is_primary = true/);
+  assert.ok(demotePos >= 0, 'есть операция снятия primary со старого ряда');
+  assert.ok(promotePos >= 0, 'есть операция назначения primary новому ряду');
+  assert.ok(demotePos < promotePos,
+    'сначала снимается primary со старого ряда: иначе индекс ' +
+    'asset_instruments_one_primary_per_key (UNIQUE (lower(asset_key)) WHERE ' +
+    'is_primary AND enabled) отклоняет промежуточное состояние');
+  const beginPos = sql.indexOf('BEGIN;');
+  const commitPos = sql.indexOf('COMMIT;');
+  assert.ok(beginPos >= 0 && commitPos > beginPos, 'миграция завёрнута в одну транзакцию (BEGIN/COMMIT)');
+  assert.ok(beginPos < demotePos && promotePos < commitPos,
+    'обе операции и проверки находятся внутри одной транзакции');
+  assert.match(sql, /asset_instruments_one_primary_per_key/,
+    'миграция документирует ограничение Production-индекса');
+});
+
 test('бэкфилд: только явный вызов, только закрытые бары, существующие строки не переписываются', async () => {
   const writer = await readFile(new URL('../supabase/functions/update-assets/index.ts', import.meta.url), 'utf8');
   assert.match(writer, /goldprice_bars_backfill/);

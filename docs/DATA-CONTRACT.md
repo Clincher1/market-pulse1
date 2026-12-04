@@ -182,14 +182,22 @@ market-memory-v2 (идут за `is_primary`, но в этом PR не пров�
   10 различных дат наблюдений («не переключай primary, если история
   неполная»; строки одной даты не считаются — в схеме нет
   `UNIQUE (instrument_id, observation_date)`, см. комментарий миграции);
-- `is_primary = true` → `gold_goldprice_xau_spot_daily`,
-  `is_primary = false` → `gold_api_xau_observed_daily`; оба `enabled=true`;
+- порядок операций — **сначала снять** `is_primary` со старого
+  `gold_api_xau_observed_daily`, **затем назначить** `is_primary = true`
+  `gold_goldprice_xau_spot_daily`; оба `enabled=true`; обе операции — в одной
+  транзакции (обратный порядок нарушает частичный уникальный индекс
+  `asset_instruments_one_primary_per_key` = `UNIQUE (lower(asset_key)) WHERE
+  (is_primary AND enabled)` и падает ошибкой 23505);
 - инвариант: ровно один enabled-primary на `gold`;
 - `historyInstrumentId` в `data-contract.ts` → `gold_goldprice_xau_spot_daily`
   (код этого же PR; selfcheck сверяет primary с контрактом после выката).
 
-Откат: обратная миграция возвращает `is_primary` gold-api (и
-`historyInstrumentId` в контракте); ряды не смешаны, потеря данных исключена.
+Откат: обратная миграция — **сначала снять** primary с
+`gold_goldprice_xau_spot_daily`, **затем назначить** primary
+`gold_api_xau_observed_daily`, одной транзакцией (тот же индекс
+`asset_instruments_one_primary_per_key` запрещает обратный порядок); вместе с
+ним откатывается `historyInstrumentId` в контракте; ряды не смешаны, потеря
+данных исключена.
 
 ### 4.4. Порядок активации переключения (runbook)
 
@@ -253,9 +261,11 @@ Production-реестр продолжает считать primary старый
 
 **План публикации — шесть контрольных точек** (сверено с п. 5 задания 04.12.2026):
 
-1. **Готовность нового кода:** npm test 757/757, typecheck, lint, build, deno
-   check, изолированный PG 17.11 (миграции ① и ②, страж истории), переходные
-   тесты 8/8 — всё зелёное на HEAD кандидата; CI PR зелёный.
+1. **Готовность нового кода:** npm test, typecheck, lint, build, deno
+   check, изолированный PG 17.11 (`scripts/pg-gold-switch-check.mjs` —
+   точная схема Production с индексом `asset_instruments_one_primary_per_key`:
+   прямое и обратное переключение, страж истории, идемпотентность), переходные
+   тесты — всё зелёное на HEAD кандидата; CI PR зелёный.
 2. **Внешние потребители:** оценки событий и прогнозов market-memory-v2
    читают `asset_price_snapshots_v2` по инструменту из реестра
    (`enabled AND is_primary`) и переключаются на `gold_goldprice_xau_spot_daily`
@@ -285,9 +295,33 @@ primary» в старом коде — инвариант selfcheck «перви
 порядок «сначала ②, потом деплой» выбран именно поэтому (обратный порядок
 создал бы расхождение паспортов и оценок под одним словом «gold»).
 
-**Откат:** обратный UPDATE реестра (`gold_api_xau_observed_daily` → primary,
-`gold_goldprice_xau_spot_daily` → не primary) в одной транзакции; откат кода
-(revert merge-коммита PR, CI выкатывает прежний контракт); самопроверка и
+**Откат:** обратная миграция — **сначала снять** primary с
+`gold_goldprice_xau_spot_daily`, **затем назначить** primary
+`gold_api_xau_observed_daily`, одной транзакцией (обратный порядок нарушает
+индекс `asset_instruments_one_primary_per_key` — см. §4.3):
+
+```sql
+BEGIN;
+UPDATE public.asset_instruments_v2
+SET is_primary = false, updated_at = now()
+WHERE id = 'gold_goldprice_xau_spot_daily';
+UPDATE public.asset_instruments_v2
+SET is_primary = true, updated_at = now()
+WHERE id = 'gold_api_xau_observed_daily';
+DO $$ BEGIN
+  IF (SELECT count(*) FROM public.asset_instruments_v2
+      WHERE asset_key = 'gold' AND is_primary AND enabled) <> 1 THEN
+    RAISE EXCEPTION 'gold must have exactly one enabled primary instrument';
+  END IF;
+  IF (SELECT is_primary FROM public.asset_instruments_v2
+      WHERE id = 'gold_api_xau_observed_daily') IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'gold-api series must be primary after rollback';
+  END IF;
+END $$;
+COMMIT;
+```
+
+Плюс revert merge-коммита PR (CI выкатывает прежний контракт); самопроверка и
 оценки возвращаются к прежнему ряду автоматически. Старые наблюдения не
 удаляются: оба ряда сохраняют происхождение. Откат ① не требуется и не
 предусмотрен — ① только добавляла raw-хранилище.

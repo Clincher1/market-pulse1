@@ -11,16 +11,28 @@
 -- Старый ряд gold_api_xau_observed_daily остаётся enabled=true как архив и
 -- путь отката: строки не удаляются и не переписываются. Миграция идемпотентна.
 --
+-- Порядок операций задан частичным уникальным индексом Production
+-- asset_instruments_one_primary_per_key
+-- (UNIQUE (lower(asset_key)) WHERE (is_primary AND enabled)): сначала
+-- снимается primary со старого ряда gold-api, затем primary назначается новому
+-- ряду GoldPrice.dev. Обратный порядок (назначить, затем снять) оставляет на
+-- мгновение два primary-enabled ряда одного asset_key и падает ошибкой 23505
+-- (duplicate key value violates unique constraint). Обе операции выполняются
+-- атомарно в одной транзакции: любой отказ проверок откатывает всё без
+-- частичного изменения состояния.
+--
 -- Страж истории: переключение само отказывается работать, если новый ряд
 -- ещё не накоплен («не переключай primary, если история неполная»).
--- Считаются РАЗЛИЧНЫЕ даты наблюдений, а не строки: уникальный ключ схемы
--- asset_price_snapshots_v2 (snapshot_key) вида instrument|date| исключает
--- дубли от штатных писателей (RPC и backfill), но UNIQUE (instrument_id,
--- observation_date) в схеме нет, и десять строк теоретически могут
--- принадлежать меньшему числу дат. Порог — не менее 10 различных дат
--- (число не менялось; в Production на 04.12.2026 — 22 торговые даты).
--- Непрерывность календарных суток сознательно не требуется: рыночные
--- календари содержат выходные.
+-- Считаются РАЗЛИЧНЫЕ даты наблюдений, а не строки. В Production частичный
+-- уникальный индекс asset_price_snapshots_v2_daily_unique
+-- (UNIQUE (instrument_id, observation_date) WHERE observation_date IS NOT NULL)
+-- уже исключает дубли дат от штатных писателей (RPC и backfill), так что
+-- DISTINCT-подсчёт — защита в глубину на случай схем без этого индекса.
+-- Порог — не менее 10 различных дат (число не менялось; в Production на
+-- 04.12.2026 — 22 торговые даты). Непрерывность календарных суток сознательно
+-- не требуется: рыночные календари содержат выходные.
+BEGIN;
+
 DO $$ BEGIN
   IF (SELECT count(*) FROM public.asset_instruments_v2
       WHERE id = 'gold_goldprice_xau_spot_daily' AND enabled) <> 1 THEN
@@ -32,13 +44,15 @@ DO $$ BEGIN
   END IF;
 END $$;
 
-UPDATE public.asset_instruments_v2
-SET is_primary = true, updated_at = now()
-WHERE id = 'gold_goldprice_xau_spot_daily';
-
+-- Снять primary со старого ряда РАНЬШЕ, чем назначить новый: иначе индекс
+-- asset_instruments_one_primary_per_key отклонит промежуточное состояние.
 UPDATE public.asset_instruments_v2
 SET is_primary = false, updated_at = now()
 WHERE id = 'gold_api_xau_observed_daily';
+
+UPDATE public.asset_instruments_v2
+SET is_primary = true, updated_at = now()
+WHERE id = 'gold_goldprice_xau_spot_daily';
 
 -- Инвариант после переключения: ровно один primary на 'gold', и это новый ряд.
 DO $$ BEGIN
@@ -53,3 +67,5 @@ DO $$ BEGIN
 END $$;
 
 NOTIFY pgrst, 'reload schema';
+
+COMMIT;
