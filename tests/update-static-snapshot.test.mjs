@@ -401,3 +401,68 @@ test('workflow gates main commits on candidate checks, permits only snapshot, ne
   assert.match(workflow, /secrets.SNAPSHOT_SUPABASE_READ_KEY/);
   assert.match(workflow, /vars.SUPABASE_URL/);
 });
+
+// Толерантность золота: ряд выбирает реестр (enabled AND is_primary), публичный
+// контракт показа (XAU / XAU/USD / USD за тройскую унцию) стабилен.
+function switchedGoldPayload() {
+  const data = payload();
+  data.rows[2] = {
+    id: 'gold_goldprice_xau_spot_daily', symbol: 'XAU-USD-SPOT', provider: 'goldprice.dev',
+    instrumentType: 'commodity_spot', unit: 'usd_per_troy_ounce', currency: 'USD', frequency: 'daily',
+    value: '3539.0000000000', observationDate: '2026-11-22', priceTimestamp: '2026-11-22T07:09:39.000000Z',
+    sourceUrl: 'https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT&include=sources',
+  };
+  return data;
+}
+
+test('gold follows the registry primary series and tolerates a known series switch', () => {
+  const snapshot = build(switchedGoldPayload());
+  const gold = snapshot.items[2];
+  assert.equal(gold.ticker, 'XAU');
+  assert.equal(gold.instrument, 'Золото, спот XAU/USD');
+  assert.equal(gold.unit, 'USD за тройскую унцию');
+  assert.equal(gold.observedAt, '2026-11-22T07:09:39.000000Z');
+  assert.equal(gold.source.name, 'goldprice.dev');
+  assert.equal(gold.source.url, 'https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT&include=sources');
+});
+
+test('gold accepts both known GoldPrice source URLs and rejects an unknown gold series', () => {
+  const bars = switchedGoldPayload();
+  bars.rows[2].sourceUrl = 'https://api.goldprice.dev/v1/bars?symbol=XAU-USD-SPOT&interval=1d';
+  assert.equal(build(bars).items[2].source.url,
+    'https://api.goldprice.dev/v1/bars?symbol=XAU-USD-SPOT&interval=1d');
+  const unknown = switchedGoldPayload();
+  unknown.rows[2].id = 'gold_other_provider_daily';
+  assert.throws(() => build(unknown), /XAU: instrument metadata mismatch/);
+});
+
+test('history follows the registry gold instrument id after a series switch', async () => {
+  const { fetchSnapshotHistory } = await import('../scripts/update-static-snapshot.mjs');
+  const latest = build(switchedGoldPayload());
+  const requested = [];
+  const series = await fetchSnapshotHistory({
+    url: config.url, key: config.key, snapshot: latest,
+    goldInstrumentId: 'gold_goldprice_xau_spot_daily',
+    fetchImpl: async url => {
+      requested.push(url);
+      return jsonResponse(url.includes('eq.gold_goldprice_xau_spot_daily')
+        ? [{ instrument_id: 'gold_goldprice_xau_spot_daily', observation_date: '2026-11-22', price: '3539.0000000000' }]
+        : []);
+    },
+  });
+  assert.ok(requested.some(url => url.includes('instrument_id=eq.gold_goldprice_xau_spot_daily')));
+  assert.ok(requested.every(url => !url.includes('eq.gold_api_xau_observed_daily')));
+  assert.deepEqual(series.XAU, [{ observedAt: '2026-11-22', value: '3539.0000000000' }]);
+});
+
+test('snapshot migration pins gold to is_primary and stays idempotent', async () => {
+  const sql = await readFile(new URL(
+    '../supabase/migrations/20261204130000_static_snapshot_gold_primary_following.sql',
+    import.meta.url,
+  ), 'utf8');
+  assert.match(sql, /where i\.enabled and i\.is_primary\s+and \(i\.id in \('brent_yahoo_bzf', 'sp500_yahoo_gspc'\) or i\.asset_key = 'gold'\)/);
+  assert.ok(!sql.includes("id in ('brent_yahoo_bzf', 'sp500_yahoo_gspc', 'gold_api_xau_observed_daily')"));
+  assert.match(sql, /drop policy if exists static_snapshot_instruments_read/);
+  assert.match(sql, /drop policy if exists static_snapshot_prices_read/);
+  assert.match(sql, /create or replace function public\.export_static_snapshot_v2\(\)/);
+});

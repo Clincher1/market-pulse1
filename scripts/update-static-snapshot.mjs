@@ -11,6 +11,27 @@ const historyContracts = [
   { id: 'sp500_yahoo_gspc', ticker: '^GSPC' },
   { id: 'gold_api_xau_observed_daily', ticker: 'XAU' },
 ];
+// Золото живёт на одном из известных рядов провайдера: реестр выбирает ряд как
+// enabled AND is_primary (см. миграцию static_snapshot_gold_primary_following).
+// Публичный контракт показа — тикер XAU, спот XAU/USD, USD за тройскую унцию —
+// не зависит от провайдера, поэтому смена ряда (в том числе откат) не ломает
+// контракт и не требует новой миграции снимка.
+const goldSeries = {
+  gold_api_xau_observed_daily: {
+    symbol: 'XAU', provider: 'gold-api.com',
+    sourceUrls: ['https://api.gold-api.com/price/XAU'],
+  },
+  gold_goldprice_xau_spot_daily: {
+    symbol: 'XAU-USD-SPOT', provider: 'goldprice.dev',
+    sourceUrls: [
+      'https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT&include=sources',
+      'https://api.goldprice.dev/v1/bars?symbol=XAU-USD-SPOT&interval=1d',
+    ],
+    basis: 'Датированное наблюдение GoldPrice.dev: закрытые дневные бары плюс последняя котировка завершённых UTC-суток; задержка Free-тарифа 15 минут.',
+  },
+};
+const goldSourceUrls = new Set(Object.values(goldSeries).flatMap(series => series.sourceUrls));
+
 const contracts = [
   { id: 'brent_yahoo_bzf', symbol: 'BZ=F', provider: 'Yahoo Finance',
     instrumentType: 'commodity_future', unit: 'usd_per_barrel',
@@ -24,7 +45,8 @@ const contracts = [
   { id: 'gold_api_xau_observed_daily', symbol: 'XAU', provider: 'gold-api.com',
     instrumentType: 'commodity_spot', unit: 'usd_per_troy_ounce',
     instrument: 'Золото, спот XAU/USD', displayUnit: 'USD за тройскую унцию',
-    sourceUrl: 'https://api.gold-api.com/price/XAU' },
+    sourceUrl: 'https://api.gold-api.com/price/XAU',
+    series: goldSeries },
 ];
 
 function calendar(value) {
@@ -59,12 +81,18 @@ export function buildSnapshot(payload, previous, now = new Date()) {
   const instrumentFailures = [];
   const items = contracts.map(contract => {
     try {
-      const row = payload.rows.find(row => row?.id === contract.id);
+      const row = contract.series
+        ? payload.rows.find(candidate => contract.series[candidate?.id])
+        : payload.rows.find(candidate => candidate?.id === contract.id);
       const label = contract.symbol;
+      const series = contract.series?.[row?.id];
       const stooqFallback = contract.id === 'brent_yahoo_bzf' && isStooqBrentDailyUrl(row?.sourceUrl);
-      requireThat(row && ['symbol', 'provider', 'instrumentType', 'unit']
-        .every(field => row[field] === contract[field])
-        && (row.sourceUrl === contract.sourceUrl || stooqFallback)
+      requireThat(row && ['instrumentType', 'unit'].every(field => row[field] === contract[field])
+        && (contract.series
+          ? series && row.symbol === series.symbol && row.provider === series.provider
+            && series.sourceUrls.includes(row.sourceUrl)
+          : ['symbol', 'provider'].every(field => row[field] === contract[field])
+            && (row.sourceUrl === contract.sourceUrl || stooqFallback))
         && row.currency === 'USD' && row.frequency === 'daily', `${label}: instrument metadata mismatch`);
       requireThat(typeof row.value === 'string' && /^\d+(?:\.\d+)?$/.test(row.value)
         && Number.isFinite(Number(row.value)) && Number(row.value) > 0,
@@ -84,9 +112,11 @@ export function buildSnapshot(payload, previous, now = new Date()) {
       }
       requireThat(label !== 'XAU' || timestamp(row.priceTimestamp), `${label}: exact observation time is required`);
       const old = previous.items.find(item => item.ticker === label);
-      const sourceName = stooqFallback ? 'Stooq (fallback)' : contract.provider;
-      const oldSourceValid = old?.source?.url === contract.sourceUrl
-        || (contract.id === 'brent_yahoo_bzf' && isStooqBrentDailyUrl(old?.source?.url));
+      const sourceName = stooqFallback ? 'Stooq (fallback)' : (series?.provider ?? contract.provider);
+      const oldSourceValid = contract.series
+        ? goldSourceUrls.has(old?.source?.url)
+        : old?.source?.url === contract.sourceUrl
+          || (contract.id === 'brent_yahoo_bzf' && isStooqBrentDailyUrl(old?.source?.url));
       requireThat(old?.instrument === contract.instrument && old.unit === contract.displayUnit
         && old.source?.name && oldSourceValid
         && typeof old.basis === 'string' && old.basis.trim(), `${label}: existing display contract changed`);
@@ -123,7 +153,7 @@ export function buildSnapshot(payload, previous, now = new Date()) {
       }
 
       const storedRevision = (payload.revisions ?? []).find(candidate =>
-        candidate?.instrument === contract.id && candidate?.observation_date === observationDate
+        candidate?.instrument === row.id && candidate?.observation_date === observationDate
         && candidate?.source === sourceName);
       if (storedRevision) {
         const stored = {
@@ -158,7 +188,9 @@ export function buildSnapshot(payload, previous, now = new Date()) {
         ...(revision ? { revision } : {}),
         basis: stooqFallback
           ? 'Дневное наблюдение Stooq QA.F (NYMEX), резервный источник fallback; тот же ближайший фьючерс Brent, не спот EIA.'
-          : contract.basis ?? old.basis,
+          : contract.series
+            ? series.basis ?? old.basis
+            : contract.basis ?? old.basis,
         source: {
           name: sourceName,
           url: row.sourceUrl,
@@ -209,17 +241,20 @@ async function readJsonResponse(response, label) {
   try { return JSON.parse(raw); } catch { throw new Error(`${label} returned invalid JSON`); }
 }
 
-export async function fetchSnapshotHistory({ url, key, fetchImpl, snapshot }) {
+export async function fetchSnapshotHistory({ url, key, fetchImpl, snapshot, goldInstrumentId = 'gold_api_xau_observed_daily' }) {
   const exportDay = snapshot.exportedAt.slice(0, 10);
   const series = {};
   const failures = [];
   for (const contract of historyContracts) {
     try {
+      // История золота читается по ряду, который вернул экспорт (реестр
+      // переключает ряд через is_primary); остальные инструменты фиксированы.
+      const instrumentId = contract.ticker === 'XAU' ? goldInstrumentId : contract.id;
       const item = snapshot.items.find(candidate => candidate.ticker === contract.ticker);
       requireThat(item, `${contract.ticker}: current snapshot row is missing`);
       const query = new URLSearchParams({
         select: 'instrument_id,observation_date,price',
-        instrument_id: `eq.${contract.id}`,
+        instrument_id: `eq.${instrumentId}`,
         observation_date: `lte.${item.observedAt.slice(0, 10)}`,
         order: 'observation_date.desc',
         limit: '7',
@@ -234,7 +269,7 @@ export async function fetchSnapshotHistory({ url, key, fetchImpl, snapshot }) {
         throw new Error('history request failed or timed out');
       }
       const rows = await readJsonResponse(response, `${contract.ticker} history query`);
-      requireThat(Array.isArray(rows) && rows.every(row => row?.instrument_id === contract.id),
+      requireThat(Array.isArray(rows) && rows.every(row => row?.instrument_id === instrumentId),
         `${contract.ticker}: history response contains an unexpected instrument`);
       series[contract.ticker] = buildHistory(rows, item, exportDay);
     } catch (error) {
@@ -314,7 +349,11 @@ export async function updateSnapshot({
     console.warn(`Revision annotations unavailable; publishing validated snapshot: ${error.message}`);
   }
   const latest = buildSnapshot({ ...payload, revisions }, previous, now());
-  const series = await fetchSnapshotHistory({ url: PROJECT_URL, key, fetchImpl, snapshot: latest });
+  const goldInstrumentId = payload.rows.find(row => goldSeries[row?.id])?.id
+    ?? 'gold_api_xau_observed_daily';
+  const series = await fetchSnapshotHistory({
+    url: PROJECT_URL, key, fetchImpl, snapshot: latest, goldInstrumentId,
+  });
   const snapshot = { ...latest, series, ...(revisionAnnotationsAvailable ? {} : { revisionAnnotationsAvailable: false }) };
   const temp = new URL(`.snapshot-${randomUUID()}.tmp`, pathToFileURL(
     typeof file === 'string' ? file : file.pathname,
