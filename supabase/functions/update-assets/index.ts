@@ -741,7 +741,7 @@ async function goldApiFetchJson(url: string, headers: Record<string, string> = {
   }
 }
 
-async function fetchGold(updatedAt: string, options: { publish: boolean; goldpriceKeyPresent?: boolean }): Promise<AssetResult> {
+export async function fetchGold(updatedAt: string, options: { publish: boolean; goldpriceKeyPresent?: boolean }): Promise<AssetResult> {
   // При настроенном GOLDPRICE_API_KEY GoldPrice.dev — единственный источник:
   // старый источник молча не подставляется (см. fetchGoldFromGoldprice).
   if (options.goldpriceKeyPresent) {
