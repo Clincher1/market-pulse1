@@ -462,9 +462,8 @@ export const SLOTS: DataSlot[] = [
     sources: [{ id: 'gold-api', label: 'gold-api.com (XAG)', note: 'спот; история — наши последние наблюдения за завершённые UTC-сутки' }],
     canChoose: false,
     note: 'Спот XAG/USD, USD за тройскую унцию. Дневная точка — последнее полученное наблюдение за завершённые UTC-сутки, не официальный close. История накапливается с момента включения без скрытого backfill.',
-  }
-
-  ,{
+  },
+  {
     number: 35, id: 'price.platinum', section: 'Ключевые активы', title: 'Платина, спот XPT/USD',
     columns: ['цена', 'изменение за день', 'линия 30 дней', 'дата наблюдения'], kind: 'price',
     sources: [{ id: 'gold-api', label: 'gold-api.com (XPT)', note: 'спот; история — наши последние наблюдения за завершённые UTC-сутки' }],
