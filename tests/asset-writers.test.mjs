@@ -142,12 +142,12 @@ test('platinum and palladium writers keep independent XPT/XPD observations', asy
   t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
     const target = String(url);
     calls.push([target, init.method || 'GET', init.body || null]);
-    if (target.includes('/price/XPT') || target.includes('/price/XPD')) {
+    if (target.includes('/api/gold-api?symbol=XPT') || target.includes('/api/gold-api?symbol=XPD')) {
       activeQuotes += 1;
       maxActiveQuotes = Math.max(maxActiveQuotes, activeQuotes);
       await new Promise(resolve => setTimeout(resolve, 10));
       activeQuotes -= 1;
-      if (target.includes('/price/XPT')) return Response.json({ symbol: 'XPT', currency: 'USD', price: 1250.25, updatedAt: '2026-12-05T05:18:45Z' });
+      if (target.includes('symbol=XPT')) return Response.json({ symbol: 'XPT', currency: 'USD', price: 1250.25, updatedAt: '2026-12-05T05:18:45Z' });
       return Response.json({ symbol: 'XPD', currency: 'USD', price: 1180.75, updatedAt: '2026-12-05T05:18:45Z' });
     }
     if (target.includes('/rpc/record_platinum_observation') || target.includes('/rpc/record_palladium_observation')) return new Response(null, { status: 204 });
@@ -164,8 +164,8 @@ test('platinum and palladium writers keep independent XPT/XPD observations', asy
   assert.equal(palladium.row.id, 'palladium');
   assert.equal(palladium.row.price, '$1,180.75');
   assert.equal(palladium.meta.instrument, 'gold_api_xpd_observed_daily');
-  assert.ok(calls.some(([url]) => url.includes('/price/XPT')));
-  assert.ok(calls.some(([url]) => url.includes('/price/XPD')));
+  assert.ok(calls.some(([url]) => url.includes('/api/gold-api?symbol=XPT')));
+  assert.ok(calls.some(([url]) => url.includes('/api/gold-api?symbol=XPD')));
   assert.ok(calls.some(([url]) => url.includes('/rpc/record_platinum_observation')));
   assert.ok(calls.some(([url]) => url.includes('/rpc/record_palladium_observation')));
   assert.equal(maxActiveQuotes, 1, 'Gold-API spot quote requests must be serialized');
