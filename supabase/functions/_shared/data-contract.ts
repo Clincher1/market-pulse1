@@ -293,9 +293,8 @@ export const ASSET_CONTRACTS: AssetContract[] = [
     rationale: 'спот XAG/USD; keyless котировка gold-api.com, история — последнее собственное наблюдение за завершённые UTC-сутки; gaps remain missing, no backfill',
     quoteLagMode: 'timestamp', quoteLagMinutes: 180,
     trading: { closeDay: 5, closeHourUtc: 21, openDay: 0, openHourUtc: 22 }, crossCheck: null,
-  }
-
-  ,{
+  },
+  {
     id: 'platinum', label: 'Platinum',
     instrument: 'Платина, спот XPT/USD, USD за тройскую унцию; текущая котировка и история — собственные наблюдения gold-api.com',
     provider: 'gold-api.com', tier: 'undocumented-api', endpoint: 'https://api.gold-api.com/price/XPT',
