@@ -1,13 +1,23 @@
 {
   "schemaVersion": 1,
-  "exportedAt": "2026-12-05T05:00:20.830504Z",
+  "exportedAt": "2026-12-05T05:30:15.418168Z",
   "items": [
     {
       "ticker": "BZ=F",
       "instrument": "Brent, фьючерс ближайшего месяца NYMEX",
-      "value": "91.2600021362",
+      "value": "91.6299972534",
       "unit": "USD за баррель",
       "observedAt": "2026-12-04",
+      "revision": {
+        "status": "accepted",
+        "originalValue": "91.2600021362",
+        "revisedValue": "91.6299972534",
+        "deltaPct": 0.40542966,
+        "source": "Yahoo Finance",
+        "firstSeenAt": "2026-12-04T05:20:06.893501+00:00",
+        "revisionSeenAt": "2026-12-05T05:20:06.459407+00:00",
+        "note": "Closed daily close changed by 0.4054%; update accepted under the 2% threshold."
+      },
       "basis": "Дневное наблюдение Yahoo Finance BZ=F, дата торговой сессии без времени; текущий незакрытый день исключён. Не спотовая цена Brent.",
       "source": {
         "name": "Yahoo Finance",
@@ -17,9 +27,19 @@
     {
       "ticker": "^GSPC",
       "instrument": "Индекс S&P 500",
-      "value": "7322.6201171875",
+      "value": "7297.0698242188",
       "unit": "пункты индекса",
       "observedAt": "2026-12-04",
+      "revision": {
+        "status": "accepted",
+        "originalValue": "7322.6201171875",
+        "revisedValue": "7297.0698242188",
+        "deltaPct": -0.34892282,
+        "source": "Yahoo Finance",
+        "firstSeenAt": "2026-12-04T17:20:08.124219+00:00",
+        "revisionSeenAt": "2026-12-05T05:20:06.459407+00:00",
+        "note": "Closed daily close changed by -0.3489%; update accepted under the 2% threshold."
+      },
       "basis": "Дневное наблюдение ряда Yahoo Finance ^GSPC, сохранённое в Supabase. Дата сессии без времени; не внутридневная котировка. Точность числа сохранена из базы.",
       "source": {
         "name": "Yahoo Finance",
@@ -59,7 +79,7 @@
       },
       {
         "observedAt": "2026-12-04",
-        "value": "91.2600021362"
+        "value": "91.6299972534"
       }
     ],
     "^GSPC": [
@@ -81,7 +101,7 @@
       },
       {
         "observedAt": "2026-12-04",
-        "value": "7322.6201171875"
+        "value": "7297.0698242188"
       }
     ],
     "XAU": [
@@ -107,5 +127,5 @@
       }
     ]
   },
-  "lastSuccessfulHeartbeatAt": "2026-12-05T05:00:23.452Z"
+  "lastSuccessfulHeartbeatAt": "2026-12-05T05:30:17.229Z"
 }
