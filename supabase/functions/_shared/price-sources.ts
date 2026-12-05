@@ -110,9 +110,10 @@ export const PRICE_SOURCES: PriceSourceSpec[] = [
     id: 'gold-api',
     host: 'api.gold-api.com',
     tier: 'undocumented-api',
-    assets: ['gold'],
-    endpoint: 'price/XAU',
-    dailyBudget: 300,
+    assets: ['gold', 'silver', 'platinum', 'palladium'],
+    endpoint: 'price/XAU, price/XAG, price/XPT, price/XPD',
+    // Four metals at a five-minute cadence need at most 1,152 calls/day.
+    dailyBudget: 1200,
     minIntervalMinutes: 5,
     pauseAfterFailures: 3,
     pauseMinutes: 30,

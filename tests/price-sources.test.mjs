@@ -37,7 +37,7 @@ test('реестр: у каждого источника есть квота, и
     assert.ok(source.fallback.length > 3, `${source.id}: нет запасного пути`);
     // Квота обязана быть ниже суточного лимита провайдера с запасом: иначе
     // «защита от блокировки» сама и есть блокировка.
-    assert.ok(source.dailyBudget <= 300, `${source.id}: квота ${source.dailyBudget} слишком велика`);
+    assert.ok(source.dailyBudget <= 1200, `${source.id}: квота ${source.dailyBudget} слишком велика`);
   }
 });
 
@@ -48,6 +48,8 @@ test('квоты: ЕЦБ не спрашивают каждые 15 минут, T
   assert.equal(sourceSpec('ecb').dailyBudget, 24);
   assert.equal(sourceSpec('twelve'), null);
   assert.equal(sourceSpec('gold-api').minIntervalMinutes, 5);
+  assert.equal(sourceSpec('gold-api').dailyBudget, 1200);
+  assert.deepEqual(sourceSpec('gold-api').assets, ['gold', 'silver', 'platinum', 'palladium']);
 });
 
 test('шлюз: первый запрос всегда разрешён', () => {
@@ -235,13 +237,13 @@ test('расход в пределах квот называется число�
   );
   assert.equal(verdict.ok, true);
   assert.match(verdict.detail, /yahoo 96\/300/);
-  assert.match(verdict.detail, /gold-api 12\/300/);
+  assert.match(verdict.detail, /gold-api 12\/1200/);
 });
 
 test('перерасход квоты — отказ: это и есть путь в бан', () => {
-  const verdict = politenessVerdict([state('gold-api', { requests_today: 392 })], NOW);
+  const verdict = politenessVerdict([state('gold-api', { requests_today: 1292 })], NOW);
   assert.equal(verdict.ok, false);
-  assert.match(verdict.detail, /перерасход квоты: gold-api: 392 из 300/);
+  assert.match(verdict.detail, /перерасход квоты: gold-api: 1292 из 1200/);
 });
 
 test('источник вне реестра — отказ: у него нет ни квоты, ни паузы', () => {

@@ -2,7 +2,7 @@ import { mapAssetCacheRow, type AssetCacheRow } from './assetCacheRow';
 import { AssetData } from './marketTypes';
 import { supabase } from '@/lib/supabase';
 
-const ASSET_ORDER = ['usd-eur', 'sp500', 'brent', 'gold', 'btc'];
+const ASSET_ORDER = ['usd-eur', 'sp500', 'brent', 'gold', 'silver', 'platinum', 'palladium', 'btc'];
 
 /**
  * Загружает активы из кэша Supabase (таблица cached_assets).

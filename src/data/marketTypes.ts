@@ -81,5 +81,8 @@ export const assetPlaceholders: AssetData[] = [
   { id: 'sp500', name: 'S&P 500', price: '—', change: 0, sparkline: [] },
   { id: 'brent', name: 'Brent (фьючерс)', price: '—', change: 0, sparkline: [] },
   { id: 'gold', name: 'Gold', price: '—', change: 0, sparkline: [] },
+  { id: 'silver', name: 'Silver', price: '—', change: 0, sparkline: [] },
+  { id: 'platinum', name: 'Platinum', price: '—', change: 0, sparkline: [] },
+  { id: 'palladium', name: 'Palladium', price: '—', change: 0, sparkline: [] },
   { id: 'btc', name: 'BTC', price: '—', change: 0, sparkline: [] },
 ];
