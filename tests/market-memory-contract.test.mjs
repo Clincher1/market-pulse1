@@ -15,6 +15,14 @@ import { readFileSync, existsSync } from 'node:fs';
  * scripts/pg-market-memory-v2-check.mjs.
  */
 
+/** SQL без комментариев: проверки не должны срабатывать на пояснения в SQL. */
+function sqlOnly(text) {
+  return text
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('--'))
+    .join('\n');
+}
+
 const MIGRATION_PATH = 'supabase/migrations/20261205190000_market_memory_public_v2.sql';
 const ROLLBACK_PATH = 'supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql';
 const VIEWS = [
@@ -23,14 +31,6 @@ const VIEWS = [
   'market_memory_returns_v2',
   'market_memory_summary_v2',
 ];
-
-/** SQL без комментариев: проверки не должны срабатывать на пояснения в шапке миграции. */
-function sqlOnly(text) {
-  return text
-    .split('\n')
-    .filter((line) => !line.trim().startsWith('--'))
-    .join('\n');
-}
 
 const migration = readFileSync(MIGRATION_PATH, 'utf8');
 const migrationSql = sqlOnly(migration);
@@ -44,7 +44,7 @@ function viewDefinition(name) {
   const next = migration.indexOf('create or replace view', start + 1);
   const comment = migration.indexOf('comment on view', start);
   const end = [next, comment].filter((index) => index > start).sort((a, b) => a - b)[0];
-  return migration.slice(start, end === undefined || end < 0 ? undefined : end);
+  return sqlOnly(migration.slice(start, end === undefined || end < 0 ? undefined : end));
 }
 
 test('миграция создаёт ровно четыре представления контракта и ничего больше', () => {
@@ -100,14 +100,21 @@ test('в архив попадают только включённые ряды,
 
 test('расчёт доходности типизирован как numeric и не подменяет отсутствие данных нулём', () => {
   const view = viewDefinition('market_memory_returns_v2');
-  assert.match(view, /then round\(\(\(\(n\.price - b\.price\) \/ b\.price\) \* 100\)::numeric, 6\)/,
+  assert.match(view, /then round\(\(\(\(r\.price - r\.base_price\) \/ r\.base_price\) \* 100\)::numeric, 6\)/,
     'все ветки CASE — numeric: смешение типов в CASE недопустимо');
   assert.match(view, /else null::numeric/, 'при нехватке истории возвращается NULL, а не 0');
   assert.match(view, /'insufficient_history'::text/, 'нехватка истории — явный статус, а не пустое число');
   assert.match(view, /values \(1\), \(5\), \(21\)/, 'горизонты расчёта заданы явно: 1, 5 и 21 наблюдение');
-  assert.match(view, /partition by o\.instrument_id order by o\.observation_date/,
-    'базовое наблюдение ищется внутри того же инструмента');
-  assert.match(view, /b\.seq = n\.seq - l\.lookback_observations/, 'отсчёт — по наблюдениям ряда, а не по календарным дням');
+  assert.match(view, /window w as \(partition by o\.instrument_id order by o\.observation_date\)/,
+    'базовое наблюдение ищется внутри того же инструмента, по порядку дат');
+  for (const lookback of [1, 5, 21]) {
+    assert.match(view, new RegExp(`lag\\(o\\.observation_date, ${lookback}\\) over w`));
+    assert.match(view, new RegExp(`lag\\(o\\.price, ${lookback}\\) over w`));
+  }
+  assert.match(view, /cross join \(values \(1\), \(5\), \(21\)\) as l\(lookback_observations\)/,
+    'горизонт — число наблюдений назад в том же ряду, а не календарных дней');
+  assert.doesNotMatch(view, /row_number\(\)|\bseq\b/,
+    'самосоединение по row_number материализует окно по всему архиву до фильтра по инструменту');
   assert.doesNotMatch(view, /coalesce\s*\(\s*[^)]*return_pct[^)]*0/i);
   assert.doesNotMatch(view, /cross join[^;]*asset_price_snapshots_v2/i, 'ряды инструментов не склеиваются');
 });

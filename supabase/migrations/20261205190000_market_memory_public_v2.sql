@@ -15,7 +15,9 @@
 --   * отсутствующие значения остаются NULL. Нули вместо пропусков не
 --     подставляются ни в наблюдениях, ни в расчётных показателях.
 --   * расчётная доходность считается только при наличии базового наблюдения;
---     иначе return_pct = NULL и status = 'insufficient_history'.
+--     иначе return_pct = NULL и status = 'insufficient_history'. Базовое
+--     наблюдение — N-е по счёту ранее в том же ряду (lag по датам), поэтому
+--     стоимость запроса одного ряда не зависит от объёма всего архива.
 --   * в архив попадают только завершённые UTC-дни: наблюдение текущих суток
 --     ещё формируется и показывается в live-блоке, а не в архиве.
 --   * публично отдаются только включённые ряды (i.enabled = true) — та же
@@ -35,7 +37,9 @@
 --   * функций и SECURITY DEFINER в миграции нет — search_path не участвует.
 --
 -- Откат: supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql
--- Проверка: scripts/pg-market-memory-v2-check.mjs (изолированная база).
+-- Проверка: scripts/pg-market-memory-v2-check.mjs (изолированная база; схема
+-- Production — scripts/pg-market-memory-v2-fixture.mjs), планы на синтетическом
+-- объёме — scripts/pg-market-memory-v2-plan.mjs.
 
 create or replace view public.market_memory_observations_v2
 with (security_invoker = false) as
@@ -137,52 +141,79 @@ comment on view public.market_memory_instruments_v2 is
 
 create or replace view public.market_memory_returns_v2
 with (security_invoker = false) as
-with numbered as (
-  select
-    o.instrument_id,
-    o.asset_key,
-    o.frontend_asset_id,
-    o.provider,
-    o.display_name,
-    o.instrument_type,
-    o.unit,
-    o.currency,
-    o.observation_date,
-    o.price,
-    row_number() over (partition by o.instrument_id order by o.observation_date) as seq
-  from public.market_memory_observations_v2 o
-),
-lookbacks (lookback_observations) as (
-  values (1), (5), (21)
-)
 select
-  n.instrument_id,
-  n.asset_key,
-  n.frontend_asset_id,
-  n.provider,
-  n.display_name,
-  n.instrument_type,
-  n.unit,
-  n.currency,
-  n.observation_date,
-  l.lookback_observations,
-  b.observation_date as base_observation_date,
-  b.price as base_price,
-  n.price as price,
+  r.instrument_id,
+  r.asset_key,
+  r.frontend_asset_id,
+  r.provider,
+  r.display_name,
+  r.instrument_type,
+  r.unit,
+  r.currency,
+  r.observation_date,
+  r.lookback_observations,
+  r.base_observation_date,
+  r.base_price,
+  r.price,
   case
-    when b.price is not null and b.price > 0 and n.price > 0
-      then round((((n.price - b.price) / b.price) * 100)::numeric, 6)
+    when r.base_observation_date is not null and r.base_price > 0 and r.price > 0
+      then round((((r.price - r.base_price) / r.base_price) * 100)::numeric, 6)
     else null::numeric
   end as return_pct,
   case
-    when b.observation_date is null then 'insufficient_history'::text
+    when r.base_observation_date is null then 'insufficient_history'::text
     else 'computed'::text
   end as status
-from numbered n
-cross join lookbacks l
-left join numbered b
-  on b.instrument_id = n.instrument_id
- and b.seq = n.seq - l.lookback_observations;
+from (
+  select
+    n.instrument_id,
+    n.asset_key,
+    n.frontend_asset_id,
+    n.provider,
+    n.display_name,
+    n.instrument_type,
+    n.unit,
+    n.currency,
+    n.observation_date,
+    n.price,
+    l.lookback_observations,
+    case l.lookback_observations
+      when 1 then n.base_date_1
+      when 5 then n.base_date_5
+      else n.base_date_21
+    end as base_observation_date,
+    case l.lookback_observations
+      when 1 then n.base_price_1
+      when 5 then n.base_price_5
+      else n.base_price_21
+    end as base_price
+  from (
+    -- Базовое наблюдение — N-е по счёту ранее в том же инструменте (по дате).
+    -- lag() вместо row_number()+самосоединения: фильтр по instrument_id
+    -- проталкивается под оконную функцию (instrument_id — ключ партиции),
+    -- поэтому стоимость запроса одного ряда не зависит от объёма всего архива.
+    select
+      o.instrument_id,
+      o.asset_key,
+      o.frontend_asset_id,
+      o.provider,
+      o.display_name,
+      o.instrument_type,
+      o.unit,
+      o.currency,
+      o.observation_date,
+      o.price,
+      lag(o.observation_date, 1) over w as base_date_1,
+      lag(o.price, 1) over w as base_price_1,
+      lag(o.observation_date, 5) over w as base_date_5,
+      lag(o.price, 5) over w as base_price_5,
+      lag(o.observation_date, 21) over w as base_date_21,
+      lag(o.price, 21) over w as base_price_21
+    from public.market_memory_observations_v2 o
+    window w as (partition by o.instrument_id order by o.observation_date)
+  ) n
+  cross join (values (1), (5), (21)) as l(lookback_observations)
+) r;
 
 comment on view public.market_memory_returns_v2 is
   'Market Memory v2: расчётная доходность в процентах к наблюдению, отстоящему на 1/5/21 наблюдение назад внутри одного инструмента. return_pct numeric NULL и status=insufficient_history, когда базового наблюдения нет. Это расчёт, а не наблюдение источника.';
