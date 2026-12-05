@@ -1177,6 +1177,8 @@ serveWithErrorReporting("update-assets", async (request) => {
         load: () => fetchGold(updatedAt, { publish, goldpriceKeyPresent: goldpriceActive }),
       },
       { slotId: "price.silver", load: () => fetchSilver(updatedAt, publish) },
+      { slotId: "price.platinum", load: () => fetchPlatinum(updatedAt, publish) },
+      { slotId: "price.palladium", load: () => fetchPalladium(updatedAt, publish) },
       { slotId: "price.btc", load: (sourceId) => fetchBtcBySource(sourceId, updatedAt) },
     ];
 
@@ -1299,7 +1301,7 @@ serveWithErrorReporting("update-assets", async (request) => {
       }, { status: 502 });
     }
 
-    const order = ["usd-eur", "sp500", "brent", "gold", "btc"];
+    const order = ["usd-eur", "sp500", "brent", "gold", "silver", "platinum", "palladium", "btc"];
     results.sort((a, b) => order.indexOf(a.row.id) - order.indexOf(b.row.id));
     const columns = publish ? await supportedColumns() : { asOf: false, sparkDates: false, sourceLabel: false };
     if (publish) {
