@@ -5,7 +5,7 @@ import { startPolling } from '@/lib/polling';
 
 function isUsableLiveAsset(asset: AssetData | undefined): asset is AssetData {
   if (!asset || typeof asset.price !== 'string') return false;
-  const numericPrice = Number(asset.price.replace(/[^\d.-]/g, ''));
+  const numericPrice = Number(asset.price.replace(/\u2212/g, '-').replace(/[^\d.-]/g, ''));
   return Number.isFinite(numericPrice) && numericPrice > 0;
 }
 
