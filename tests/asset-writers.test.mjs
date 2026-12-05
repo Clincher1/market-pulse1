@@ -137,11 +137,19 @@ test('platinum and palladium writers keep independent XPT/XPD observations', asy
   globalThis.Deno = { env: { get: key => key === 'SUPABASE_SERVICE_ROLE_KEY' ? 'fixture-service' : undefined } };
   t.after(() => { if (previousDeno === undefined) delete globalThis.Deno; else globalThis.Deno = previousDeno; });
   const calls = [];
+  let activeQuotes = 0;
+  let maxActiveQuotes = 0;
   t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
     const target = String(url);
     calls.push([target, init.method || 'GET', init.body || null]);
-    if (target.includes('/price/XPT')) return Response.json({ symbol: 'XPT', currency: 'USD', price: 1250.25, updatedAt: '2026-12-05T05:18:45Z' });
-    if (target.includes('/price/XPD')) return Response.json({ symbol: 'XPD', currency: 'USD', price: 1180.75, updatedAt: '2026-12-05T05:18:45Z' });
+    if (target.includes('/price/XPT') || target.includes('/price/XPD')) {
+      activeQuotes += 1;
+      maxActiveQuotes = Math.max(maxActiveQuotes, activeQuotes);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      activeQuotes -= 1;
+      if (target.includes('/price/XPT')) return Response.json({ symbol: 'XPT', currency: 'USD', price: 1250.25, updatedAt: '2026-12-05T05:18:45Z' });
+      return Response.json({ symbol: 'XPD', currency: 'USD', price: 1180.75, updatedAt: '2026-12-05T05:18:45Z' });
+    }
     if (target.includes('/rpc/record_platinum_observation') || target.includes('/rpc/record_palladium_observation')) return new Response(null, { status: 204 });
     if (target.includes('/asset_price_snapshots_v2')) return Response.json([]);
     throw new Error('Unexpected request: ' + target);
@@ -160,6 +168,7 @@ test('platinum and palladium writers keep independent XPT/XPD observations', asy
   assert.ok(calls.some(([url]) => url.includes('/price/XPD')));
   assert.ok(calls.some(([url]) => url.includes('/rpc/record_platinum_observation')));
   assert.ok(calls.some(([url]) => url.includes('/rpc/record_palladium_observation')));
+  assert.equal(maxActiveQuotes, 1, 'Gold-API spot quote requests must be serialized');
   assert.ok(!calls.some(([url]) => url.includes('/history/') || url.includes('/ohlc/')));
 });
 
