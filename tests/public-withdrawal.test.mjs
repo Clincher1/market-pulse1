@@ -4,15 +4,21 @@ import { readFileSync } from 'node:fs';
 import { viewFromLocation, pathFromLegacyHash } from '../src/lib/routes.ts';
 import { isInternalSlot } from '../src/lib/slotsView.ts';
 
-test('old forecast URLs land on working public pages without rendering the archive', () => {
+test('/memory открывает архив наблюдений, а старые закладки ведут на свои страницы', () => {
+  // Архив наблюдений (контракт market_memory_public_v2) снова публичный.
+  // Снятый с публикации прогнозный архив сюда не возвращается.
   for (const path of ['/memory', '/memory/']) {
-    assert.equal(viewFromLocation(path, ''), 'dashboard');
-    assert.equal(pathFromLegacyHash(path, ''), '/');
+    assert.equal(viewFromLocation(path, ''), 'memory');
+    assert.equal(pathFromLegacyHash(path, ''), null);
   }
-  for (const hash of ['#market-memory', '#guide-memory']) {
+  assert.equal(pathFromLegacyHash('/', '#market-memory'), '/memory');
+  for (const hash of ['#guide-memory']) {
     assert.equal(pathFromLegacyHash('/', hash), '/guide');
     assert.equal(pathFromLegacyHash('/guide', hash), '/guide');
   }
+  // Старые закладки с #market-memory перенаправляет pathFromLegacyHash: сама
+  // функция вида по хэшу корня остаётся обзором (прежнее поведение сохранено).
+  assert.equal(viewFromLocation('/', '#market-memory'), 'dashboard');
 });
 
 test('public navigation excludes the retired forecast section', () => {
@@ -30,11 +36,14 @@ test('registry does not advertise withdrawn blocks as public slots', () => {
   for (const id of ['price.gold', 'russia.ofz']) assert.equal(isInternalSlot(id), false, id);
 });
 
-test('old forecast path has a server-side redirect, not only a hidden menu entry', () => {
+test('/memory открывается напрямую после перезагрузки, вложенные адреса ведут на страницу архива', () => {
   const config = JSON.parse(readFileSync('vercel.json', 'utf8'));
   assert.equal(config.trailingSlash, false, 'Slash-ending bookmarks must be canonicalized before routing');
-  assert.deepEqual(config.redirects.find((item) => item.source === '/memory/:path*'), {
-    source: '/memory/:path*', destination: '/', permanent: false,
+  assert.deepEqual(config.rewrites.find((item) => item.source === '/memory'), {
+    source: '/memory', destination: '/memory.html',
+  });
+  assert.deepEqual(config.redirects.find((item) => item.source === '/memory/:path+'), {
+    source: '/memory/:path+', destination: '/memory', permanent: false,
   });
 });
 

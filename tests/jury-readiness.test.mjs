@@ -120,7 +120,9 @@ test('build emits crawlable robots/sitemap and a standalone noindex 404 with no 
     const urls = [...sitemap.window.document.querySelectorAll('loc')].map(n => n.textContent);
     assert.equal(urls.length, new Set(urls).size);
     assert.ok(urls.includes(`${origin}/about`));
-    for (const url of urls) assert.ok(!/404|memory|api\//.test(url));
+    // «Память рынка» снова публичная страница — архив наблюдений, а не прогнозов.
+    assert.ok(urls.includes(`${origin}/memory`));
+    for (const url of urls) assert.ok(!/404|api\//.test(url));
     const robots = await readFile(`${dist}/robots.txt`, 'utf8');
     assert.equal(robots, await read('public/robots.txt'));
     assert.ok(robots.includes(`Sitemap: ${origin}/sitemap.xml`));
@@ -164,9 +166,18 @@ test('origin serves real HTTP 404 for unknown URLs, supports HEAD, and does not 
         assert.equal(response.headers.get('cache-control'), 'no-cache', path);
         await response.text();
       }
-      const memory = await fetch(base + '/memory', { redirect: 'manual' });
+      // /memory — публичная страница архива наблюдений, а не редирект на главную.
+      for (const [path, type] of [['/memory', 'text/html'], ['/memory/', 'text/html']]) {
+        const response = await fetch(base + path);
+        assert.equal(response.status, 200, path);
+        assert.ok(response.headers.get('content-type').startsWith(type), path);
+        assert.equal(response.headers.get('cache-control'), 'no-cache', path);
+        assert.match(await response.text(), /Память рынка: архив наблюдений/);
+      }
+      // Старые вложенные ссылки ведут на страницу архива, а не на главную.
+      const memory = await fetch(base + '/memory/old', { redirect: 'manual' });
       assert.equal(memory.status, 307);
-      assert.equal(memory.headers.get('location'), '/');
+      assert.equal(memory.headers.get('location'), '/memory');
     } finally {
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
