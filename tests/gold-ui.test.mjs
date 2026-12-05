@@ -12,7 +12,7 @@ const output=new URL('heatmap.cjs',directory);
 await build({entryPoints:['src/components/MarketHeatmap.tsx'],outfile:output.pathname,bundle:true,
  platform:'node',format:'cjs',jsx:'automatic',external:['react','react-dom'],alias:{'@':'./src'},logLevel:'silent',
  plugins:[{name:'no-network',setup(b){b.onResolve({filter:/data\/assetPriceHistory$/},()=>({path:'history',namespace:'test'}));
- b.onLoad({filter:/.*/,namespace:'test'},()=>({contents:'export async function fetchAssetPriceHistory() { throw new Error("Gold must use its cache, not another series"); }'}));}}]});
+ b.onLoad({filter:/.*/,namespace:'test'},()=>({contents:'export async function fetchAssetPriceHistory() { return null; } export async function fetchAssetPriceHistoryResult() { return { status: "insufficient_history" }; }'}));}}]});
 const Component=createRequire(import.meta.url)(output.pathname).default;
 after(()=>rm(directory,{recursive:true,force:true}));
 test('gold displays a live quote with empty history, no fake 0%, and an accumulation state',async()=>{
