@@ -1,3 +1,14 @@
+-- Extend the closed asset-key vocabularies before registering the new metal series.
+ALTER TABLE public.asset_instruments_v2
+ DROP CONSTRAINT asset_instruments_v2_asset_key_check,
+ ADD CONSTRAINT asset_instruments_v2_asset_key_check
+ CHECK (asset_key = ANY (ARRAY['sp500','btc','Brent','gold','eurusd','silver','platinum','palladium']));
+
+ALTER TABLE public.asset_price_snapshots_v2
+ DROP CONSTRAINT asset_price_snapshots_v2_asset_key_check,
+ ADD CONSTRAINT asset_price_snapshots_v2_asset_key_check
+ CHECK (asset_key = ANY (ARRAY['sp500','btc','Brent','gold','eurusd','silver','platinum','palladium']));
+
 -- Register a separate XAG/USD spot observation series. No XAU rows or GoldPrice.dev data are touched.
 INSERT INTO public.asset_instruments_v2
  (id,asset_key,provider,provider_symbol,display_name,instrument_type,currency,unit,frequency,is_primary,enabled,notes)
