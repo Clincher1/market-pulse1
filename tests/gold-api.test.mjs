@@ -35,7 +35,7 @@ const xauPayload = {
   price: 3795.149902, symbol: 'XAU',
   updatedAt: '2026-12-05T05:14:46Z', updatedAtReadable: 'a few seconds ago',
 };
-const xagPayload = {
+const xptPayload = { currency: 'USD', name: 'Platinum', price: 1250.25, symbol: 'XPT', updatedAt: '2026-12-05T05:18:45Z' };\nconst xpdPayload = { currency: 'USD', name: 'Palladium', price: 1180.75, symbol: 'XPD', updatedAt: '2026-12-05T05:18:45Z' };\nconst xagPayload = {
   currency: 'USD', currencySymbol: '$', exchangeRate: 1.0, name: 'Silver',
   price: 46.3535, symbol: 'XAG',
   updatedAt: '2026-12-05T05:18:45Z', updatedAtReadable: 'a few seconds ago',
@@ -52,7 +52,7 @@ test('XAU: реальный keyless-ответ разбирается в спо�
   assert.equal(quote.contractType, 'spot');
 });
 
-test('XAG: реальный keyless-ответ разбирается так же строго', () => {
+test('XPT и XPD: keyless-котировки платины и палладия разбираются отдельно', () => {\n  assert.equal(parseGoldApiQuote(xptPayload, 'XPT', fetchedAt).price, 1250.25);\n  assert.equal(parseGoldApiQuote(xpdPayload, 'XPD', fetchedAt).price, 1180.75);\n});\n\ntest('XAG: реальный keyless-ответ разбирается так же строго', () => {
   const quote = parseGoldApiQuote(xagPayload, 'XAG', fetchedAt);
   assert.equal(quote.symbol, 'XAG');
   assert.equal(quote.price, 46.3535);
@@ -100,7 +100,7 @@ test('отказ: updatedAt отсутствует, из будущего или
 
 test('URL: только XAU/XAG, ключ в адресе не появляется никогда', () => {
   assert.equal(goldApiPriceUrl('XAU'), 'https://api.gold-api.com/price/XAU');
-  assert.equal(goldApiPriceUrl('XAG'), 'https://api.gold-api.com/price/XAG');
+  assert.equal(goldApiPriceUrl('XAG'), 'https://api.gold-api.com/price/XAG');\n  assert.equal(goldApiPriceUrl('XPT'), 'https://api.gold-api.com/price/XPT');\n  assert.equal(goldApiPriceUrl('XPD'), 'https://api.gold-api.com/price/XPD');
   assert.equal(goldApiHistoryUrl('XAU'), 'https://api.gold-api.com/history/XAU');
   assert.equal(goldApiOhlcUrl('XAG'), 'https://api.gold-api.com/ohlc/XAG');
   assert.throws(() => assertGoldApiSymbol('XYZ'), /неподдерживаемый символ/);
