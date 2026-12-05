@@ -69,6 +69,16 @@ test('valid silver, platinum and palladium quotes remain live without a sparklin
   }
 });
 
+test('invalid live prices still use a fallback instead of being shown', async () => {
+  globalThis.__assetRead = async () => [
+    ...row('$101'),
+    { id: 'silver', name: 'Silver', price: 'NaN', change: null, sparkline: [], sparkDates: [], asOf: null },
+  ];
+  await mount();
+  assert.ok(views.ticker.fallbackAssetIds.includes('silver'));
+  assert.notEqual(views.ticker.assets.find(asset => asset.id === 'silver')?.price, 'NaN');
+});
+
 test('simultaneous initial loads and refreshes share a request and failure state', async () => {
   let calls = 0, finish;
   globalThis.__assetRead = () => { calls++; return new Promise(resolve => { finish = resolve; }); };
