@@ -722,14 +722,30 @@ async function fetchBtc(updatedAt: string): Promise<AssetResult> {
 }
 
 /** Live gold and our own observed history share one source, unit and UTC calendar. */
-export async function fetchGold(updatedAt: string, options: { publish: boolean; goldpriceKeyPresent?: boolean }): Promise<AssetResult> {
+export // Gold-API closes some concurrent TLS sessions from the Edge runtime. Keep
+// its small set of spot quote requests sequential within one writer invocation.
+let goldApiRequestQueue: Promise<void> = Promise.resolve();
+
+async function goldApiFetchJson(url: string, headers: Record<string, string> = {}): Promise<unknown> {
+  const previous = goldApiRequestQueue;
+  let release!: () => void;
+  goldApiRequestQueue = new Promise<void>((resolve) => { release = resolve; });
+  await previous;
+  try {
+    return await fetchJson(url, headers);
+  } finally {
+    release();
+  }
+}
+
+async function fetchGold(updatedAt: string, options: { publish: boolean; goldpriceKeyPresent?: boolean }): Promise<AssetResult> {
   // При настроенном GOLDPRICE_API_KEY GoldPrice.dev — единственный источник:
   // старый источник молча не подставляется (см. fetchGoldFromGoldprice).
   if (options.goldpriceKeyPresent) {
     return await fetchGoldFromGoldprice(updatedAt, options.publish);
   }
   // No fallback to restricted data. On failure the old *new-source* cache stays dated.
-  const live = goldQuote(await fetchJson("https://api.gold-api.com/price/XAU"), updatedAt);
+  const live = goldQuote(await goldApiFetchJson("https://api.gold-api.com/price/XAU"), updatedAt);
   let points: Point[] = [];
   let historyError: string | null = null;
   try {
@@ -772,7 +788,7 @@ async function fetchPreciousMetal(
   updatedAt: string,
   publish: boolean,
 ): Promise<AssetResult> {
-  const live = await fetchGoldApiQuote((url, headers) => fetchJson(url, headers), symbol, updatedAt);
+  const live = await fetchGoldApiQuote((url, headers) => goldApiFetchJson(url, headers), symbol, updatedAt);
   let points: Point[] = [];
   let historyError: string | null = null;
   try {
