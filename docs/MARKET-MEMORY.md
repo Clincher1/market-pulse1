@@ -303,7 +303,7 @@ select has_table_privilege('anon', 'public.market_memory_forecasts_v1', 'select'
 
 | Проверка | Результат |
 | --- | --- |
-| `scripts/pg-market-memory-v2-check.mjs` — 52 сценария на PostgreSQL 16.2 (изолированная база, точная схема Production затронутых таблиц, роли `anon`/`authenticated`/`service_role`, RLS включён) | PASS (52/52): контракт, NULL ≠ 0, spot/futures/индекс/FX, происхождение, исправления, расчёт доходности и её тип, нехватка истории, защита от дублей 23505, `security_invoker=false`, `pg_relation_is_updatable = 0`, anon не читает таблицы и не пишет в представления, права только SELECT, отсутствие `raw`/`notes`, сортировка/limit/фильтры, откат и postflight |
+| `scripts/pg-market-memory-v2-check.mjs` — 58 сценариев на PostgreSQL 16.2 (изолированная база, точная схема Production затронутых таблиц, роли `anon`/`authenticated`/`service_role`, RLS включён) | PASS (58/58): контракт, NULL ≠ 0, spot/futures/индекс/FX, происхождение, исправления, расчёт доходности и её тип, нехватка истории, защита от дублей 23505, `security_invoker=false`, `pg_relation_is_updatable = 0`, anon не читает таблицы и не пишет в представления, права только SELECT, отсутствие `raw`/`notes`, сортировка/limit/фильтры, паритет колонок фронтенда и SQL, откат и postflight |
 | `npm test` | PASS (все тесты, включая `tests/market-memory-contract.test.mjs`, `tests/market-memory-data.test.mjs`, `tests/market-memory-ui.test.mjs`) |
 | `npm run typecheck` | PASS |
 | `npm run lint` | PASS |
