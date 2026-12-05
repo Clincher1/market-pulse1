@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, HeartPulse, Info, Send } from 'lucide-react';
+import { Archive, ArrowRight, BookOpen, HeartPulse, Info, Send } from 'lucide-react';
 import BrandMark from './BrandMark';
 import { telegramSupportUrl } from '@/lib/telegramSupport';
 
@@ -45,6 +45,14 @@ export default function Footer() {
             >
               <Info className="h-4 w-4 text-text-secondary" />
               О проекте
+            </a>
+            <a
+              href="/memory"
+              aria-label="Память рынка: архив исторических наблюдений"
+              className="inline-flex min-h-11 items-center gap-[var(--space-1)] rounded-full border border-fuchsia-300/25 bg-fuchsia-400/10 px-[var(--space-2)] py-[var(--space-1)] text-sm font-extrabold text-text-primary transition-colors hover:border-fuchsia-300/60 hover:bg-fuchsia-400/15 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-fuchsia-300"
+            >
+              <Archive className="h-4 w-4 text-fuchsia-800" aria-hidden="true" />
+              Архив наблюдений
             </a>
             <a
               href="/guide"

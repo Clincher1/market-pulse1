@@ -12,6 +12,7 @@ export const routes = {
   world: { title: 'Мировые рынки', label: 'Мир', key: 'global' },
   brief: { title: 'Коротко о рынке', label: 'Бриф за 60 секунд', key: 'brief' },
   news: { title: 'Новости', label: 'Новости', key: 'news' },
+  memory: { title: 'Память рынка: архив наблюдений', label: 'Память рынка', key: 'memory' },
   guide: { title: 'Как читать сайт', label: 'Методология', key: 'guide' },
   about: { title: 'О проекте и методике', label: 'О проекте', key: 'about' },
   status: { title: 'Состояние системы', label: 'Состояние системы', key: 'status' },
@@ -256,7 +257,10 @@ export function notFoundDocument(html) {
 export function staticDocument(route) {
   const page = routes[route];
   if (!page) throw new Error(`Unknown public route: ${route}`);
-  const links = Object.entries(routes).filter(([path]) => path !== 'status').map(([path, entry]) =>
+  // «Память рынка» и «Состояние системы» — отдельные страницы без пункта в основной
+  // навигации: в подвале на них есть ссылки, а архив наблюдений не смешивается с
+  // обзором рынка в верхней навигации.
+  const links = Object.entries(routes).filter(([path]) => path !== 'status' && path !== 'memory').map(([path, entry]) =>
     `<a href="/${path}"${path === route ? ' aria-current="page"' : ''}>${escape(entry.label)}</a>`
   ).join('\n          ');
   return `<div class="initial-document" data-initial-document="${page.key}">
@@ -285,6 +289,7 @@ export function staticDocument(route) {
         <p>Market Pulse не выпускает новые прогнозы и не даёт инвестиционных рекомендаций. Данные могут поступать с задержкой; перед принятием решений проверяйте первоисточник и дату наблюдения.</p>
         <a href="/about">О проекте и ограничениях данных</a>
         <a href="/status">Состояние данных</a>
+        <a href="/memory">Архив наблюдений</a>
         ${telegramSupportLink()}
         ${telegramSupportLink() ? '<p>Обращения принимает Telegram-бот; Telegram получает текст сообщения и Telegram ID. Чат с ботом не является секретным.</p>' : ''}
       </footer>
