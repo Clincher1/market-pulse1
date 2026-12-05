@@ -259,6 +259,11 @@ function round(value: number, decimals: number): number {
   return Math.round(value * factor) / factor;
 }
 
+/** Короткий текст ошибки для meta и логов: без стека и без полного тела ответа. */
+function shortError(error: unknown, limit = 300): string {
+  return (error instanceof Error ? error.message : String(error)).slice(0, limit);
+}
+
 function sortedPoints(points: Point[]): Point[] {
   const byDate = new Map<string, number>();
   for (const point of points) {
@@ -793,21 +798,32 @@ async function fetchPreciousMetal(
 ): Promise<AssetResult> {
   const live = await fetchGoldApiQuote((url, headers) => goldApiFetchJson(url, headers), symbol, updatedAt);
   let points: Point[] = [];
-  let historyError: string | null = null;
+  const historyErrors: string[] = [];
+  // Запись наблюдения и чтение уже накопленной истории — два разных отказа.
+  // Упавший RPC не должен прятать историю, которая лежит в базе: иначе одна
+  // сетевая ошибка записи молча обнуляет изменение и график плитки.
+  if (publish) {
+    try {
+      await restJson(`rpc/${rpcName}`, {
+        method: "POST", body: JSON.stringify({ p_price: live.price, p_at: live.at }),
+      });
+    } catch (error) {
+      historyErrors.push(`запись наблюдения: ${shortError(error)}`);
+      console.warn(`${assetId}: observation not recorded; live price and history stay untouched`, shortError(error));
+    }
+  }
   try {
-    if (publish) await restJson(`rpc/${rpcName}`, {
-      method: "POST", body: JSON.stringify({ p_price: live.price, p_at: live.at }),
-    });
     const rows = await restJson(
       `asset_price_snapshots_v2?select=instrument_id,observation_date,price&instrument_id=eq.${instrumentId}&observation_date=lt.${live.at.slice(0, 10)}&order=observation_date.desc&limit=30`,
     );
     points = assetId === "silver"
       ? silverHistory(rows, live.at, updatedAt)
-      : preciousMetalHistory(rows, instrumentId, live.at, updatedAt, assetId === "platinum" ? 10 : 10, 20000);
+      : preciousMetalHistory(rows, instrumentId, live.at, updatedAt, 10, 20000);
   } catch (error) {
-    historyError = error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300);
-    console.warn(`${assetId}: live price valid; observed history unavailable`, historyError);
+    historyErrors.push(`история наблюдений: ${shortError(error)}`);
+    console.warn(`${assetId}: live price valid; observed history unavailable`, shortError(error));
   }
+  const historyError = historyErrors.length ? historyErrors.join("; ").slice(0, 300) : null;
   const previous = points.at(-1)?.value ?? null;
   const change = previous ? round((live.price / previous - 1) * 100, 4) : null;
   const limit = LIMITS[assetId];
