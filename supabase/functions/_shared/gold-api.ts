@@ -1,5 +1,5 @@
 /**
- * Gold-API.com — подготовленный клиент XAU/XAG для MarketPulse.
+ * Gold-API.com — подготовленный клиент драгоценных металлов XAU/XAG/XPT/XPD для MarketPulse.
  *
  * Что уже работает без этого модуля и НЕ меняется: текущая цена золота
  * идёт keyless-путём `gold-observed.ts` (`goldQuote`, инструмент
@@ -56,16 +56,20 @@ export const GOLD_API_XAU_INSTRUMENT = 'gold_api_xau_observed_daily';
  * будущего ряда, чтобы писатель и тесты не изобретали второе.
  */
 export const GOLD_API_XAG_INSTRUMENT = 'gold_api_xag_observed_daily';
+export const GOLD_API_XPT_INSTRUMENT = 'gold_api_xpt_observed_daily';
+export const GOLD_API_XPD_INSTRUMENT = 'gold_api_xpd_observed_daily';
 export const GOLD_API_XAG_LABEL = 'gold-api.com · последние наблюдения UTC, не официальный close';
+export const GOLD_API_XPT_LABEL = 'gold-api.com · последние наблюдения UTC, не официальный close';
+export const GOLD_API_XPD_LABEL = 'gold-api.com · последние наблюдения UTC, не официальный close';
 
 /** Провайдер обновляет цены ~раз в 30 секунд и просит столько же кэшировать. */
 export const GOLD_API_CACHE_TTL_SECONDS = 30;
 /** Free-тариф: 10 запросов в час суммарно на `/history` и `/ohlc`. */
 export const GOLD_API_FREE_HISTORY_OHLC_PER_HOUR = 10;
 
-export type GoldApiSymbol = 'XAU' | 'XAG';
+export type GoldApiSymbol = 'XAU' | 'XAG' | 'XPT' | 'XPD';
 
-const GOLD_API_SYMBOLS: readonly GoldApiSymbol[] = ['XAU', 'XAG'];
+const GOLD_API_SYMBOLS: readonly GoldApiSymbol[] = ['XAU', 'XAG', 'XPT', 'XPD'];
 
 /**
  * Правдоподобие цены, USD за тройскую унцию. Границы ловят мусор (цена за
@@ -77,11 +81,13 @@ const GOLD_API_SYMBOLS: readonly GoldApiSymbol[] = ['XAU', 'XAG'];
 const PRICE_RANGES: Record<GoldApiSymbol, { min: number; max: number }> = {
   XAU: { min: 100, max: 50000 },
   XAG: { min: 1, max: 1000 },
+  XPT: { min: 10, max: 20000 },
+  XPD: { min: 10, max: 20000 },
 };
 
 export function assertGoldApiSymbol(symbol: string): GoldApiSymbol {
   if ((GOLD_API_SYMBOLS as readonly string[]).includes(symbol)) return symbol as GoldApiSymbol;
-  throw new Error(`gold-api: неподдерживаемый символ ${JSON.stringify(symbol)} (доступны XAU, XAG)`);
+  throw new Error(`gold-api: неподдерживаемый символ ${JSON.stringify(symbol)} (доступны XAU, XAG, XPT, XPD)`);
 }
 
 export function goldApiPriceUrl(symbol: GoldApiSymbol): string {
@@ -169,7 +175,7 @@ export function goldApiKeyConfigured(getEnv: (name: string) => string | undefine
 export type GoldApiFetcher = (url: string, headers?: Record<string, string>) => Promise<unknown>;
 
 /**
- * Текущая цена XAU/XAG. Keyless: ключ не отправляется, даже если настроен.
+ * Текущая спот-цена металла. Keyless: ключ не отправляется, даже если настроен.
  * При ошибке сети или валидации — исключение: вызывающий код оставляет
  * последнюю проверенную котировку с её настоящим временем наблюдения,
  * молчаливой подмены другим источником нет.
