@@ -73,10 +73,13 @@ test('invalid live prices still use a fallback instead of being shown', async ()
   globalThis.__assetRead = async () => [
     ...row('$101'),
     { id: 'silver', name: 'Silver', price: 'NaN', change: null, sparkline: [], sparkDates: [], asOf: null },
+    { id: 'platinum', name: 'Platinum', price: '−1.00', change: null, sparkline: [], sparkDates: [], asOf: null },
   ];
   await mount();
   assert.ok(views.ticker.fallbackAssetIds.includes('silver'));
+  assert.ok(views.ticker.fallbackAssetIds.includes('platinum'));
   assert.notEqual(views.ticker.assets.find(asset => asset.id === 'silver')?.price, 'NaN');
+  assert.notEqual(views.ticker.assets.find(asset => asset.id === 'platinum')?.price, '−1.00');
 });
 
 test('simultaneous initial loads and refreshes share a request and failure state', async () => {
