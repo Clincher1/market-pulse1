@@ -36,6 +36,8 @@ const SATURATION_CAPS: Record<string, number> = {
   sp500: 2,
   gold: 2.5,
   silver: 4,
+  platinum: 3,
+  palladium: 4,
   brent: 4,
   btc: 6,
 };
@@ -397,7 +399,7 @@ function HeatTile({
   const isBrentStale = asset.id === "brent" && requestTimeMs !== null &&
     (!Number.isFinite(updatedAtMs) || requestTimeMs - updatedAtMs > 15 * 60 * 1000);
   // Match the quote-age budgets used by the backend data contract.
-  const quoteMaxAgeMinutes = asset.id === "gold" ? 180 : asset.id === "btc" ? 120 : undefined;
+  const quoteMaxAgeMinutes = ["gold", "silver", "platinum", "palladium"].includes(asset.id) ? 180 : asset.id === "btc" ? 120 : undefined;
   const quoteReferenceTime = new Date(requestTimeMs ?? Date.now());
   const quoteTimeUnverified = quoteMaxAgeMinutes !== undefined && quoteTimestampUnverified(
     asset.asOf,
