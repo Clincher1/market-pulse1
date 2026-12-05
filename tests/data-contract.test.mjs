@@ -21,10 +21,10 @@ import {
 
 const DAY = 24 * 60;
 
-test('контракт: шесть опубликованных рядов, ключи уникальны', () => {
+test('контракт: восемь опубликованных рядов, ключи уникальны', () => {
   const ids = ASSET_CONTRACTS.map((contract) => contract.id);
   assert.equal(new Set(ids).size, ids.length);
-  assert.deepEqual(ids.sort(), ['brent', 'btc', 'gold', 'silver', 'sp500', 'usd-eur']);
+  assert.deepEqual(ids.sort(), ['brent', 'btc', 'gold', 'palladium', 'platinum', 'silver', 'sp500', 'usd-eur']);
 });
 
 test('контракт: подписи различают инструменты, а не повторяют сорт', () => {
