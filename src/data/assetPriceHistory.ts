@@ -37,6 +37,7 @@ const HISTORY_INSTRUMENT_BY_ASSET: Record<string, string> = {
   sp500: 'sp500_yahoo_gspc',
   brent: 'brent_yahoo_bzf',
   gold: 'gold_api_xau_observed_daily',
+  silver: 'gold_api_xag_observed_daily',
   btc: 'btc_kraken_xbtusd_daily',
 };
 

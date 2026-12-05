@@ -35,6 +35,7 @@ const SATURATION_CAPS: Record<string, number> = {
   "usd-eur": 0.8,
   sp500: 2,
   gold: 2.5,
+  silver: 4,
   brent: 4,
   btc: 6,
 };
@@ -266,6 +267,12 @@ const ASSET_SOURCE_META: Record<string, AssetSourceMeta> = {
     series: "XAU/USD — спот золота, наши дневные наблюдения",
     url: "https://gold-api.com",
     note: "История накапливается: последнее полученное нами наблюдение за завершённые UTC-сутки, не официальный close. Пропуски и прошлые дни не восстанавливаются.",
+  },
+  silver: {
+    provider: "gold-api.com",
+    series: "XAG/USD — спот серебра, USD за тройскую унцию; наши дневные наблюдения",
+    url: "https://gold-api.com",
+    note: "Котировка — спот XAG/USD. История накапливается с момента включения: последнее полученное наблюдение за завершённые UTC-сутки, не официальный close. Пропуски и прошлые дни не восстанавливаются.",
   },
   btc: {
     provider: "Kraken",
@@ -1488,10 +1495,10 @@ function AssetPanel({
 function SkeletonTiles() {
   return (
     <div
-      className="grid grid-cols-2 gap-[var(--space-2)] sm:grid-cols-3 lg:grid-cols-5"
+      className="grid grid-cols-2 gap-[var(--space-2)] sm:grid-cols-3 lg:grid-cols-3 2xl:grid-cols-6"
       aria-label="Загрузка тепловой карты"
     >
-      {Array.from({ length: 5 }).map((_, index) => (
+      {Array.from({ length: 6 }).map((_, index) => (
         <div
           key={index}
           className="min-h-[202px] animate-pulse rounded-xl border border-border-subtle bg-bg-card p-[var(--space-2)]"
@@ -1672,7 +1679,7 @@ export default function MarketHeatmap({
         <SkeletonTiles />
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-[var(--space-2)] min-[520px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-[var(--space-2)] min-[520px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 2xl:grid-cols-6">
             {assets.map((asset) => (
               <HeatTile
                 key={asset.id}

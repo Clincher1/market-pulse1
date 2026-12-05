@@ -1,5 +1,7 @@
 // Public cached_assets updater.
 import { GOLD_OBSERVED_INSTRUMENT, GOLD_OBSERVED_LABEL, goldQuote, goldHistory } from "../_shared/gold-observed.ts";
+import { fetchGoldApiQuote, GOLD_API_XAG_INSTRUMENT, GOLD_API_XAG_LABEL } from "../_shared/gold-api.ts";
+import { silverHistory } from "../_shared/silver-observed.mjs";
 import {
   GOLDPRICE_BARS_URL,
   GOLDPRICE_HOME_URL,
@@ -103,6 +105,7 @@ const LIMITS: Record<string, { min: number; max: number; maxAbsChangePct: number
   sp500: { min: 100, max: 50000, maxAbsChangePct: 20 },
   brent: { min: 1, max: 1000, maxAbsChangePct: 40 },
   gold: { min: 100, max: 50000, maxAbsChangePct: 20 },
+  silver: { min: 1, max: 1000, maxAbsChangePct: 40 },
   btc: { min: 100, max: 10000000, maxAbsChangePct: 50 },
 };
 
@@ -756,6 +759,36 @@ export async function fetchGold(updatedAt: string, options: { publish: boolean; 
   };
 }
 
+/** Live silver XAG/USD and our own independent observed daily history. */
+export async function fetchSilver(updatedAt: string, publish: boolean): Promise<AssetResult> {
+  const live = await fetchGoldApiQuote((url, headers) => fetchJson(url, headers), "XAG", updatedAt);
+  let points: Point[] = [];
+  let historyError: string | null = null;
+  try {
+    if (publish) await restJson("rpc/record_silver_observation", {
+      method: "POST", body: JSON.stringify({ p_price: live.price, p_at: live.at }),
+    });
+    points = silverHistory(await restJson(
+      `asset_price_snapshots_v2?select=instrument_id,observation_date,price&instrument_id=eq.${GOLD_API_XAG_INSTRUMENT}&observation_date=lt.${live.at.slice(0, 10)}&order=observation_date.desc&limit=30`,
+    ), live.at, updatedAt);
+  } catch (error) {
+    historyError = error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300);
+    console.warn("silver: live price valid; observed history unavailable", historyError);
+  }
+  const previous = points.at(-1)?.value ?? null;
+  const change = previous ? round((live.price / previous - 1) * 100, 4) : null;
+  if (change !== null && Math.abs(change) > LIMITS.silver.maxAbsChangePct) throw new Error("silver: observed change outside plausibility range");
+  return {
+    row: { id: "silver", name: EXPECTED_NAMES.silver, price: formatUsd2(live.price), change,
+      sparkline: points.map(p => round(p.value, 8)), spark_dates: points.map(p => p.date), as_of: live.at, updated_at: updatedAt },
+    meta: { id: "silver", provider: GOLD_API_XAG_LABEL, instrument: GOLD_API_XAG_INSTRUMENT,
+      latest_price: live.price, previous_price: previous, change_pct: change, as_of: live.at,
+      points: points.length, history_last_date: points.at(-1)?.date ?? null,
+      history_method: "last_received_quote_per_completed_utc_day", history_error: historyError,
+      source_outcomes: { "gold-api": "ok" } },
+  };
+}
+
 /**
  * GoldPrice.dev — основной путь XAU/USD при настроенном ключе. История
  * накапливается в отдельном instrument_id и с наблюдениями gold-api.com не
@@ -1117,6 +1150,7 @@ serveWithErrorReporting("update-assets", async (request) => {
         slotId: "price.gold",
         load: () => fetchGold(updatedAt, { publish, goldpriceKeyPresent: goldpriceActive }),
       },
+      { slotId: "price.silver", load: () => fetchSilver(updatedAt, publish) },
       { slotId: "price.btc", load: (sourceId) => fetchBtcBySource(sourceId, updatedAt) },
     ];
 

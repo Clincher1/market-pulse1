@@ -283,7 +283,17 @@ export const ASSET_CONTRACTS: AssetContract[] = [
     quoteLagMinutes: 180,
     trading: { closeDay: 5, closeHourUtc: 21, openDay: 0, openHourUtc: 22 },
     crossCheck: null,
-  },
+  },,
+  {
+    id: 'silver', label: 'Silver',
+    instrument: 'Серебро, спот XAG/USD, доллары за тройскую унцию; текущая котировка и история — собственные наблюдения gold-api.com, без смешивания с другими рядами',
+    provider: 'gold-api.com', tier: 'undocumented-api', endpoint: 'https://api.gold-api.com/price/XAG',
+    asOfKind: 'quote', cadenceMinutes: 15, maxAsOfAgeMinutes: 3 * DAY,
+    historyInstrumentId: 'gold_api_xag_observed_daily', displayUnit: 'usd_per_troy_ounce',
+    rationale: 'спот XAG/USD; keyless котировка gold-api.com, история — последнее собственное наблюдение за завершённые UTC-сутки; gaps remain missing, no backfill',
+    quoteLagMode: 'timestamp', quoteLagMinutes: 180,
+    trading: { closeDay: 5, closeHourUtc: 21, openDay: 0, openHourUtc: 22 }, crossCheck: null,
+  }
 ];
 
 /** Контракт по ключу ряда. `null` — ряд не описан, и это дефект, а не мелочь. */
