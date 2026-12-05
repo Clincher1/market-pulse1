@@ -13,11 +13,11 @@ test('brief and share image read the sanitized snapshot, not the raw archive',()
   const s=readFileSync(p,'utf8'); assert.match(s,/daily_snapshots_public_v1/);
  }
 });
-test('static route builder covers active rewrites and sitemap excludes retired memory',()=>{
+test('static route builder covers active rewrites and published pages',()=>{
  const config=JSON.parse(readFileSync('vercel.json','utf8'));
  for(const {source,destination} of config.rewrites){
   assert.equal(destination,`${source}.html`);assert.ok(Object.hasOwn(routes,source.slice(1)));
  }
- assert.ok(!Object.hasOwn(routes,'memory'));
+ assert.ok(Object.hasOwn(routes,'memory'),'архив наблюдений — публичная страница со своим статическим документом');
  assert.match(readFileSync('public/robots.txt','utf8'),/Sitemap: https:\/\/market-pulse1-eta.vercel.app\/sitemap.xml/);
 });

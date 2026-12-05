@@ -147,7 +147,7 @@ export function resolveStaticPath(rawUrl, rootDir) {
 
   // Known routes have build-time HTML. Unknown paths must not become soft 404s.
   const route = pathname.replace(/\/+$/, '');
-  if (['/passport', '/russia', '/world', '/brief', '/news', '/guide', '/about', '/status'].includes(route)) {
+  if (['/passport', '/russia', '/world', '/brief', '/news', '/memory', '/guide', '/about', '/status'].includes(route)) {
     return join(root, `${route.slice(1)}.html`);
   }
   if (pathname === '/') return join(root, 'index.html');
@@ -311,9 +311,10 @@ export function createOriginServer({ rootDir, supabaseUrl, apiDir, log = () => {
         return;
       }
 
-      // Match the existing Vercel compatibility redirect, including old archive links.
-      if (/^\/memory(?:\/|$)/.test(pathname)) {
-        res.writeHead(307, { Location: '/', 'Cache-Control': 'no-store' });
+      // Как в vercel.json: сама страница /memory отдаётся статическим документом,
+      // а вложенные адреса старых ссылок ведут на неё же.
+      if (/^\/memory\/.+/.test(pathname)) {
+        res.writeHead(307, { Location: '/memory', 'Cache-Control': 'no-store' });
         res.end();
         return;
       }

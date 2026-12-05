@@ -27,6 +27,7 @@ const NewsFeed = lazy(() => import('@/components/NewsFeed'));
 const AboutProject = lazy(() => import('@/components/AboutProject'));
 const AnalyticsGuide = lazy(() => import('@/components/AnalyticsGuide'));
 const SystemStatus = lazy(() => import('@/components/SystemStatus'));
+const MarketMemory = lazy(() => import('@/components/MarketMemory'));
 
 type SectionPageView = Exclude<AppView, 'dashboard' | 'guide' | 'status'>;
 type InnerPageView = Exclude<AppView, 'dashboard'>;
@@ -66,7 +67,7 @@ const PAGE_INFO: Record<InnerPageView, PageInfo> = {
   },
   memory: {
     themeId: 'memory',
-    title: 'Архив и оценки',
+    title: 'Память рынка',
     description: PAGE_DESCRIPTIONS.memory,
   },
   guide: {
@@ -233,8 +234,24 @@ function SectionPage({ view }: { view: SectionPageView }) {
         </>
       );
     case 'memory':
-      // Compatibility only: the incomplete forecast archive is not public.
-      return <DashboardPage />;
+      return (
+        <>
+          <PageSignalIntro page={page} />
+          <Suspense
+            fallback={
+              <SectionFallback
+                id="market-memory"
+                title="Память рынка"
+                message="Загружаем инструменты архива, наблюдения и расчёты…"
+                minHeightClass="min-h-[520px]"
+                className="mb-[var(--space-5)] lg:mb-[var(--space-6)]"
+              />
+            }
+          >
+            <SectionBoundary title="Архив наблюдений"><MarketMemory /></SectionBoundary>
+          </Suspense>
+        </>
+      );
     case 'about':
       return (
         <>

@@ -62,6 +62,10 @@
     {
       "source": "/status",
       "destination": "/status.html"
+    },
+    {
+      "source": "/memory",
+      "destination": "/memory.html"
     }
   ],
   "headers": [
@@ -101,8 +105,8 @@
   ],
   "redirects": [
     {
-      "source": "/memory/:path*",
-      "destination": "/",
+      "source": "/memory/:path+",
+      "destination": "/memory",
       "permanent": false
     }
   ],
