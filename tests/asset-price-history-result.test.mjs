@@ -62,16 +62,16 @@ const goldPriceRows = [
   {
     frontend_asset_id: 'gold', instrument_id: 'gold_goldprice_xau_spot_daily',
     provider: 'goldprice.dev', provider_symbol: 'XAU-USD-SPOT',
-    observation_date: '2026-12-01', price: 3601.2, close: 3601.2,
+    observation_date: '2026-11-28', price: 3601.2, close: 3601.2,
     source_url: 'https://api.goldprice.dev/v1/bars?symbol=XAU-USD-SPOT',
-    updated_at: '2026-12-01T23:59:00Z',
+    updated_at: '2026-11-28T23:59:00Z',
   },
   {
     frontend_asset_id: 'gold', instrument_id: 'gold_goldprice_xau_spot_daily',
     provider: 'goldprice.dev', provider_symbol: 'XAU-USD-SPOT',
-    observation_date: '2026-12-02', price: 3604.8, close: null,
+    observation_date: '2026-11-29', price: 3604.8, close: null,
     source_url: 'https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT',
-    updated_at: '2026-12-02T23:59:00Z',
+    updated_at: '2026-11-29T23:59:00Z',
   },
 ];
 
