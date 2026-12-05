@@ -62,6 +62,7 @@ import {
 //   и исправление в соседнем ряду не доезжало до сайта.
 
 const FALLBACK_SUPABASE_URL = "https://hekzplfftannlzwvgwwm.supabase.co";
+const GOLD_API_PROXY_URL = "https://market-pulse1-eta.vercel.app/api/gold-api";
 const USER_AGENT = "MarketPulseBot/0.4 (+https://market-pulse1-eta.vercel.app; public asset cache)";
 const COOLDOWN_MS = 15 * 60 * 1000;
 const SPARKLINE_POINTS = 30;
@@ -732,7 +733,9 @@ async function goldApiFetchJson(url: string, headers: Record<string, string> = {
   goldApiRequestQueue = new Promise<void>((resolve) => { release = resolve; });
   await previous;
   try {
-    return await fetchJson(url, headers);
+    const symbol = /\/price\/(XAG|XPT|XPD)$/.exec(new URL(url).pathname)?.[1];
+    const target = symbol ? `${GOLD_API_PROXY_URL}?symbol=${symbol}` : url;
+    return await fetchJson(target, headers);
   } finally {
     release();
   }
