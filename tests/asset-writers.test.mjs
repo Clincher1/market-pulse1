@@ -16,7 +16,7 @@ async function loadWriter(name) {
   });
   return import(output.href);
 }
-const { makeAsset, fetchGold, fetchSilver } = await loadWriter('update-assets');
+const { makeAsset, fetchGold, fetchSilver, fetchPlatinum, fetchPalladium } = await loadWriter('update-assets');
 const handler = globalThis.__assetWriterHandler;
 delete globalThis.__assetWriterHandler;
 const points = Array.from({ length: 8 }, (_, i) => ({ date: `2026-11-${12 + i}`, value: 3900 - i * 20 }));
@@ -93,9 +93,9 @@ test('handler: all gated sources are an explained no-op, not an empty 502', asyn
   assert.equal(result.skipped, true);
   assert.equal(result.reason, 'all_sources_gated');
   assert.equal(result.published, false);
-  assert.equal(result.skipped_by_gate.length, 6);
+  assert.equal(result.skipped_by_gate.length, 8);
   assert.ok(result.skipped_by_gate.every((slot) => slot.reasons.length > 0));
-  assert.equal(result.slots.length, 6);
+  assert.equal(result.slots.length, 8);
   assert.deepEqual(result.errors, []);
   assert.deepEqual(writes, ['data_slot_registry']);
 });
@@ -129,6 +129,38 @@ test('new silver writer: keyless XAG quote is stored in its own daily series', a
   assert.match(rpc[2], /46\.3535/);
   assert.ok(calls.some(([url]) => url.includes('/price/XAG')));
   assert.ok(!calls.some(([url]) => /\/history\/|\/ohlc\//.test(url)));
+});
+
+
+test('platinum and palladium writers keep independent XPT/XPD observations', async (t) => {
+  const previousDeno = globalThis.Deno;
+  globalThis.Deno = { env: { get: key => key === 'SUPABASE_SERVICE_ROLE_KEY' ? 'fixture-service' : undefined } };
+  t.after(() => { if (previousDeno === undefined) delete globalThis.Deno; else globalThis.Deno = previousDeno; });
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    const target = String(url);
+    calls.push([target, init.method || 'GET', init.body || null]);
+    if (target.includes('/price/XPT')) return Response.json({ symbol: 'XPT', currency: 'USD', price: 1250.25, updatedAt: '2026-12-05T05:18:45Z' });
+    if (target.includes('/price/XPD')) return Response.json({ symbol: 'XPD', currency: 'USD', price: 1180.75, updatedAt: '2026-12-05T05:18:45Z' });
+    if (target.includes('/rpc/record_platinum_observation') || target.includes('/rpc/record_palladium_observation')) return new Response(null, { status: 204 });
+    if (target.includes('/asset_price_snapshots_v2')) return Response.json([]);
+    throw new Error('Unexpected request: ' + target);
+  });
+  const [platinum, palladium] = await Promise.all([
+    fetchPlatinum('2026-12-05T05:18:46Z', true),
+    fetchPalladium('2026-12-05T05:18:46Z', true),
+  ]);
+  assert.equal(platinum.row.id, 'platinum');
+  assert.equal(platinum.row.price, '$1,250.25');
+  assert.equal(platinum.meta.instrument, 'gold_api_xpt_observed_daily');
+  assert.equal(palladium.row.id, 'palladium');
+  assert.equal(palladium.row.price, '$1,180.75');
+  assert.equal(palladium.meta.instrument, 'gold_api_xpd_observed_daily');
+  assert.ok(calls.some(([url]) => url.includes('/price/XPT')));
+  assert.ok(calls.some(([url]) => url.includes('/price/XPD')));
+  assert.ok(calls.some(([url]) => url.includes('/rpc/record_platinum_observation')));
+  assert.ok(calls.some(([url]) => url.includes('/rpc/record_palladium_observation')));
+  assert.ok(!calls.some(([url]) => url.includes('/history/') || url.includes('/ohlc/')));
 });
 
 after(() => rm(directory, { recursive: true, force: true }));
