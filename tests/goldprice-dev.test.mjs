@@ -293,7 +293,7 @@ test('разделение историй: фронт выбирает один 
   const historyModule = await readFile(new URL('../src/data/assetPriceHistory.ts', import.meta.url), 'utf8');
   assert.ok(historyModule.includes(GOLDPRICE_INSTRUMENT), 'ряд GoldPrice.dev есть');
   assert.ok(historyModule.includes('gold_api_xau_observed_daily'), 'прежний ряд сохранён');
-  assert.match(historyModule, /const loaded = await loadInstrumentHistory/);
+  assert.match(historyModule, /const result = await loadInstrumentHistory\(assetId, instrumentId\)/);
 });
 
 test('Market Memory и паспорта: свидетельства Gold — из живых рядов, не из мёртвого twelve', async () => {

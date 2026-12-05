@@ -1,8 +1,14 @@
 import { supabase } from '@/lib/supabase';
 
+export type AssetObservationType = 'daily_close' | 'latest_observation' | 'daily_observation';
+
 export interface AssetHistoryPoint {
   date: string;
   value: number;
+  /** Provenance for this exact point; a quote is not silently called a close. */
+  observationType?: AssetObservationType;
+  /** Provider endpoint recorded with the source row (used by the CSV export). */
+  sourceUrl?: string;
 }
 
 export interface AssetPriceHistory {
@@ -12,25 +18,22 @@ export interface AssetPriceHistory {
   providerSymbol: string;
   points: AssetHistoryPoint[];
   /**
-   * Сегодняшняя точка исключена, потому что день ещё не закрыт.
-   *
-   * Дневной ряд обновляется в течение дня, поэтому последняя точка за сегодня
-   * — это незавершённая свеча. На графике она выглядела бы как закрытие дня и
-   * не совпадала бы с живой ценой на плитке: у BTC расхождение доходило до
-   * 0,73 %. Завершённые дни не двигаются, незавершённый — двигается.
+   * True when the current UTC day was present in the source but excluded from
+   * the completed-day chart.
    */
   unfinishedDayExcluded: boolean;
 }
 
+export type AssetPriceHistoryResult =
+  | { status: 'ready'; history: AssetPriceHistory }
+  | { status: 'insufficient_history' }
+  | { status: 'load_error'; error: string };
+
 /**
- * The expanded asset panel must use the same provider series as the tile.
- * This is intentionally an explicit allowlist rather than `is_primary`:
- * shadow primary flags belong to Market Memory evaluation, while the public
- * tiles use Yahoo Finance for S&P 500 and Brent (с 01.11.2026, когда CSV у
- * FRED стал требовать ключ и отвечал 404 всплесками), ECB for the FX tile,
- * Kraken for BTC and our observed gold-api.com spot quotes for gold. In particular, the FRED/Nasdaq gold
- * index must never be presented as the XAU/USD spot series, and спот Brent не
- * подменяется фьючерсом внутри одной линии.
+ * The expanded panel must use one explicitly mapped provider series.
+ * Gold has two separate instruments; callers may pin the panel to the same
+ * provider currently supplying the live tile. The legacy loader below keeps
+ * the ordered fallback for existing consumers such as Daily Passport.
  */
 const HISTORY_INSTRUMENT_BY_ASSET: Record<string, string> = {
   'usd-eur': 'eurusd_ecb_daily',
@@ -43,14 +46,13 @@ const HISTORY_INSTRUMENT_BY_ASSET: Record<string, string> = {
   btc: 'btc_kraken_xbtusd_daily',
 };
 
-/**
- * Приоритетные instrument_id для плитки: для золота — два отдельных ряда
- * разных провайдеров (GoldPrice.dev при настроенном ключе и прежний
- * gold-api.com). Выбирается первый ряд с достаточными данными, ряды двух
- * провайдеров никогда не смешиваются в одном графике.
- */
+const GOLD_INSTRUMENTS = [
+  'gold_goldprice_xau_spot_daily',
+  'gold_api_xau_observed_daily',
+] as const;
+
 const HISTORY_INSTRUMENT_CANDIDATES: Record<string, string[]> = {
-  gold: ['gold_goldprice_xau_spot_daily', 'gold_api_xau_observed_daily'],
+  gold: [...GOLD_INSTRUMENTS],
 };
 
 interface AssetPriceHistoryRow {
@@ -61,6 +63,7 @@ interface AssetPriceHistoryRow {
   observation_date: string;
   price: number | string;
   close: number | string | null;
+  source_url?: string | null;
   updated_at: string;
 }
 
@@ -70,37 +73,58 @@ function positiveNumber(value: number | string | null | undefined): number | nul
 }
 
 /**
- * Loads the newest dated daily observations for one explicitly mapped
- * instrument from the sanitized public view. Rows are requested newest
- * first and capped, so long-term accumulation in the shadow table cannot
- * eventually push recent observations out of the response.
- *
- * Returns null on any failure/insufficient data; the panel then keeps the
- * honest undated cached sparkline fallback instead of inventing dates.
+ * Loads one provider series and keeps failure separate from a valid but short
+ * history. No synthetic points or cross-provider joins are ever introduced.
+ */
+export async function fetchAssetPriceHistoryResult(
+  assetId: string,
+  preferredInstrumentId?: string,
+): Promise<AssetPriceHistoryResult> {
+  const defaultCandidates = HISTORY_INSTRUMENT_CANDIDATES[assetId] ??
+    (HISTORY_INSTRUMENT_BY_ASSET[assetId] ? [HISTORY_INSTRUMENT_BY_ASSET[assetId]] : []);
+
+  if (preferredInstrumentId && (
+    assetId !== 'gold' ||
+    !GOLD_INSTRUMENTS.includes(preferredInstrumentId as typeof GOLD_INSTRUMENTS[number])
+  )) {
+    return { status: 'insufficient_history' };
+  }
+
+  const candidates = preferredInstrumentId ? [preferredInstrumentId] : defaultCandidates;
+  if (!candidates.length) return { status: 'insufficient_history' };
+
+  let lastError = '';
+  for (const instrumentId of candidates) {
+    const result = await loadInstrumentHistory(assetId, instrumentId);
+    if (result.status === 'ready') return result;
+    if (result.status === 'load_error') lastError = result.error;
+  }
+
+  return lastError
+    ? { status: 'load_error', error: lastError }
+    : { status: 'insufficient_history' };
+}
+
+/**
+ * Backward-compatible API: existing consumers receive a history or null.
+ * The expanded panel uses fetchAssetPriceHistoryResult for explicit states.
  */
 export async function fetchAssetPriceHistory(
   assetId: string,
 ): Promise<AssetPriceHistory | null> {
-  const candidates = HISTORY_INSTRUMENT_CANDIDATES[assetId] ??
-    (HISTORY_INSTRUMENT_BY_ASSET[assetId] ? [HISTORY_INSTRUMENT_BY_ASSET[assetId]] : []);
-  for (const instrumentId of candidates) {
-    // Первый ряд с достаточными данными выигрывает целиком: график никогда
-    // не склеивается из точек двух провайдеров.
-    const loaded = await loadInstrumentHistory(assetId, instrumentId);
-    if (loaded) return loaded;
-  }
-  return null;
+  const result = await fetchAssetPriceHistoryResult(assetId);
+  return result.status === 'ready' ? result.history : null;
 }
 
 async function loadInstrumentHistory(
   assetId: string,
   instrumentId: string,
-): Promise<AssetPriceHistory | null> {
+): Promise<AssetPriceHistoryResult> {
   try {
     const { data, error } = await supabase
       .from('asset_price_history_v1')
       .select(
-        'frontend_asset_id, instrument_id, provider, provider_symbol, observation_date, price, close, updated_at',
+        'frontend_asset_id, instrument_id, provider, provider_symbol, observation_date, price, close, source_url, updated_at',
       )
       .eq('frontend_asset_id', assetId)
       .eq('instrument_id', instrumentId)
@@ -108,51 +132,68 @@ async function loadInstrumentHistory(
       .order('updated_at', { ascending: false })
       .limit(500);
 
-    if (error || !data) throw error ?? new Error('Нет датированной истории');
+    if (error) {
+      const message = error instanceof Error ? error.message : 'Ошибка чтения датированной истории';
+      console.error('Ошибка загрузки датированной истории актива:', error);
+      return { status: 'load_error', error: message };
+    }
+    if (!Array.isArray(data)) return { status: 'insufficient_history' };
 
     const rows = data as AssetPriceHistoryRow[];
     const byDate = new Map<string, AssetHistoryPoint>();
 
-    // Rows arrive newest-update first for each date, so the first valid row
-    // for a calendar date is the one to keep if a provider ever emits two
-    // daily bars that slice to the same date.
+    // Rows arrive newest-update first for each date. Keep the first valid row
+    // per UTC date, including its own close/observation classification.
     for (const row of rows) {
       const date = String(row.observation_date ?? '').slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || byDate.has(date)) continue;
 
-      const rawValue = positiveNumber(row.close) ?? positiveNumber(row.price);
+      const closeValue = positiveNumber(row.close);
+      const rawValue = closeValue ?? positiveNumber(row.price);
       if (rawValue === null) continue;
 
       // ECB stores market-convention EURUSD (USD per 1 EUR). The public
-      // tile is USD/EUR, so the displayed dated series is explicitly
-      // inverted here and only here.
+      // tile is USD/EUR, so the dated series is explicitly inverted here.
       const value = assetId === 'usd-eur' ? 1 / rawValue : rawValue;
       if (!Number.isFinite(value) || value <= 0) continue;
 
-      byDate.set(date, { date, value });
+      const observationType: AssetObservationType = closeValue !== null
+        ? 'daily_close'
+        : assetId === 'gold' ? 'latest_observation' : 'daily_observation';
+
+      byDate.set(date, {
+        date,
+        value,
+        observationType,
+        ...(assetId === 'gold' && row.source_url ? { sourceUrl: row.source_url } : {}),
+      });
     }
 
     const allPoints = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-
-    // Сегодняшний день ещё формируется: убираем его из графика, чтобы последняя
-    // точка была закрытием, а не промежуточным значением.
     const todayIso = new Date().toISOString().slice(0, 10);
-    const unfinishedDayExcluded =
-      allPoints.length > 1 && allPoints[allPoints.length - 1].date === todayIso;
+    const unfinishedDayExcluded = allPoints.length > 0 &&
+      allPoints[allPoints.length - 1].date === todayIso;
     const points = unfinishedDayExcluded ? allPoints.slice(0, -1) : allPoints;
-    if (points.length < 2) return null;
+
+    if (points.length < 2) return { status: 'insufficient_history' };
 
     const latestRow = rows.find((row) => row.instrument_id === instrumentId);
     return {
-      assetId,
-      instrumentId,
-      provider: latestRow?.provider ?? '',
-      providerSymbol: latestRow?.provider_symbol ?? '',
-      points,
-      unfinishedDayExcluded,
+      status: 'ready',
+      history: {
+        assetId,
+        instrumentId,
+        provider: latestRow?.provider ?? '',
+        providerSymbol: latestRow?.provider_symbol ?? '',
+        points,
+        unfinishedDayExcluded,
+      },
     };
   } catch (error) {
     console.error('Ошибка загрузки датированной истории актива:', error);
-    return null;
+    return {
+      status: 'load_error',
+      error: error instanceof Error ? error.message : 'Ошибка чтения датированной истории',
+    };
   }
 }

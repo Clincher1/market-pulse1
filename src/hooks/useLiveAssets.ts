@@ -4,7 +4,9 @@ import { fetchLiveAssets } from '@/data/liveAssets';
 import { startPolling } from '@/lib/polling';
 
 function isUsableLiveAsset(asset: AssetData | undefined): asset is AssetData {
-  return Boolean(asset && asset.price !== '—' && (asset.id === 'gold' || asset.sparkline?.length));
+  if (!asset || typeof asset.price !== 'string') return false;
+  const numericPrice = Number(asset.price.replace(/\u2212/g, '-').replace(/[^\d.-]/g, ''));
+  return Number.isFinite(numericPrice) && numericPrice > 0;
 }
 
 /**
