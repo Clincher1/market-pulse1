@@ -32,7 +32,7 @@ test('all precious-metal RPCs update last retrieval and preserve first retrieval
 });
 
 test('the migration does not rewrite existing observation rows outside the RPC bodies', () => {
-  const functionEnd = 'END ' + '$;';
+  const functionEnd = 'END ' + String.fromCharCode(36, 36) + ';';
   const afterFunctions = sql.slice(sql.lastIndexOf(functionEnd) + functionEnd.length);
   assert.doesNotMatch(afterFunctions, /^\s*(UPDATE|INSERT)\s+public\.asset_price_snapshots_v2/im);
   assert.match(afterFunctions, /NOTIFY pgrst, 'reload schema'/);
