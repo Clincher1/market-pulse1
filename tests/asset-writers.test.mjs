@@ -93,9 +93,9 @@ test('handler: all gated sources are an explained no-op, not an empty 502', asyn
   assert.equal(result.skipped, true);
   assert.equal(result.reason, 'all_sources_gated');
   assert.equal(result.published, false);
-  assert.equal(result.skipped_by_gate.length, 5);
+  assert.equal(result.skipped_by_gate.length, 6);
   assert.ok(result.skipped_by_gate.every((slot) => slot.reasons.length > 0));
-  assert.equal(result.slots.length, 5);
+  assert.equal(result.slots.length, 6);
   assert.deepEqual(result.errors, []);
   assert.deepEqual(writes, ['data_slot_registry']);
 });

@@ -457,7 +457,7 @@ export const SLOTS: DataSlot[] = [
     note: 'Внешнего источника нет: это наша собственная дисциплина — сколько раз мы пришли к источнику. Проверка source_politeness читает ровно эту строку.',
   },
   {
-    number: 28, id: 'price.silver', section: 'Ключевые активы', title: 'Серебро, спот XAG/USD',
+    number: 34, id: 'price.silver', section: 'Ключевые активы', title: 'Серебро, спот XAG/USD',
     columns: ['цена', 'изменение за день', 'линия 30 дней', 'дата наблюдения'], kind: 'price',
     sources: [{ id: 'gold-api', label: 'gold-api.com (XAG)', note: 'спот; история — наши последние наблюдения за завершённые UTC-сутки' }],
     canChoose: false,
