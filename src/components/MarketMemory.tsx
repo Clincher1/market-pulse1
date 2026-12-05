@@ -6,7 +6,6 @@ import { ErrorNotice } from './SectionFallback';
 import { SectionThemeBadge } from './sectionThemes';
 import { formatPercent } from '@/lib/percent';
 import { formatPriceText } from '@/lib/price';
-import { observationLabel } from '@/lib/asOf';
 import { safeHttpUrl } from '@/lib/safeUrl';
 import {
   OBSERVATION_ROW_LIMIT,
@@ -28,6 +27,7 @@ import {
 /** Fixed locale formatters: constructed once, reused across renders. */
 let dayFormatter: Intl.DateTimeFormat | undefined;
 let dateTimeFormatter: Intl.DateTimeFormat | undefined;
+let dateTimeUtcFormatter: Intl.DateTimeFormat | undefined;
 
 /** Календарная дата наблюдения без сдвига часового пояса. */
 function formatDay(value: string | null | undefined): string {
@@ -42,7 +42,10 @@ function formatDay(value: string | null | undefined): string {
   })).format(date);
 }
 
-/** Момент наблюдения или получения: дата и время по Москве. */
+/**
+ * Момент получения данных: дата и время по Москве (общая конвенция сайта
+ * для «когда мы это получили»).
+ */
 function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—';
   const date = new Date(value);
@@ -55,6 +58,26 @@ function formatDateTime(value: string | null | undefined): string {
     minute: '2-digit',
     timeZone: 'Europe/Moscow',
   })).format(date);
+}
+
+/**
+ * Момент наблюдения: дата и время в UTC — в тех же сутках, что и колонка
+ * «Дата наблюдения» (дата наблюдения в архиве определяется по UTC). Полная
+ * дата обязательна: бар 23:59:59 UTC по Москве — уже 02:59 следующих суток,
+ * и одно только время читалось бы как другой день.
+ */
+function formatDateTimeUtc(value: string | null | undefined): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '—';
+  return `${(dateTimeUtcFormatter ??= new Intl.DateTimeFormat('ru-RU', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'UTC',
+  })).format(date)} UTC`;
 }
 
 function formatValue(value: number): string {
@@ -467,10 +490,10 @@ export default function MarketMemory() {
                       <thead>
                         <tr className="text-[11px] uppercase tracking-wide text-text-secondary">
                           <th scope="col" className="py-[var(--space-1)] pr-[var(--space-2)] font-extrabold">
-                            Дата наблюдения
+                            Дата наблюдения (UTC)
                           </th>
                           <th scope="col" className="py-[var(--space-1)] pr-[var(--space-2)] font-extrabold">
-                            Момент наблюдения
+                            Момент наблюдения (UTC)
                           </th>
                           <th scope="col" className="py-[var(--space-1)] pr-[var(--space-2)] font-extrabold">
                             Значение, {unitLabel(selected.unit)}
@@ -479,7 +502,7 @@ export default function MarketMemory() {
                             Источник
                           </th>
                           <th scope="col" className="py-[var(--space-1)] pr-[var(--space-2)] font-extrabold">
-                            Получено
+                            Получено (МСК)
                           </th>
                           <th scope="col" className="py-[var(--space-1)] pr-[var(--space-2)] font-extrabold">
                             <span className="inline-flex items-center gap-[var(--space-1)]">
@@ -507,7 +530,7 @@ export default function MarketMemory() {
                             </td>
                             <td className="py-[var(--space-1)] pr-[var(--space-2)] text-text-secondary">
                               {observation.observedAt
-                                ? `${observationLabel(observation.observedAt)} МСК`
+                                ? formatDateTimeUtc(observation.observedAt)
                                 : 'не записан'}
                               {observation.notOfficialClose === true && (
                                 <span className="mt-[var(--space-1)] block text-[11px] text-amber-900">
@@ -547,9 +570,10 @@ export default function MarketMemory() {
                   <p className="mt-[var(--space-2)] text-[11px] leading-relaxed text-text-secondary">
                     Показаны последние {Math.min(series.observations.length, OBSERVATION_ROW_LIMIT)} из{' '}
                     {selected.observationCount} {pluralObservations(selected.observationCount)} ряда.
-                    Колонки «К предыдущему» и «За 21 наблюдение» — расчёт по двум значениям этого же
-                    ряда (процент к базовому наблюдению), а не данные источника; при нехватке
-                    наблюдений вместо числа стоит «недостаточно истории».
+                    Даты наблюдения и моменты наблюдения даны в UTC (сутки наблюдения определяются по
+                    UTC); время получения — московское. Колонки «К предыдущему» и «За 21 наблюдение» —
+                    расчёт по двум значениям этого же ряда (процент к базовому наблюдению), а не
+                    данные источника; при нехватке наблюдений вместо числа стоит «недостаточно истории».
                   </p>
                 </>
               )}

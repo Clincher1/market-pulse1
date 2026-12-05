@@ -127,7 +127,7 @@ export const SECTION_THEMES: Record<SectionThemeId, SectionTheme> = {
     label: 'Память рынка',
     navLabel: 'Память',
     href: '/memory',
-    description: 'Архив старых прогнозных записей и их оценённых исходов',
+    description: 'Архив исторических наблюдений: инструмент, источник, дата, единица измерения и расчёт доходности',
     icon: BrainCircuit,
     badgeClass: 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-800',
     cardClass: 'border-fuchsia-200 bg-fuchsia-50/80 hover:border-fuchsia-300 hover:bg-fuchsia-100',

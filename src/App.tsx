@@ -67,7 +67,7 @@ const PAGE_INFO: Record<InnerPageView, PageInfo> = {
   },
   memory: {
     themeId: 'memory',
-    title: 'Архив и оценки',
+    title: 'Память рынка',
     description: PAGE_DESCRIPTIONS.memory,
   },
   guide: {

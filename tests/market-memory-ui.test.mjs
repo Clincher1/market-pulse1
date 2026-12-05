@@ -342,3 +342,28 @@ test('исправленное значение и «не официальный
   assert.match(body, /исправлено: было 4 050/);
   assert.match(body, /Исправления:/);
 });
+
+test('момент наблюдения показывается в UTC с датой: бар 23:59:59Z не читается как другие сутки по Москве', async () => {
+  await mount((state) => {
+    if (state.table === 'market_memory_observations_v2') {
+      return {
+        data: [observation(goldInstrument.instrument_id, '2026-12-03', '4055.5', { observedAt: '2026-12-03T23:59:59.000Z' })],
+        error: null,
+      };
+    }
+    if (state.table === 'market_memory_returns_v2') {
+      return { data: [returnRow(goldInstrument.instrument_id, '2026-12-03', 1, null, null, '4055.5')], error: null };
+    }
+    return defaultResponder(state);
+  });
+  await settle();
+  const body = text();
+  assert.match(body, /Дата наблюдения \(UTC\)/);
+  assert.match(body, /Момент наблюдения \(UTC\)/);
+  assert.match(body, /Получено \(МСК\)/);
+  // Полная дата в той же зоне, что и дата наблюдения: 03 дек, 23:59 UTC.
+  assert.match(body, /03 дек\. 2026 г\., 23:59 UTC/);
+  // По Москве это уже 04 дек, 02:59 — такое представление было бы другим днём.
+  assert.doesNotMatch(body, /02:59/);
+  assert.doesNotMatch(body, /04 дек\. 2026 г\., 02:59/);
+});
