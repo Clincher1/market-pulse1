@@ -36,6 +36,10 @@ test('built pages expose useful, distinct semantic HTML and working links withou
       assert.equal(doc.querySelector('[data-initial-document]').dataset.initialDocument, entry.key);
       if (route === 'status') {
         assert.equal(doc.querySelector('nav [aria-current="page"]'), null);
+        const statusText = doc.querySelector('main').textContent;
+        assert.ok(statusText.includes('каждые 30 минут'));
+        assert.ok(statusText.includes('данные изменились и проверки прошли'));
+        assert.ok(!statusText.includes('03:10'));
         assert.equal(doc.querySelector('footer a[href="/status"]').textContent, 'Состояние данных');
       } else {
         assert.equal(doc.querySelector('nav [aria-current="page"]').getAttribute('href'), `/${route}`);
