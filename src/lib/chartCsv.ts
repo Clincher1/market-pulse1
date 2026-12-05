@@ -97,7 +97,8 @@ export function canExportChart(input: ChartCsvInput): boolean {
     return validDate(point.date) &&
       Number.isFinite(point.value) &&
       point.value > 0 &&
-      sourcePoint?.value === point.value &&
+      sourcePoint !== undefined &&
+      sourcePoint.value === point.value &&
       pointObservationType(assetId, sourcePoint) === pointObservationType(assetId, point) &&
       validPointSourceUrl(point, inputUrl, history) &&
       (index === 0 || points[index - 1].date < point.date);
