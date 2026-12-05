@@ -237,7 +237,7 @@ test('расход в пределах квот называется число�
   );
   assert.equal(verdict.ok, true);
   assert.match(verdict.detail, /yahoo 96\/300/);
-  assert.match(verdict.detail, /gold-api 12\/600/);
+  assert.match(verdict.detail, /gold-api 12\/1200/);
 });
 
 test('перерасход квоты — отказ: это и есть путь в бан', () => {
