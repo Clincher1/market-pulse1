@@ -100,13 +100,15 @@ test('the only data statement outside the RPC bodies backfills first_retrieved_a
   const backfill = /UPDATE public\.asset_price_snapshots_v2\s+SET first_retrieved_at = retrieved_at\s+WHERE first_retrieved_at IS NULL\s+AND instrument_id IN \(([^)]*)\)/i.exec(outside);
   assert.ok(backfill, 'first_retrieved_at must be backfilled from the row\'s own retrieved_at');
   for (const metal of METALS) assert.ok(backfill[1].includes(`'${metal.instrument}'`), `${metal.instrument}: must be backfilled`);
-  assert.doesNotMatch(outside, /SET[\s\S]{0,200}price\s*=/i, 'price history must not be rewritten');
+  // The backfill statement itself must assign nothing but first_retrieved_at.
+  const statement = outside.slice(outside.search(/UPDATE public\.asset_price_snapshots_v2/i)).split(';')[0];
+  const assigned = [...statement.matchAll(/(\w+)\s*=/g)].map((match) => match[1]);
+  assert.deepEqual(assigned, ['first_retrieved_at'], 'the backfill may not rewrite other columns');
 });
 
 test('the timestamp migration is the newest definition of the three writers', async () => {
   const files = (await readdir(new URL('../supabase/migrations/', import.meta.url))).sort();
-  assert.ok(files.at(-1) === TIMESTAMP_MIGRATION || files.indexOf(TIMESTAMP_MIGRATION) < files.length,
-    'migration must be present in supabase/migrations');
+  assert.ok(files.includes(TIMESTAMP_MIGRATION), 'migration must be present in supabase/migrations');
   for (const metal of METALS) {
     const later = files.slice(files.indexOf(TIMESTAMP_MIGRATION) + 1);
     for (const file of later) {
@@ -132,14 +134,8 @@ test('SQL instruments and RPC names match the Edge writer constants', () => {
 
 // --- Execution on a real PostgreSQL engine ---------------------------------
 
-test('the migration slice applies to PostgreSQL and registers all three series', async (t) => {
-  let db;
-  try {
-    db = await createMigratedDatabase([...BASE_MIGRATIONS, TIMESTAMP_MIGRATION]);
-  } catch (error) {
-    t.skip(`@electric-sql/pglite is unavailable: ${error.message}`);
-    return;
-  }
+test('the migration slice applies to PostgreSQL and registers all three series', async () => {
+  const db = await createMigratedDatabase([...BASE_MIGRATIONS, TIMESTAMP_MIGRATION]);
   const { rows } = await db.query(
     `select id, asset_key, provider, provider_symbol, enabled
        from public.asset_instruments_v2
