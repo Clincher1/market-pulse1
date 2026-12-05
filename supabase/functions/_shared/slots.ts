@@ -455,7 +455,7 @@ export const SLOTS: DataSlot[] = [
     sources: [{ id: 'internal', label: 'Таблица asset_source_state' }],
     canChoose: false,
     note: 'Внешнего источника нет: это наша собственная дисциплина — сколько раз мы пришли к источнику. Проверка source_politeness читает ровно эту строку.',
-  },,
+  },
   {
     number: 26, id: 'price.silver', section: 'Ключевые активы', title: 'Серебро, спот XAG/USD',
     columns: ['цена', 'изменение за день', 'линия 30 дней', 'дата наблюдения'], kind: 'price',

@@ -283,7 +283,7 @@ export const ASSET_CONTRACTS: AssetContract[] = [
     quoteLagMinutes: 180,
     trading: { closeDay: 5, closeHourUtc: 21, openDay: 0, openHourUtc: 22 },
     crossCheck: null,
-  },,
+  },
   {
     id: 'silver', label: 'Silver',
     instrument: 'Серебро, спот XAG/USD, доллары за тройскую унцию; текущая котировка и история — собственные наблюдения gold-api.com, без смешивания с другими рядами',
