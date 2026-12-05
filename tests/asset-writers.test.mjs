@@ -16,7 +16,7 @@ async function loadWriter(name) {
   });
   return import(output.href);
 }
-const { makeAsset, fetchGold } = await loadWriter('update-assets');
+const { makeAsset, fetchGold, fetchSilver } = await loadWriter('update-assets');
 const handler = globalThis.__assetWriterHandler;
 delete globalThis.__assetWriterHandler;
 const points = Array.from({ length: 8 }, (_, i) => ({ date: `2026-11-${12 + i}`, value: 3900 - i * 20 }));
@@ -98,6 +98,37 @@ test('handler: all gated sources are an explained no-op, not an empty 502', asyn
   assert.equal(result.slots.length, 6);
   assert.deepEqual(result.errors, []);
   assert.deepEqual(writes, ['data_slot_registry']);
+});
+
+
+test('new silver writer: keyless XAG quote is stored in its own daily series', async (t) => {
+  const previousDeno = globalThis.Deno;
+  globalThis.Deno = { env: { get: key => key === 'SUPABASE_SERVICE_ROLE_KEY' ? 'fixture-service' : undefined } };
+  t.after(() => { if (previousDeno === undefined) delete globalThis.Deno; else globalThis.Deno = previousDeno; });
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    const target = String(url);
+    calls.push([target, init.method || 'GET', init.body || null]);
+    if (target.includes('/price/XAG')) {
+      return Response.json({ symbol: 'XAG', currency: 'USD', price: 46.3535, updatedAt: '2026-12-05T05:18:45Z' });
+    }
+    if (target.includes('/rpc/record_silver_observation')) return new Response(null, { status: 204 });
+    if (target.includes('/asset_price_snapshots_v2')) return Response.json([]);
+    throw new Error('Unexpected request: ' + target);
+  });
+  const result = await fetchSilver('2026-12-05T05:18:46Z', true);
+  assert.equal(result.row.id, 'silver');
+  assert.equal(result.row.price, '$46.35');
+  assert.equal(result.row.change, null);
+  assert.deepEqual(result.row.sparkline, []);
+  assert.equal(result.meta.instrument, 'gold_api_xag_observed_daily');
+  assert.equal(result.meta.provider, 'gold-api.com · последние наблюдения UTC, не официальный close');
+  assert.equal(result.meta.source_outcomes['gold-api'], 'ok');
+  const rpc = calls.find(([url]) => url.includes('/rpc/record_silver_observation'));
+  assert.ok(rpc);
+  assert.match(rpc[2], /46\.3535/);
+  assert.ok(calls.some(([url]) => url.includes('/price/XAG')));
+  assert.ok(!calls.some(([url]) => /\/history\/|\/ohlc\//.test(url)));
 });
 
 after(() => rm(directory, { recursive: true, force: true }));

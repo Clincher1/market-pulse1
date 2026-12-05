@@ -112,7 +112,8 @@ export const PRICE_SOURCES: PriceSourceSpec[] = [
     tier: 'undocumented-api',
     assets: ['gold', 'silver'],
     endpoint: 'price/XAU, price/XAG',
-    dailyBudget: 300,
+    // XAU and XAG can both be requested every five minutes: 576 calls/day total.
+    dailyBudget: 600,
     minIntervalMinutes: 5,
     pauseAfterFailures: 3,
     pauseMinutes: 30,
