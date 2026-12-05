@@ -109,7 +109,7 @@ test('new silver writer: keyless XAG quote is stored in its own daily series', a
   t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
     const target = String(url);
     calls.push([target, init.method || 'GET', init.body || null]);
-    if (target.includes('/price/XAG')) {
+    if (target.includes('/api/gold-api?symbol=XAG')) {
       return Response.json({ symbol: 'XAG', currency: 'USD', price: 46.3535, updatedAt: '2026-12-05T05:18:45Z' });
     }
     if (target.includes('/rpc/record_silver_observation')) return new Response(null, { status: 204 });
@@ -127,7 +127,7 @@ test('new silver writer: keyless XAG quote is stored in its own daily series', a
   const rpc = calls.find(([url]) => url.includes('/rpc/record_silver_observation'));
   assert.ok(rpc);
   assert.match(rpc[2], /46\.3535/);
-  assert.ok(calls.some(([url]) => url.includes('/price/XAG')));
+  assert.ok(calls.some(([url]) => url.includes('/api/gold-api?symbol=XAG')));
   assert.ok(!calls.some(([url]) => /\/history\/|\/ohlc\//.test(url)));
 });
 
