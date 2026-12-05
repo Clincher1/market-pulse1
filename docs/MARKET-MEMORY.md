@@ -3,7 +3,9 @@
 Дата: 05.12.2026. Контракт: `market_memory_public_v2`.
 Миграция: `supabase/migrations/20261205190000_market_memory_public_v2.sql`.
 Откат: `supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql`.
-Проверка: `scripts/pg-market-memory-v2-check.mjs` (изолированный PostgreSQL).
+Проверка: `scripts/pg-market-memory-v2-check.mjs` (изолированный PostgreSQL; схема Production —
+`scripts/pg-market-memory-v2-fixture.mjs`), планы на синтетическом объёме —
+`scripts/pg-market-memory-v2-plan.mjs`.
 Страница: `/memory` → `src/components/MarketMemory.tsx` → `src/data/liveMarketMemory.ts`.
 
 ## 1. Назначение
@@ -134,8 +136,11 @@ base_price = значение того же инструмента на N наб
 * Тип `return_pct` — `numeric`. Все ветки `CASE` в представлении имеют один тип
   (`round(...)::numeric` и `null::numeric`), поэтому ошибки PostgreSQL о несовместимых
   типах в `CASE` здесь невозможны.
-* Расчёт всегда внутри одного `instrument_id`: чужой ряд в базу попасть не может
-  (`partition by instrument_id order by observation_date` + самосоединение по `seq`).
+* Расчёт всегда внутри одного `instrument_id`: базовое наблюдение определяется
+  `lag(…, N) over (partition by instrument_id order by observation_date)`, поэтому
+  чужой ряд в базу попасть не может. Фильтр по `instrument_id` проталкивается под
+  оконную функцию (это ключ партиции), и стоимость запроса одного ряда зависит от
+  длины ряда, а не от объёма архива (см. §11).
 * Расчёт — не наблюдение источника. В интерфейсе он подписан бейджем «расчёт»,
   а наблюдение показано отдельной колонкой «Значение».
 
@@ -303,27 +308,36 @@ select has_table_privilege('anon', 'public.market_memory_forecasts_v1', 'select'
 
 | Проверка | Результат |
 | --- | --- |
-| `scripts/pg-market-memory-v2-check.mjs` — 58 сценариев на PostgreSQL 16.2 (изолированная база, точная схема Production затронутых таблиц, роли `anon`/`authenticated`/`service_role`, RLS включён) | PASS (58/58): контракт, NULL ≠ 0, spot/futures/индекс/FX, происхождение, исправления, расчёт доходности и её тип, нехватка истории, защита от дублей 23505, `security_invoker=false`, `pg_relation_is_updatable = 0`, anon не читает таблицы и не пишет в представления, права только SELECT, отсутствие `raw`/`notes`, сортировка/limit/фильтры, паритет колонок фронтенда и SQL, откат и postflight |
+| `scripts/pg-market-memory-v2-check.mjs` — **PostgreSQL 17.11** (изолированная база, точная схема Production затронутых таблиц из общего fixture, роли `anon`/`authenticated`/`service_role`, RLS включён; версия сервера пишется в отчёт) | PASS (59/59): применение и идемпотентность, четыре представления, NULL ≠ 0, все ветви CASE-маркеров (true/false/NULL), spot/futures/индекс/FX, происхождение, исправления, тип `numeric` и арифметика `return_pct`, реальный 0 % отличим от отсутствия данных, нехватка истории, защита от дублей 23505, `security_invoker=false`, `pg_relation_is_updatable = 0`, anon читает представления и не читает таблицы, запись невозможна, права только SELECT, отсутствие `raw`/`notes`, сортировка/limit/фильтры, паритет колонок фронтенда и SQL, откат и postflight |
+| `scripts/pg-market-memory-v2-plan.mjs` — планы на синтетическом объёме, PostgreSQL 17.11 | PASS 4/4 на 18 000 и 180 000 наблюдений архива: запросы одного ряда не зависят от ширины архива (см. §11) |
 | `npm test` | PASS (все тесты, включая `tests/market-memory-contract.test.mjs`, `tests/market-memory-data.test.mjs`, `tests/market-memory-ui.test.mjs`) |
 | `npm run typecheck` | PASS |
 | `npm run lint` | PASS |
 | `npm run build` | PASS |
 
+Повторить проверки (любой достижимый PostgreSQL 17, `pg` из node_modules):
+
+```bash
+PG_MODULE_PATH=/path/to/node_modules/pg node scripts/pg-market-memory-v2-check.mjs
+PG_MODULE_PATH=/path/to/node_modules/pg node scripts/pg-market-memory-v2-plan.mjs           # 12 рядов × 1 500 дней
+PG_MODULE_PATH=/path/to/node_modules/pg SCALE=10 COMPARE_WITH=.local/market-memory-v2-plan-results.json \
+  RESULTS_PATH=.local/market-memory-v2-plan-results-10x.json node scripts/pg-market-memory-v2-plan.mjs
+```
+
 Неподтверждённые моменты (обозначены явно, а не «зелёные по умолчанию»):
 
-* **NOT VERIFIED** — идентичность локальной проверки (PostgreSQL 16.2) и Production
-  (PostgreSQL 17.11). SQL контракта не использует возможностей новее PG15
-  (`security_invoker` для представлений), но прогон на 17.11 не выполнялся.
+* **NOT VERIFIED** — проверка выполнена на PostgreSQL 17.11 (embedded-сборка
+  `@embedded-postgres/linux-x64`), но не на самом Production: данные и объём
+  Production не запрашивались, миграция в Production не применялась.
 * **NOT VERIFIED** — применение миграции в Production: запрещено без отдельного
   разрешения владельца.
 * **NOT VERIFIED** — живая интеграция с Supabase из браузера: страница и слой данных
   проверены на реальном модуле с подменой клиента чтения, реальный HTTP-ответ
   Production в этой задаче не запрашивался.
 * **NOT VERIFIED** — лицензии и права на распространение котировок текущих источников.
-* **NOT VERIFIED** — производительность представлений на Production-объёме: локально
-  проверялись синтетические данные (десятки строк). Запросы опираются на существующие
-  индексы (`asset_price_snapshots_v2_daily_unique`, `asset_price_snapshots_v2_asset_date_idx`,
-  `asset_price_revisions_v1_latest_idx`), но план на реальном объёме не снимался.
+* **NOT VERIFIED** — планы на реальных данных Production: измерены на синтетических
+  объёмах (§11); индексы не добавлялись, запросы опираются на существующие
+  (`asset_price_snapshots_v2_daily_unique`, `asset_price_revisions_v1_latest_idx`).
 * **NOT VERIFIED** — `scripts/production-audit.mjs` обновлён под публичный `/memory`,
   но сам аудит требует Playwright и живого Production-деплоя и здесь не запускался.
 * **WARNING** — двухдневная незакоммиченная работа, описанная в задании (каталог
@@ -334,3 +348,34 @@ select has_table_privilege('anon', 'public.market_memory_forecasts_v1', 'select'
   нет. Контракт реализован заново поверх актуального `origin/main`; сохранены и
   использованы все закоммиченные наработки (`asset_price_history_v1`, реестр
   инструментов, серии наблюдений металлов, журнал исправлений, `asset-history.ts`).
+
+## 11. Производительность
+
+Измерено 05.12.2026 на PostgreSQL 17.11 (`scripts/pg-market-memory-v2-plan.mjs`, три
+прогона на запрос, медиана). Синтетика: 12 × SCALE дневных рядов по 1 500 наблюдений
+(≈ 4 года на ряд), 2 × SCALE внутридневных рядов по 10 000 строк без даты (в архив не
+попадают, но лежат в таблице), 170 × SCALE исправлений. Результаты — в
+`.local/market-memory-v2-plan-results*.json`.
+
+| Запрос фронтенда | 18 000 наблюдений (SCALE=1) | 180 000 наблюдений (SCALE=10) | Характер |
+| --- | --- | --- | --- |
+| наблюдения одного ряда, `limit 120` | 0,6 мс | 0,6 мс | Index Scan по `(instrument_id, observation_date)`; от ширины архива не зависит |
+| расчёты одного ряда, горизонты 1/21, `limit 240` | 9,7 мс | 10,0 мс | окно `lag()` только по строкам запрошенного ряда; от ширины архива не зависит |
+| реестр инструментов (полный агрегат) | 102 мс | 574 мс | линейно по архиву; один раз на загрузку страницы |
+| сводка архива (полный агрегат) | 60 мс | 667 мс | линейно по архиву; один раз на загрузку страницы |
+
+Что было исправлено по результату замера. Первая версия `market_memory_returns_v2`
+использовала CTE с `row_number()` и самосоединением: CTE материализовался по всему
+архиву до фильтра по инструменту, и запрос одного ряда стоил 108 мс на 18 000 и
+1 101 мс на 180 000 наблюдений (×10 вместе с архивом). После перехода на `lag()` по
+партиции инструмента фильтр проталкивается под оконную функцию: 9,7 → 10,0 мс на тех
+же объёмах, семантика и типы колонок не изменились (все 59 сценариев проверки
+контракта, включая независимую сверку арифметики, проходят). Индексы не добавлялись:
+существующих достаточно, а необходимости в новых замер не показал.
+
+Полные агрегаты (реестр и сводка) по природе линейны по архиву; при реалистичном
+текущем объёме Production (сотни наблюдений) это единицы миллисекунд, 18 000
+наблюдений — это примерно шесть лет работы всех восьми дневных рядов. Если архив
+вырастет на порядки, следующее минимальное исправление — считать реестр и сводку из
+базовых таблиц без присоединения исправлений по каждой строке; до этого необходимости
+нет.
