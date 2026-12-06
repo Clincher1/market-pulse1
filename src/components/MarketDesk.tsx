@@ -6,7 +6,7 @@ import { fetchRussiaInsightsShared, type RussiaMarketIndicator } from '@/data/ru
 import type { AssetData } from '@/data/marketTypes';
 import { assetObservations, compareAssets, dateLabel, DESK_ASSET_IDS, DESK_UNITS, deskValue, latestMove, validDate } from '@/lib/marketDesk';
 import { formatPercent } from '@/lib/percent';
-import { observationLabel, observationLagLabel } from '@/lib/asOf';
+import { cbrNoPublicationExpected, observationLabel, observationLagLabel } from '@/lib/asOf';
 import FreshnessDot from './FreshnessDot';
 import { formatPriceText } from '@/lib/price';
 import { niceTicks, formatTick, tickStep } from '@/lib/chartAxis';
@@ -49,7 +49,7 @@ function MinuteSummary({ assets }: { assets: AssetData[] }) {
           <h3>{russian.name} <span>{formatPercent(russian.changePct)}</span></h3>
           <p className="market-desk__muted">Значение: {deskValue(russian.value)} {russian.unit} · изменение к указанной дате сравнения</p>
           <p>{dateLabel(russian.previousDate!.slice(0, 10))} → {dateLabel(russian.asOf.slice(0, 10))}</p>
-          <p className="market-desk__muted market-source"><FreshnessDot asOf={russian.asOf} />{russian.provider} · {russian.basis}</p>
+          <p className="market-desk__muted market-source"><FreshnessDot asOf={russian.asOf} sourceClosed={russian.id === 'usd-rub' && cbrNoPublicationExpected(russian.asOf)} />{russian.provider} · {russian.basis}</p>
         </> : <p role="status">{loading ? 'Загружаем российские ориентиры…' : 'Датированное изменение не получено. Значения не подставляем.'}</p>}
         <a href="/russia">Россия и источники <ArrowUpRight size={14} aria-hidden="true" /></a>
       </article>
@@ -64,7 +64,7 @@ function MinuteSummary({ assets }: { assets: AssetData[] }) {
         <a href="/world">Котировки и сравнение <ArrowUpRight size={14} aria-hidden="true" /></a>
       </article>
     </div>
-    <p className="freshness-legend">Точка перед источником: зелёная — live-котировка; серая — дневное закрытие; янтарная — дата отстаёт на день и более.</p>
+    <p className="freshness-legend">Точка перед источником: зелёная — live-котировка; серая — дневное закрытие или день без публикации по календарю источника; янтарная — дата отстаёт на день и более.</p>
   </section>;
 }
 
