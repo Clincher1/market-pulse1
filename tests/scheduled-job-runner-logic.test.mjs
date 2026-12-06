@@ -13,6 +13,7 @@ import {
   overallVerdict,
   percentChange,
   shouldWarnForStagnation,
+  weekendMarketReminder,
 } from '../supabase/functions/scheduled-job-runner/logic.mjs';
 
 const now = new Date('2026-11-25T18:00:00.000Z');
@@ -208,6 +209,18 @@ test('Sunday digest suppresses the stagnation warning for unchanged prices', () 
   assert.equal(shouldWarnForStagnation('2026-11-30', 0, 0), true);
 });
 
+test('weekend market reminder explains repeated close values and is absent on weekdays', () => {
+  const saturday = weekendMarketReminder('2026-11-28');
+  const sunday = weekendMarketReminder('2026-11-29');
+  assert.match(saturday, /часть бирж закрыта/);
+  assert.match(saturday, /цены и даты последнего закрытия .* могут повторяться/);
+  assert.match(saturday, /Утренний отчёт всё равно приходит каждый день/);
+  assert.match(saturday, /это штатно, не ошибка/);
+  assert.equal(sunday, saturday);
+  assert.equal(weekendMarketReminder('2026-11-27'), null);
+  assert.equal(weekendMarketReminder('2026-11-30'), null);
+});
+
 test('NYSE early-close sessions are complete from 13:00 local time', () => {
   assert.equal(latestCompletedNySessionDate(new Date('2026-11-27T17:59:00.000Z')), '2026-11-25');
   assert.equal(latestCompletedNySessionDate(new Date('2026-11-27T18:01:00.000Z')), '2026-11-27');
@@ -293,6 +306,9 @@ test('digest gate uses Moscow time and date, retries pending same-day rows, and 
       return new Response(null, { status: 204 });
     }
     if (url.pathname.endsWith('/monitor_history')) {
+      if (init.method === 'POST' && url.searchParams.get('select') === 'id') {
+        return Response.json([{ id: 18 }]);
+      }
       if (init.method === 'PATCH') {
         const update = JSON.parse(init.body);
         historyUpdates.push(update);
@@ -346,6 +362,7 @@ test('digest gate uses Moscow time and date, retries pending same-day rows, and 
     assert.equal(telegramMessages.length, 1, 'the digest is sent at 09:12 MSK');
     assert.match(telegramMessages[0], /Market Pulse — 26\.11/);
     assert.match(telegramMessages[0], /первый отчёт — сравнение за 24ч появится завтра/);
+    assert.doesNotMatch(telegramMessages[0], /На выходных/, 'the weekday digest has no weekend market reminder');
     assert.deepEqual(historyUpdates.map((update) => update.delivery_status), ['pending', 'sent']);
     const digestAssets = historyUpdates[0].payload.assets;
     assert.equal(digestAssets.brent.as_of, '2026-11-25');
@@ -381,6 +398,26 @@ test('digest gate uses Moscow time and date, retries pending same-day rows, and 
       ['skipped', 'daily_digest_already_sent'],
     );
 
+    nowMs = NativeDate.parse('2026-11-28T06:12:00.000Z'); // Saturday 09:12 MSK
+    const weekendUpdatedAt = new NativeDate(nowMs - 30 * 60 * 1000).toISOString();
+    cachedAssetRowsOverride = [
+      { id: 'brent', price: '70.25', updated_at: weekendUpdatedAt, as_of: '2026-11-27' },
+      { id: 'gold', price: '4000', updated_at: weekendUpdatedAt, as_of: '2026-11-27' },
+      { id: 'sp500', price: '6800', updated_at: weekendUpdatedAt, as_of: '2026-11-27' },
+    ];
+    const weekendResponse = await handler(request());
+    assert.equal(weekendResponse.status, 200);
+    assert.deepEqual(await weekendResponse.json(), { status: 'digest_sent', overall_status: 'ok' });
+    assert.equal(telegramMessages.length, 3, 'Saturday still receives the usual morning digest');
+    assert.match(telegramMessages[2], /Market Pulse — 28\.11/);
+    assert.match(telegramMessages[2], /На выходных часть бирж закрыта/);
+    assert.match(telegramMessages[2], /цены и даты последнего закрытия .* могут повторяться/);
+    assert.match(telegramMessages[2], /это штатно, не ошибка/);
+    assert.equal(digestAttempts[4].outcome, 'sent');
+    assert.equal(countCalls, 3);
+    assert.equal(healthcheckPings.length, 5);
+
+    nowMs = NativeDate.parse('2026-11-26T08:12:00.000Z'); // restore weekday clock for future-date validation
     cachedAssetRowsOverride = [
       { id: 'brent', price: '70.25', updated_at: new NativeDate(nowMs - 30 * 60 * 1000).toISOString(), as_of: '2026-11-26' },
       { id: 'gold', price: '4000', updated_at: new NativeDate(nowMs - 30 * 60 * 1000).toISOString(), as_of: '2026-11-26' },
@@ -389,10 +426,10 @@ test('digest gate uses Moscow time and date, retries pending same-day rows, and 
     const invalidTimestampResponse = await handler(request());
     assert.equal(invalidTimestampResponse.status, 503);
     assert.match((await invalidTimestampResponse.json()).error, /Invalid sp500 as_of/);
-    assert.equal(telegramMessages.length, 2, 'timestamp validation failure must not send an alert or digest');
-    assert.equal(digestAttempts[4].outcome, 'skipped', 'asset validation failures count as skipped digest attempts');
-    assert.match(digestAttempts[4].reason, /http_503: Invalid sp500 as_of/);
-    assert.equal(healthcheckPings.length, 4, 'invalid source data returns 503 and does not add a success or /fail ping');
+    assert.equal(telegramMessages.length, 3, 'timestamp validation failure must not send an alert or digest');
+    assert.equal(digestAttempts[5].outcome, 'skipped', 'asset validation failures count as skipped digest attempts');
+    assert.match(digestAttempts[5].reason, /http_503: Invalid sp500 as_of/);
+    assert.equal(healthcheckPings.length, 5, 'invalid source data returns 503 and does not add a success or /fail ping');
 
     failCachedAssets = true;
     const databaseFailure = await handler(request());
@@ -401,7 +438,7 @@ test('digest gate uses Moscow time and date, retries pending same-day rows, and 
     healthcheckUrl = '';
     const databaseFailureWithoutMonitor = await handler(request());
     assert.equal(databaseFailureWithoutMonitor.status, 500);
-    assert.equal(healthcheckPings.length, 5, 'an unset optional URL is silently skipped');
+    assert.equal(healthcheckPings.length, 6, 'an unset optional URL is silently skipped');
   } finally {
     delete globalThis.__scheduledJobRunnerHandler;
     if (previousDeno === undefined) delete globalThis.Deno;
