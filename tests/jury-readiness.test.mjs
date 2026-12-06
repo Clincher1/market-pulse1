@@ -103,8 +103,8 @@ test('about page contains the shared methodology in source HTML, not only in Rea
       for (const text of section.paragraphs) assert.ok(node.textContent.includes(text));
       for (const link of section.links) assert.ok([...node.querySelectorAll('a')].some(a => a.href === link.url && a.textContent === link.label));
     }
-    assert.ok(doc.querySelector('main').textContent.includes('00:10, 06:10, 12:10 и 18:10 UTC'));
-    assert.ok(doc.querySelector('main').textContent.includes('03:10, 09:10, 15:10 и 21:10 МСК'));
+    assert.ok(doc.querySelector('main').textContent.includes('каждые 30 минут'));
+    assert.ok(!doc.querySelector('main').textContent.includes('00:10, 06:10, 12:10 и 18:10 UTC'));
     assert.ok(doc.querySelector('main').textContent.includes('(последнее значение / предыдущее значение − 1) × 100 %'));
     assert.ok(doc.querySelector('main').textContent.includes('exportedAt'));
     const react = await read('src/components/AboutProject.tsx');

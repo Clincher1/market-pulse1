@@ -7,7 +7,7 @@
 описаны в [SNAPSHOT-APP-PUSH.md](SNAPSHOT-APP-PUSH.md).
 
 `.github/workflows/update-static-snapshot.yml` после слияния в `main` запускается
-ежедневно в **06:10 UTC / 09:10 Москвы**, а также вручную через `workflow_dispatch`.
+**каждые 30 минут** (`*/30 * * * *` с 27.11.2026), а также вручную через `workflow_dispatch`.
 GitHub может задерживать плановый запуск. Ручной запуск допускает обновление только
 с ветки `main`.
 
