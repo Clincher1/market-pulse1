@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { moscowClock, observationLabel, observationLagDays, observationLagLabel, freshnessTone } from '../src/lib/asOf.ts';
+import { moscowClock, observationLabel, observationLagDays, observationLagLabel, freshnessTone, isGoldSpotMarketClosed } from '../src/lib/asOf.ts';
 
 /**
  * Подпись к цене — единственное место, где сайт говорит, НА КАКОЙ МОМЕНТ
@@ -74,4 +74,40 @@ test('Yahoo lag label names calendar lag and stays blank for unknown dates', () 
   );
   assert.equal(observationLagLabel(null, now), '');
   assert.equal(observationLagLabel('мусор', now), '');
+});
+
+
+test('gold spot session follows the published New York daily and weekend schedule', () => {
+  assert.equal(isGoldSpotMarketClosed(new Date('2026-12-04T21:59:00Z')), false);
+  assert.equal(isGoldSpotMarketClosed(new Date('2026-12-04T22:00:00Z')), true);
+  assert.equal(isGoldSpotMarketClosed(new Date('2026-12-05T16:00:00Z')), true);
+  assert.equal(isGoldSpotMarketClosed(new Date('2026-12-06T22:59:00Z')), true);
+  assert.equal(isGoldSpotMarketClosed(new Date('2026-12-06T23:00:00Z')), false);
+});
+
+test('gold spot daily maintenance break is handled in New York time', () => {
+  assert.equal(isGoldSpotMarketClosed(new Date('2026-12-07T21:59:00Z')), false);
+  assert.equal(isGoldSpotMarketClosed(new Date('2026-12-07T22:00:00Z')), true);
+  assert.equal(isGoldSpotMarketClosed(new Date('2026-12-07T22:59:00Z')), true);
+  assert.equal(isGoldSpotMarketClosed(new Date('2026-12-07T23:00:00Z')), false);
+});
+
+test('gold spot session schedule follows EST/EDT daylight-saving transitions', () => {
+  assert.equal(isGoldSpotMarketClosed(new Date('2026-03-08T21:59:00Z')), true);
+  assert.equal(isGoldSpotMarketClosed(new Date('2026-03-08T22:00:00Z')), false);
+  assert.equal(isGoldSpotMarketClosed(new Date('2026-11-01T22:59:00Z')), true);
+  assert.equal(isGoldSpotMarketClosed(new Date('2026-11-01T23:00:00Z')), false);
+});
+
+test('verified old gold quote is closed rather than stale only during scheduled closure', () => {
+  const quote = '2026-12-04T22:08:00Z';
+  const weekend = new Date('2026-12-06T06:10:00Z');
+  assert.equal(freshnessTone(quote, weekend, 180), 'stale');
+  assert.equal(freshnessTone(quote, weekend, 180, true), 'closed');
+  assert.equal(freshnessTone(quote, new Date('2026-12-07T06:10:00Z'), 180, false), 'stale');
+  assert.equal(freshnessTone(null, weekend, 180, true), 'closed');
+});
+
+test('gold spot market session is unknown for invalid dates', () => {
+  assert.equal(isGoldSpotMarketClosed(new Date(Number.NaN)), null);
 });
