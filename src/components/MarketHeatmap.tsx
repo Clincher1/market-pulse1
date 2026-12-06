@@ -18,9 +18,10 @@ import ExpandHint from "./ExpandHint";
 import CopyQuoteButton from './CopyQuoteButton';
 import DownloadChartCsvButton from './DownloadChartCsvButton';
 import {
-  fetchAssetPriceHistory,
+  fetchAssetPriceHistoryResult,
   type AssetHistoryPoint,
   type AssetPriceHistory,
+  type AssetPriceHistoryResult,
 } from "@/data/assetPriceHistory";
 
 /**
@@ -44,8 +45,8 @@ const SATURATION_CAPS: Record<string, number> = {
 
 /**
  * Горизонты цвета плиток. Интервалы считаются в сохранённых наблюдениях
- * источника (дневных закрытиях), а не в календарных днях: дневное закрытие
- * приходит позже календарного дня, и подпись обязана это честно отражать.
+ * источника, а не в календарных днях: cadence зависит от ряда и не означает
+ * поток котировок или официальный close.
  */
 const HORIZON_OPTIONS = [
   { id: "day", label: "День", accusative: "день", intervals: 1 },
@@ -148,6 +149,19 @@ function tileColor(change: number, cap: number, paletteId: PaletteId): string {
     Math.round(channel + (target[index] - channel) * amount),
   );
   return `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
+}
+
+function historyObservationLabel(
+  assetId: string,
+  type: AssetHistoryPoint["observationType"],
+): string {
+  if (type === "daily_close") return "Дневное закрытие";
+  if (type === "latest_observation") {
+    return assetId === "gold"
+      ? "Последнее наблюдение · не официальный close"
+      : "Последнее наблюдение";
+  }
+  return "Дневное значение";
 }
 
 function observationsWord(n: number): string {
@@ -726,7 +740,7 @@ function AssetChart({
               {formatValue(active.value)}
               <span className="ml-[var(--space-1)] font-semibold text-text-secondary">
                 {activeOffset === 0
-                  ? "последнее закрытие"
+                  ? "последнее наблюдение"
                   : `${activeOffset} ${daysWord(activeOffset)} назад`}
               </span>
             </div>
@@ -1002,7 +1016,7 @@ function AssetPanel({
     useState<HistoryRangeDays>(90);
   const [historyState, setHistoryState] = useState<{
     assetId: string;
-    status: "loading" | "ready" | "error";
+    status: "loading" | AssetPriceHistoryResult["status"];
     history: AssetPriceHistory | null;
   }>({ assetId: asset.id, status: "loading", history: null });
 
@@ -1010,26 +1024,24 @@ function AssetPanel({
     let cancelled = false;
     setHistoryRangeDays(90);
     setHistoryState({ assetId: asset.id, status: "loading", history: null });
-    // Gold uses exactly the tile's new-source cache; never a second, divergent history.
-    const goldPoints = (asset.sparkDates ?? []).map((date, index) => ({ date, value: asset.sparkline[index] }));
-    const request = asset.id === 'gold'
-      ? Promise.resolve(goldPoints.length >= 2 ? {
-          assetId: asset.id, instrumentId: 'gold_api_xau_observed_daily', provider: 'gold-api.com · наши наблюдения UTC',
-          providerSymbol: 'XAU', points: goldPoints, unfinishedDayExcluded: true,
-        } : null)
-      : fetchAssetPriceHistory(asset.id);
-    request.then((history) => {
+    // Pin Gold history to the provider that currently supplies the live tile.
+    const preferredGoldInstrumentId = asset.id === "gold"
+      ? asset.sourceLabel?.includes("GoldPrice.dev")
+        ? "gold_goldprice_xau_spot_daily"
+        : "gold_api_xau_observed_daily"
+      : undefined;
+    fetchAssetPriceHistoryResult(asset.id, preferredGoldInstrumentId).then((result) => {
       if (cancelled) return;
       setHistoryState({
         assetId: asset.id,
-        status: history ? "ready" : "error",
-        history,
+        status: result.status,
+        history: result.status === "ready" ? result.history : null,
       });
     });
     return () => {
       cancelled = true;
     };
-  }, [asset.id, asset.sparkDates, asset.sparkline]);
+  }, [asset.id, asset.sourceLabel]);
 
   const history =
     historyState.assetId === asset.id && historyState.status === "ready"
@@ -1038,6 +1050,9 @@ function AssetPanel({
   const historyLoading =
     historyState.assetId !== asset.id || historyState.status === "loading";
   const historyPoints = history?.points ?? [];
+  const hasMixedGoldObservationTypes = asset.id === "gold" &&
+    historyPoints.some((point) => point.observationType === "daily_close") &&
+    historyPoints.some((point) => point.observationType === "latest_observation");
   const lastHistoryPoint = historyPoints[historyPoints.length - 1] ?? null;
   const historyDomainEndMs = lastHistoryPoint
     ? dateMs(lastHistoryPoint.date)
@@ -1192,6 +1207,9 @@ function AssetPanel({
                     {formatDateLong(lastHistoryPoint.date)}
                   </time>{" "}
                   ({observationLagLabel(lastHistoryPoint.date)}).
+                  {hasMixedGoldObservationTypes
+                    ? " В ряду есть закрытые бары /v1/bars и последние наблюдения /v1/prices; последние не являются официальным close."
+                    : ""}
                 </p>
               </div>
               <div
@@ -1249,14 +1267,32 @@ function AssetPanel({
               </p>
             )}
           </div>
-        ) : asset.id === 'gold' ? (
-          <p className="text-sm text-text-secondary">История gold-api.com накапливается с момента перехода. Для линии нужны два завершённых UTC-дня; прошлые значения не подставляются.</p>
+        ) : asset.id === "gold" && historyState.status === "insufficient_history" ? (
+          <p className="text-sm text-text-secondary">
+            История {meta?.provider ?? "источника"} накапливается. Для датированного графика нужны минимум два завершённых наблюдения; прошлые значения не подставляются.
+          </p>
+        ) : asset.id === "gold" && historyState.status === "load_error" ? (
+          <p className="text-sm text-amber-800">
+            Не удалось загрузить датированную историю {meta?.provider ?? "источника"}. Текущая цена остаётся доступной отдельно; ошибка истории не означает ошибку котировки.
+          </p>
         ) : (
-          <AssetChart
-            values={points}
-            highlightIndex={highlightIndex}
-            highlightLabel={`${horizon.label.toLowerCase()}: последние ${selectedIntervals} ${observationsWord(selectedIntervals)}`}
-          />
+          <>
+            <AssetChart
+              values={points}
+              highlightIndex={highlightIndex}
+              highlightLabel={`${horizon.label.toLowerCase()}: последние ${selectedIntervals} ${observationsWord(selectedIntervals)}`}
+            />
+            {historyState.status === "insufficient_history" && (
+              <p className="mt-[var(--space-1)] text-xs leading-relaxed text-text-secondary">
+                Датированной истории пока недостаточно для графика. Мини-линия выше использует только доступные значения кэша без календарных дат.
+              </p>
+            )}
+            {historyState.status === "load_error" && (
+              <p className="mt-[var(--space-1)] text-xs leading-relaxed text-amber-800">
+                Не удалось загрузить датированную историю. Мини-линия показывает только доступные значения кэша без календарных дат.
+              </p>
+            )}
+          </>
         )}
       </div>
 
@@ -1378,7 +1414,10 @@ function AssetPanel({
                     Дата
                   </th>
                   <th scope="col" className="py-[var(--space-1)] pr-[var(--space-1)] font-bold">
-                    Наблюдение
+                    Значение
+                  </th>
+                  <th scope="col" className="py-[var(--space-1)] pr-[var(--space-1)] font-bold">
+                    Тип
                   </th>
                   <th scope="col" className="py-[var(--space-1)] font-bold">
                     К предыдущему
@@ -1393,6 +1432,9 @@ function AssetPanel({
                     </td>
                     <td className="py-[var(--space-1)] pr-[var(--space-1)] font-bold text-text-primary">
                       {formatValue(point.value)}
+                    </td>
+                    <td className="py-[var(--space-1)] pr-[var(--space-1)] text-text-secondary">
+                      {historyObservationLabel(asset.id, point.observationType)}
                     </td>
                     <td
                       className={`py-[var(--space-1)] font-bold ${
@@ -1448,7 +1490,7 @@ function AssetPanel({
                 />
               </div>
               <p className="mt-[var(--space-1)] text-xs leading-relaxed text-text-secondary">
-                Это факт по сохранённым закрытиям: где цена стоит внутри своего
+                Это факт по сохранённым наблюдениям: где цена стоит внутри своего
                 окна. Ожиданий и рекомендаций здесь нет — выдача прогнозов
                 остановлена 31 октября 2026 года.
               </p>
@@ -1498,7 +1540,7 @@ function AssetPanel({
             </p>
           )}
           <p className="mt-[var(--space-2)] text-xs leading-relaxed text-text-secondary">
-            Это дневные закрытия, а не поток котировок в реальном времени.
+            Это дневные значения источника, а не поток котировок в реальном времени. Тип каждой точки указан в таблице и CSV.
           </p>
         </section>
       </div>

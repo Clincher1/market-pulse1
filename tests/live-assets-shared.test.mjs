@@ -51,6 +51,37 @@ test('one refresh updates every displayed asset block, not only the clicked bloc
   assert.equal(views.ticker.assets, views.tiles.assets);
 });
 
+test('valid silver, platinum and palladium quotes remain live without a sparkline', async () => {
+  const metals = [
+    { id: 'silver', name: 'Silver', price: '$46.35', change: null, sparkline: [], sparkDates: [], asOf: '2026-12-05T08:09:45Z', sourceLabel: 'gold-api.com' },
+    { id: 'platinum', name: 'Platinum', price: '$1,378.90', change: null, sparkline: [], sparkDates: [], asOf: '2026-12-05T08:09:49Z', sourceLabel: 'gold-api.com' },
+    { id: 'palladium', name: 'Palladium', price: '$966.50', change: null, sparkline: [], sparkDates: [], asOf: '2026-12-05T08:09:48Z', sourceLabel: 'gold-api.com' },
+  ];
+  globalThis.__assetRead = async () => [...row('$101'), ...metals];
+  await mount();
+  for (const metal of metals) {
+    const live = views.ticker.assets.find(asset => asset.id === metal.id);
+    assert.ok(live, metal.id + ' must remain in the live snapshot');
+    assert.equal(live.price, metal.price);
+    assert.deepEqual(live.sparkline, []);
+    assert.equal(live.change, null);
+    assert.ok(!views.ticker.fallbackAssetIds.includes(metal.id));
+  }
+});
+
+test('invalid live prices still use a fallback instead of being shown', async () => {
+  globalThis.__assetRead = async () => [
+    ...row('$101'),
+    { id: 'silver', name: 'Silver', price: 'NaN', change: null, sparkline: [], sparkDates: [], asOf: null },
+    { id: 'platinum', name: 'Platinum', price: '−1.00', change: null, sparkline: [], sparkDates: [], asOf: null },
+  ];
+  await mount();
+  assert.ok(views.ticker.fallbackAssetIds.includes('silver'));
+  assert.ok(views.ticker.fallbackAssetIds.includes('platinum'));
+  assert.notEqual(views.ticker.assets.find(asset => asset.id === 'silver')?.price, 'NaN');
+  assert.notEqual(views.ticker.assets.find(asset => asset.id === 'platinum')?.price, '−1.00');
+});
+
 test('simultaneous initial loads and refreshes share a request and failure state', async () => {
   let calls = 0, finish;
   globalThis.__assetRead = () => { calls++; return new Promise(resolve => { finish = resolve; }); };

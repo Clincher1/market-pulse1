@@ -16,10 +16,30 @@ await build({
   external: ['react', 'react-dom'], alias: { '@': './src' }, logLevel: 'silent',
   plugins: [{ name: 'no-remote-history', setup(builder) {
     builder.onResolve({ filter: /data\/assetPriceHistory$/ }, () => ({ path: 'history', namespace: 'fixture' }));
-    builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export async function fetchAssetPriceHistory() { return null; }' }));
+    builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export async function fetchAssetPriceHistory() { return null; } export async function fetchAssetPriceHistoryResult() { return { status: "insufficient_history" }; }' }));
   } }],
 });
 const MarketHeatmap = createRequire(import.meta.url)(output).default;
+
+test('a valid precious-metal quote is visible without dated history', () => {
+  const html = renderToStaticMarkup(React.createElement(MarketHeatmap, {
+    loading: false,
+    fallbackAssetIds: [],
+    assets: [{
+      id: 'silver', name: 'Silver', price: '$46.35', change: null,
+      sparkline: [], sparkDates: [], asOf: '2026-12-05T08:09:45Z',
+      sourceLabel: 'gold-api.com',
+    }],
+  }));
+  const dom = new JSDOM(html);
+  const tile = [...dom.window.document.querySelectorAll('button')]
+    .find(button => button.textContent.includes('Silver'));
+  assert.ok(tile);
+  assert.match(tile.textContent, /46,35|46\.35/);
+  assert.match(tile.textContent, /—/);
+  assert.doesNotMatch(tile.textContent, /нет свежей цены/);
+  dom.window.close();
+});
 
 function contrastAgainstLightText(background) {
   const match = background.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/);
