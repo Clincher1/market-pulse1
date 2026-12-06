@@ -10,7 +10,7 @@ await mkdir('.local/chart-csv-tests', { recursive: true });
 await build({ entryPoints: ['src/components/MarketHeatmap.tsx', 'src/lib/chartCsv.ts'], outdir: '.local/chart-csv-tests', bundle: true, platform: 'node', format: 'cjs', outExtension: { '.js': '.cjs' }, jsx: 'automatic', external: ['react', 'react-dom'], alias: { '@': './src' }, logLevel: 'silent',
   plugins: [{ name: 'public-history', setup(b) {
     b.onResolve({ filter: /data\/assetPriceHistory$/ }, () => ({ path: 'history', namespace: 'fixture' }));
-    b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export async function fetchAssetPriceHistory() { return globalThis.__csvHistory; }' }));
+    b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export async function fetchAssetPriceHistory() { return globalThis.__csvHistory; } export async function fetchAssetPriceHistoryResult() { return globalThis.__csvHistory ? { status: "ready", history: globalThis.__csvHistory } : { status: "insufficient_history" }; }' }));
   } }],
 });
 const require = createRequire(import.meta.url);
@@ -46,10 +46,35 @@ test('CSV quotes delimiters/newlines and guards spreadsheet formulas in provider
   assert.ok(csv.text.includes('"\' \t+SUM(1,2)"'));
   assert.ok(csv.text.includes('"symbol;""quoted""\nnext"'));
 });
-test('gold export identifies own UTC observations, never official closes', () => {
-  const csv = buildChartCsv({ ...input, assetId: 'gold', assetName: 'Золото', history: { ...history, assetId: 'gold', instrumentId: 'gold_api_xau_observed_daily', provider: 'gold-api.com · наши наблюдения UTC', providerSymbol: 'XAU' } });
+test('Gold-API export identifies UTC observations and never official closes', () => {
+  const goldHistory = { ...history, assetId: 'gold', instrumentId: 'gold_api_xau_observed_daily', provider: 'gold-api', providerSymbol: 'XAU' };
+  const csv = buildChartCsv({ ...input, assetId: 'gold', assetName: 'Золото', sourceUrl: 'https://gold-api.com', history: goldHistory });
   assert.match(csv.text, /не официальный close/);
   assert.match(csv.text, /тройскую унцию/);
+  assert.match(csv.text, /Последнее наблюдение/);
+});
+
+test('GoldPrice.dev export preserves bar closes and separate latest observations per point', () => {
+  const points = [
+    { date: '2026-12-03', value: 3610.2, observationType: 'daily_close', sourceUrl: 'https://api.goldprice.dev/v1/bars?symbol=XAU-USD-SPOT' },
+    { date: '2026-12-04', value: 3612.4, observationType: 'latest_observation', sourceUrl: 'https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT' },
+  ];
+  const goldHistory = {
+    assetId: 'gold', instrumentId: 'gold_goldprice_xau_spot_daily',
+    provider: 'goldprice.dev', providerSymbol: 'XAU-USD-SPOT',
+    points, unfinishedDayExcluded: true,
+  };
+  const csv = buildChartCsv({
+    assetId: 'gold', assetName: 'Золото', sourceUrl: 'https://goldprice.dev/',
+    history: goldHistory, points,
+  });
+  assert.ok(csv);
+  assert.match(csv.text, /Дневное закрытие/);
+  assert.match(csv.text, /Последнее наблюдение \(не официальный close\)/);
+  assert.match(csv.text, /api\.goldprice\.dev\/v1\/bars/);
+  assert.match(csv.text, /api\.goldprice\.dev\/v1\/prices/);
+  assert.match(csv.text, /gold_goldprice_xau_spot_daily/);
+  assert.doesNotMatch(csv.text, /gold-api\.com/);
 });
 let root, dom;
 const originalCreateUrl = URL.createObjectURL;

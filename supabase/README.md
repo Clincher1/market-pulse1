@@ -26,6 +26,13 @@ migrations live here.
 5. Preserve historical records. A UI removal does not authorize deleting a table, archive,
    forecast, outcome or source record.
 
+Migrations that define writer functions can be executed locally before they are applied:
+`tests/precious-metals-retrieval-timestamps.test.mjs` replays the real migration files in an
+in-process PostgreSQL (`@electric-sql/pglite`, a dev dependency) and calls the RPCs, so a
+wrong column, a lost `ON CONFLICT` target, a stale quote overwriting a newer one or a widened
+`EXECUTE` grant fails `npm test` instead of production. Apply the same pattern when another
+migration changes RPC behaviour; do not replace it with a hand-written fixture.
+
 ## Access and deployment cautions
 
 - Browser clients use only the public publishable/anon key and must remain read-only under RLS

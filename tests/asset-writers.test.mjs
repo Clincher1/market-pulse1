@@ -172,6 +172,42 @@ test('platinum and palladium writers keep independent XPT/XPD observations', asy
   assert.ok(!calls.some(([url]) => url.includes('/history/') || url.includes('/ohlc/')));
 });
 
+test('a failed observation RPC does not hide the history that is already stored', async (t) => {
+  const previousDeno = globalThis.Deno;
+  globalThis.Deno = { env: { get: key => key === 'SUPABASE_SERVICE_ROLE_KEY' ? 'fixture-service' : undefined } };
+  t.after(() => { globalThis.Deno = previousDeno; });
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    const target = String(url);
+    calls.push([target, init.method || 'GET']);
+    if (target.includes('/api/gold-api?symbol=XAG')) {
+      return Response.json({ symbol: 'XAG', currency: 'USD', price: 46.3535, updatedAt: '2026-12-05T05:18:45Z' });
+    }
+    if (target.includes('/rpc/record_silver_observation')) {
+      return new Response('{"code":"PT502","message":"upstream write timeout"}', { status: 500 });
+    }
+    if (target.includes('/asset_price_snapshots_v2')) {
+      return Response.json([
+        { instrument_id: 'gold_api_xag_observed_daily', observation_date: '2026-12-04', price: 46 },
+        { instrument_id: 'gold_api_xag_observed_daily', observation_date: '2026-12-03', price: 45.5 },
+      ]);
+    }
+    throw new Error('Unexpected request: ' + target);
+  });
+
+  const result = await fetchSilver('2026-12-05T05:18:46Z', true);
+
+  assert.ok(calls.some(([url, method]) => url.includes('/rpc/record_silver_observation') && method === 'POST'));
+  assert.ok(calls.some(([url]) => url.includes('/asset_price_snapshots_v2')), 'history is read even when the write failed');
+  assert.equal(result.row.price, '$46.35');
+  assert.equal(result.row.change, 0.7685);
+  assert.deepEqual(result.row.spark_dates, ['2026-12-03', '2026-12-04']);
+  assert.deepEqual(result.row.sparkline, [45.5, 46]);
+  assert.equal(result.meta.points, 2);
+  assert.match(result.meta.history_error, /запись наблюдения: Supabase REST 500/);
+  assert.doesNotMatch(result.meta.history_error, /история наблюдений/);
+});
+
 after(() => rm(directory, { recursive: true, force: true }));
 
 
