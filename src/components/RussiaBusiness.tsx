@@ -16,6 +16,7 @@ import OfzCurve from './OfzCurve';
 import RussiaHistory from './RussiaHistory';
 import { SectionThemeBadge } from './sectionThemes';
 import FreshnessDot from './FreshnessDot';
+import { CBR_OFFICIAL_DAILY_RATE_IDS, cbrNoPublicationExpected } from '@/lib/asOf';
 import { formatPercent as formatPercentShared } from '@/lib/percent';
 import { startPolling } from '@/lib/polling';
 import { buildMoneySpreads } from '@/lib/spreads';
@@ -97,7 +98,7 @@ function formatMoscowDateTime(value: string | undefined): string {
   return (value && formatObservationTimestamp(value)) || 'время публикации не указано';
 }
 
-function MarketTile({ indicator }: { indicator: RussiaMarketIndicator }) {
+export function MarketTile({ indicator }: { indicator: RussiaMarketIndicator }) {
   // У ставок процент от процента читался бы как «ставка выросла на 0,36 %»,
   // поэтому для них показывается разница в процентных пунктах с датой
   // предыдущего опубликованного значения.
@@ -105,8 +106,11 @@ function MarketTile({ indicator }: { indicator: RussiaMarketIndicator }) {
   const isIndex = indicator.id === 'imoex' || indicator.id === 'rgbi';
   // У золота база та же, что у индексов, — закрытие предыдущей сессии Мосбиржи,
   // и её дату тоже нужно печатать рядом: субботняя сделка иначе читалась бы
-  // как движение за сутки.
-  const hasCloseBase = isIndex || indicator.id === 'gold-moex';
+  // как движение за сутки. У официальных курсов ЦБ база — предыдущая
+  // опубликованная дата ряда ЦБ (через выходную это не «вчера»), поэтому
+  // рядом с процентом печатается и она.
+  const officialDailyRate = CBR_OFFICIAL_DAILY_RATE_IDS.has(indicator.id);
+  const hasCloseBase = isIndex || indicator.id === 'gold-moex' || officialDailyRate;
   const changeClass = change > 0
     ? 'text-positive'
     : change < 0
@@ -177,7 +181,7 @@ function MarketTile({ indicator }: { indicator: RussiaMarketIndicator }) {
         ) : null}
       </div>
       <div className="mb-[var(--space-2)] mt-[var(--space-2)] border-t border-slate-200 pt-[var(--space-1)] text-[11px] leading-relaxed text-text-secondary">
-        <div className="market-source"><FreshnessDot asOf={indicator.asOf} /><span className="font-bold text-slate-700">{indicator.provider}</span> · {formatAsOf(indicator)}</div>
+        <div className="market-source"><FreshnessDot asOf={indicator.asOf} sourceClosed={officialDailyRate && cbrNoPublicationExpected(indicator.asOf)} /><span className="font-bold text-slate-700">{indicator.provider}</span> · {formatAsOf(indicator)}</div>
         <div className="mt-[var(--space-1)]">{indicator.basis}</div>
       </div>
       <span
