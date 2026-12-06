@@ -9,7 +9,7 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
-import { freshnessTone, moscowClock, observationLabel, observationLagLabel, quoteTimestampUnverified } from "@/lib/asOf";
+import { freshnessTone, isGoldSpotMarketClosed, moscowClock, observationLabel, observationLagLabel, quoteTimestampUnverified } from "@/lib/asOf";
 import FreshnessDot from "./FreshnessDot";
 import { formatCapPercent, formatPercent } from "@/lib/percent";
 import { formatPriceText } from "@/lib/price";
@@ -413,6 +413,9 @@ function HeatTile({
   // Match the quote-age budgets used by the backend data contract.
   const quoteMaxAgeMinutes = ["gold", "silver", "platinum", "palladium"].includes(asset.id) ? 180 : asset.id === "btc" ? 120 : undefined;
   const quoteReferenceTime = new Date(requestTimeMs ?? Date.now());
+  const goldMarketClosed = asset.id === "gold"
+    ? isGoldSpotMarketClosed(quoteReferenceTime)
+    : false;
   const quoteTimeUnverified = quoteMaxAgeMinutes !== undefined && quoteTimestampUnverified(
     asset.asOf,
     quoteReferenceTime,
@@ -421,6 +424,7 @@ function HeatTile({
     asset.asOf,
     quoteReferenceTime,
     quoteMaxAgeMinutes,
+    goldMarketClosed === true,
   ) === "stale";
   const provider = asset.sourceLabel || ASSET_SOURCE_META[asset.id]?.provider || '';
   const goldpriceAttribution = asset.id === 'gold' && provider.includes('GoldPrice.dev');
@@ -439,6 +443,7 @@ function HeatTile({
     "Площадь плитки одинакова для всех активов и ничего не кодирует. " +
     "Нажмите на плитку, чтобы развернуть график, статистику периода, диапазон сохранённых значений и источник данных." +
     (yahooLag ? ` Дата Yahoo: ${yahooLag}.` : "") +
+    (goldMarketClosed === true ? " Рынок золота закрыт по расписанию; показана последняя известная котировка." : "") +
     (quoteTimeUnverified ? " Внимание: время котировки не подтверждено (отсутствует, некорректно или находится в будущем)." : quoteStale ? " Внимание: момент котировки старше допустимого интервала." : "") +
     (isFallback
       ? " Внимание: свежая цена для этой плитки не получена, поэтому цена и изменение не показаны."
@@ -473,13 +478,13 @@ function HeatTile({
             {asset.name}
           </span>
           <div className="flex items-center gap-[var(--space-1)]">
-            {(isBrentStale || quoteStale || quoteTimeUnverified) && (
+            {(isBrentStale || quoteStale || quoteTimeUnverified || goldMarketClosed === true) && (
               <span
-                data-testid={quoteTimeUnverified ? "quote-time-unverified-status" : quoteStale ? "quote-stale-status" : "brent-stale-status"}
+                data-testid={quoteTimeUnverified ? "quote-time-unverified-status" : goldMarketClosed === true ? "gold-market-closed-status" : quoteStale ? "quote-stale-status" : "brent-stale-status"}
                 role="status"
                 className="rounded-full border border-amber-200 bg-amber-50 px-[var(--space-1)] py-[var(--space-1)] text-[10px] font-black uppercase tracking-wider text-amber-900"
               >
-                {quoteTimeUnverified ? "Время не подтверждено" : quoteStale ? "Цена устарела" : "Stale"}
+                {quoteTimeUnverified ? "Время не подтверждено" : goldMarketClosed === true ? "Рынок закрыт" : quoteStale ? "Цена устарела" : "Stale"}
               </span>
             )}
             <DirectionIcon
@@ -511,7 +516,7 @@ function HeatTile({
 
         {!isFallback && (
           <div className="mt-[var(--space-1)] flex flex-wrap items-center gap-x-[var(--space-1)] gap-y-[var(--space-1)] text-[11px] font-medium text-text-muted">
-            <FreshnessDot asOf={asset.asOf} maxAgeMinutes={quoteMaxAgeMinutes} />
+            <FreshnessDot asOf={asset.asOf} maxAgeMinutes={quoteMaxAgeMinutes} marketClosed={goldMarketClosed === true} />
             {goldpriceAttribution ? (
               // Видимая ссылка на goldprice.dev рядом с котировкой — условие
               // коммерческого показа на бесплатном тарифе GoldPrice.dev.

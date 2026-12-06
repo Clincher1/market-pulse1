@@ -60,6 +60,31 @@ export function observationLabel(asOf?: string | null): string {
 
 const DAY_MS = 86_400_000;
 
+/** GoldPrice.dev XAU/USD spot session in New York time. Holidays are not modeled. */
+export function isGoldSpotMarketClosed(now = new Date()): boolean | null {
+  if (!Number.isFinite(now.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', weekday: 'short', hour: '2-digit',
+      minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(now);
+    const part = (type: string) => parts.find((item) => item.type === type)?.value ?? '';
+    const weekday = part('weekday');
+    const hour = Number(part('hour'));
+    const minute = Number(part('minute'));
+    if (!['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].includes(weekday) ||
+        !Number.isInteger(hour) || hour < 0 || hour > 23 ||
+        !Number.isInteger(minute) || minute < 0 || minute > 59) return null;
+    const minutes = hour * 60 + minute;
+    if (weekday === 'Sat') return true;
+    if (weekday === 'Sun') return minutes < 18 * 60;
+    if (weekday === 'Fri') return minutes >= 17 * 60;
+    return minutes >= 17 * 60 && minutes < 18 * 60;
+  } catch {
+    return null;
+  }
+}
+
 function moscowDateKey(value: Date): string | null {
   if (Number.isNaN(value.getTime())) return null;
   const parts = (moscowDayFormatter ??= new Intl.DateTimeFormat('en-GB', {
@@ -128,6 +153,7 @@ export function freshnessTone(
   asOf?: string | null,
   now = new Date(),
   maxQuoteAgeMinutes?: number,
+  marketClosed = false,
 ): FreshnessTone {
   const label = observationLabel(asOf);
   // Date-only observations (daily closes and official rates) are judged by
@@ -145,6 +171,8 @@ export function freshnessTone(
       return 'closed';
     }
     if (quoteTimestampUnverified(asOf, now)) return 'closed';
+    // Keep a verified last quote distinct from stale data during scheduled closure.
+    if (marketClosed) return 'closed';
     const ageMs = now.getTime() - Date.parse(asOf.trim());
     return ageMs > maxQuoteAgeMinutes * 60_000 ? 'stale' : 'live';
   }
