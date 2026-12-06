@@ -41,8 +41,8 @@ test('the midnight blue treatment carries from the dashboard hero across the sit
     'the route legend sits with the orbit and does not collide with the hero copy');
   assert.match(css, /--bg-page:\s*#07162D;[\s\S]*?--card-bg:\s*#0D2140;/,
     'the site uses the same deep-navy palette as the dashboard hero');
-  assert.match(app, /<OverviewTopics \/>\s*<StaticMarketSnapshot \/>/,
-    'navigation cards appear immediately after the hero banner');
+  assert.match(app, /<StaticMarketSnapshot \/>\s*<OverviewTopics \/>/,
+    'real market values appear immediately after the hero banner, before the navigation cards');
 });
 
 test('hero brand mark is centered, unclipped, and pulses in sync with the primary CTA', () => {
