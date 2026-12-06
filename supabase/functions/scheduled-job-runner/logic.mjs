@@ -208,6 +208,11 @@ export function isWeekendDateKey(key) {
   return day === 0 || day === 6;
 }
 
+export function weekendMarketReminder(dateKey) {
+  if (!isWeekendDateKey(dateKey)) return null;
+  return 'ℹ️ На выходных часть бирж закрыта. Поэтому цены и даты последнего закрытия по таким рынкам могут повторяться до возобновления торгов. Утренний отчёт всё равно приходит каждый день — это штатно, не ошибка.';
+}
+
 export function shouldWarnForStagnation(digestDate, brentChange, goldChange) {
   if (isWeekendDateKey(digestDate)) return false;
   return brentChange !== null && goldChange !== null

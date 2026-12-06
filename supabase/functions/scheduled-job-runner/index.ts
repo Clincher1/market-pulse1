@@ -7,6 +7,7 @@ import {
   overallVerdict,
   percentChange,
   shouldWarnForStagnation,
+  weekendMarketReminder,
 } from "./logic.mjs";
 import { freshnessVerdict } from "../_shared/data-contract.ts";
 
@@ -268,12 +269,14 @@ function digestText(
       ? null
       : percentChange(verdicts[id].price ?? Number.NaN, previousAssets[id].price),
   ])) as Record<AssetId, number | null>;
+  const weekendReminder = weekendMarketReminder(today);
   const lines = [
     `📊 Market Pulse — ${formattedDate(today)}`,
     `• Brent: ${formattedPrice(rows.brent)}${formattedChange(changes.brent) ? ` (${formattedChange(changes.brent)})` : ""}`,
     `• S&P 500: ${formattedPrice(rows.sp500)}${formattedChange(changes.sp500) ? ` (${formattedChange(changes.sp500)})` : ""} (закрытие ${formattedDate(verdicts.sp500.asOf)})`,
     `• Золото: ${formattedPrice(rows.gold)}${formattedChange(changes.gold) ? ` (${formattedChange(changes.gold)})` : ""}`,
     freshnessText(verdicts),
+    ...(weekendReminder ? [weekendReminder] : []),
     `Планировщик дайджеста: ${runCounts.succeeded} ок, ${runCounts.failed} сбоев за 24ч.`,
     `Самопроверка: ${selfcheckCounts.succeeded} успешных запусков, ${selfcheckCounts.failed} с ошибками за 24ч.`,
   ];
