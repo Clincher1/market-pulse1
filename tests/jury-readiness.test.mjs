@@ -56,7 +56,11 @@ test('home HTML has complete, consistent metadata, source labels and a visible d
     for (const source of ['ECB', 'Yahoo Finance', 'gold-api.com']) assert.ok(doc.querySelector('main').textContent.includes(source));
     assert.match(doc.querySelector('footer').textContent, /не даёт инвестиционных рекомендаций/);
     assert.match(doc.querySelector('footer').textContent, /Данные могут поступать с задержкой/);
-    for (const row of snapshot.items) assert.ok([...doc.querySelectorAll('tbody a')].some(a => a.href === row.source.url && a.textContent === row.source.name));
+    // Пункт выбывшего S&P 500 (слот 2) может лежать в файле снимка до первой
+    // пересборки — в разметке главной его быть не должно.
+    const visibleItems = snapshot.items.filter(row => row.ticker !== '^GSPC');
+    for (const row of visibleItems) assert.ok([...doc.querySelectorAll('tbody a')].some(a => a.href === row.source.url && a.textContent === row.source.name));
+    assert.equal(doc.querySelector('main').textContent.includes('S&P 500'), false);
     dom.window.close();
   });
 });
@@ -70,11 +74,11 @@ test('snapshot Dataset JSON-LD matches HTML exactly, with original decimal strin
   assert.equal(dataset.dateModified, snapshot.exportedAt);
   assert.ok(dataset.description.includes('exportedAt'));
   assert.ok(dataset.description.includes('не инвестиционная рекомендация'));
-  assert.equal(dataset.hasPart.length, snapshot.items.length);
+  assert.equal(dataset.hasPart.length, snapshot.items.filter(row => row.ticker !== '^GSPC').length);
   assert.equal(dataset.url, `${origin}/#static-snapshot-title`);
   assert.ok(doc.getElementById(new URL(dataset.url).hash.slice(1)));
   const rows = [...doc.querySelectorAll('tbody tr')];
-  snapshot.items.forEach((row, i) => {
+  snapshot.items.filter(row => row.ticker !== '^GSPC').forEach((row, i) => {
     const data = dataset.hasPart[i];
     assert.equal(data['@type'], 'Dataset');
     assert.equal(data.identifier, row.ticker);

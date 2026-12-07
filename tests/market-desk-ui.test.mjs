@@ -27,7 +27,7 @@ await build({
 const require = createRequire(import.meta.url);
 const MarketDesk = require(output.pathname).default;
 const dates = ['2026-10-23', '2026-10-26', '2026-10-27'];
-const assets = ['usd-eur', 'sp500', 'brent', 'gold', 'btc'].map((id, index) => ({
+const assets = ['usd-eur', 'brent', 'gold', 'btc'].map((id, index) => ({
   id, name: id === 'brent' ? 'Brent (фьючерс)' : id,
   price: '$120', change: 999, sparkline: [100, 110, 120 + index], sparkDates: dates,
   sourceLabel: 'Fixture provider', asOf: '2026-10-27',
@@ -121,7 +121,7 @@ test('network failure shows no fabricated quotes; retry restores comparison and 
   assert.match(container.textContent, /Котировки не обновились/);
   assert.match(container.querySelector('.desk-price').textContent, /—/);
   assert.equal(container.querySelector('.desk-chart'), null);
-  assert.equal(container.querySelectorAll('input[type=checkbox]').length, 5);
+  assert.equal(container.querySelectorAll('input[type=checkbox]').length, 4);
   globalThis.__deskFixture.fail = false;
   await click(findButton('Обновить'));
   assert.ok(container.querySelector('.desk-chart'));

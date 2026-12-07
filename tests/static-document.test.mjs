@@ -73,7 +73,7 @@ test('built pages expose useful, distinct semantic HTML and working links withou
         const indexCss = await readFile(new URL('../src/index.css', import.meta.url), 'utf8');
         assert.match(indexCss, /\.initial-document__snapshot \.static-snapshot__date\s*\{\s*white-space:\s*nowrap;/);
       }
-      assert.equal(doc.querySelectorAll('.static-snapshot__chart').length, route === '' ? 3 : 0);
+      assert.equal(doc.querySelectorAll('.static-snapshot__chart').length, route === '' ? 2 : 0);
       for (const link of doc.querySelectorAll('a[href]')) {
         const href = link.getAttribute('href');
         if (href.startsWith('#')) assert.ok(doc.getElementById(href.slice(1)));
@@ -88,7 +88,7 @@ test('built pages expose useful, distinct semantic HTML and working links withou
       assert.equal(doc.querySelectorAll('script[type="module"][src]').length, 1);
       assert.equal(doc.querySelectorAll('script:not([src]):not([type="application/ld+json"])').length, 0);
       assert.equal(doc.querySelectorAll('[style], [hidden], noscript').length, 0);
-      assert.equal(doc.querySelectorAll('time').length, route === '' ? 7 : 0);
+      assert.equal(doc.querySelectorAll('time').length, route === '' ? 5 : 0);
       dom.window.close();
     }
   } finally { await rm(dir, { recursive: true, force: true }); }

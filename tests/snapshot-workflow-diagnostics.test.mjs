@@ -37,7 +37,7 @@ else if (command === 'fetch origin main') { out(e.MOCK_REMOTE_OUTPUT); process.e
 else if (command === 'rev-parse FETCH_HEAD') out(e.MOCK_REMOTE_SHA);
 else if (command === 'rev-parse HEAD') out(e.MOCK_LOCAL_SHA);
 else if (command === "config user.name Clincher1" || command === 'config user.email 88886535+Clincher1@users.noreply.github.com') {}
-else if (command === 'add -A -- data/snapshot.json public/snapshot-charts/brent.svg public/snapshot-charts/sp500.svg public/snapshot-charts/gold.svg') fs.writeFileSync(e.MOCK_ADDED, 'yes');
+else if (command === 'add -A -- data/snapshot.json public/snapshot-charts/brent.svg public/snapshot-charts/gold.svg') fs.writeFileSync(e.MOCK_ADDED, 'yes');
 else if (args[0] === 'commit' && args[1] === '-m' && args[2] === 'Refresh validated static market snapshot and charts') process.exit(Number(e.MOCK_COMMIT_EXIT || 0));
 else if (command === 'push origin HEAD:main') {
   fs.writeFileSync(e.MOCK_AUTH, JSON.stringify({count:e.GIT_CONFIG_COUNT,key:e.GIT_CONFIG_KEY_0,value:e.GIT_CONFIG_VALUE_0}));
@@ -148,7 +148,7 @@ test('fetch failure preserves exit code and withholds remote output', async () =
 test('commit stages only snapshot, reports local SHA, never pushes', async () => fixture({}, async run => {
   const r = await run(names[2]); assert.equal(r.status, 0);
   assert.match(r.summary, /local snapshot commit a{40}. Not yet pushed/);
-  assert.deepEqual(r.commands.filter(args => args[0] === 'add'), [['add', '-A', '--', 'data/snapshot.json', 'public/snapshot-charts/brent.svg', 'public/snapshot-charts/sp500.svg', 'public/snapshot-charts/gold.svg']]);
+  assert.deepEqual(r.commands.filter(args => args[0] === 'add'), [['add', '-A', '--', 'data/snapshot.json', 'public/snapshot-charts/brent.svg', 'public/snapshot-charts/gold.svg']]);
   assert.ok(!r.commands.some(args => args[0] === 'push'));
 }));
 for (const overrides of [

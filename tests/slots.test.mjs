@@ -28,10 +28,29 @@ test('у слота есть раздел, колонки и объяснени�
     assert.ok(slot.id.trim().length > 2, `слот ${slot.number}: пустой id`);
     assert.ok(slot.title.trim().length > 2, `слот ${slot.number}: пустой заголовок`);
     assert.ok(slot.section.trim().length > 2, `слот ${slot.number}: пустой раздел`);
+    if (slot.retired) {
+      // Выбывший слот: источников и зависимых колонок нет намеренно, номер занят навсегда.
+      assert.deepEqual(slot.columns, [], `слот ${slot.number}: у выбывшего слота не может быть зависимых колонок`);
+      assert.deepEqual(slot.sources, [], `слот ${slot.number}: у выбывшего слота не может быть источников`);
+      assert.equal(slot.canChoose, false, `слот ${slot.number}: выбывший слот не выбирается`);
+      assert.match(slot.note, /выбыл/i, `слот ${slot.number}: не сказано, что слот выбыл`);
+      continue;
+    }
     assert.ok(slot.columns.length > 0, `слот ${slot.number}: не сказано, какие колонки зависят`);
     assert.ok(slot.note.trim().length > 10, `слот ${slot.number}: не объяснено, почему так`);
     assert.ok(slot.sources.length > 0, `слот ${slot.number}: нет источника`);
   }
+});
+
+test('слот 2 (S&P 500) выбыл: номер занят, источников нет, выбрать ничего нельзя', () => {
+  const slot = slotByNumber(2);
+  assert.ok(slot);
+  assert.equal(slot.id, 'price.sp500');
+  assert.equal(slot.retired, true);
+  assert.deepEqual(slot.sources, []);
+  assert.equal(validateChoice(slot, 'yahoo').ok, false);
+  assert.deepEqual(effectiveSources(slot, [{ slot_id: 'price.sp500', source_id: 'yahoo', priority: 0, enabled: true }]), []);
+  assert.deepEqual(SLOTS.filter((item) => item.retired).map((item) => item.number), [2]);
 });
 
 test('id слотов уникальны и находятся по номеру и по ключу', () => {
@@ -122,7 +141,7 @@ test('источник знает, какие слоты от него зави�
     slotsForSource('moex').map((slot) => slot.number),
     [9, 10, 11, 15, 16, 18, 19],
   );
-  assert.deepEqual(slotsForSource('yahoo').map((slot) => slot.number), [1, 2]);
+  assert.deepEqual(slotsForSource('yahoo').map((slot) => slot.number), [1]);
   assert.ok(sourcesInUse().includes('cbr'));
 });
 
