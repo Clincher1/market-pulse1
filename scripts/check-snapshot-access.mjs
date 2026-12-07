@@ -65,8 +65,15 @@ try {
   const file = join(dir, 'snapshot.json');
   await writeFile(file, await readFile(new URL('../data/snapshot.json', import.meta.url)));
   const candidate = await updateSnapshot({ file, url: base.replace('/rest/v1/', ''), key });
-  if (candidate.items.length !== 3) throw new Error('Live candidate is incomplete');
-  console.log('PASS live updater: validated complete fresh export in temporary file; repository snapshot untouched');
+  // Публичный RPC по-прежнему отдаёт три строки, включая выбывший ряд S&P 500:
+  // изменить функцию может только миграция. Сборщик публикует две — строку
+  // sp500_yahoo_gspc он игнорирует, а любую другую лишнюю отвергает. Проверяем
+  // оба факта отдельно: «три в экспорте» и «две в публикации».
+  const published = candidate.items.map(item => item.ticker).sort().join(',');
+  if (candidate.items.length !== 2 || published !== 'BZ=F,XAU') {
+    throw new Error(`Live candidate is incomplete: ${candidate.items.length} items (${published})`);
+  }
+  console.log('PASS live updater: two published instruments, retired S&P 500 row ignored; repository snapshot untouched');
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

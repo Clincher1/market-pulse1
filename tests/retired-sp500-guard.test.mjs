@@ -44,6 +44,7 @@ const ALLOWED = {
   '%5EGSPC': {},
   'sp500_yahoo_gspc': {
     'scripts/update-static-snapshot.mjs': 'публикация игнорирует строку выбывшего ряда, которую RPC ещё отдаёт',
+    'scripts/check-snapshot-access.mjs': 'проба доступа сверяет факт БД (RPC отдаёт три строки) с публикацией (две); сама ничего не запрашивает и не показывает',
     'scripts/pg-gold-switch-check.mjs': 'проверка схемы/RPC с теми же тремя инструментами, что и в БД',
   },
 };
