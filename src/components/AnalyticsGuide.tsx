@@ -19,6 +19,7 @@ import {
   Zap,
 } from 'lucide-react';
 import GuideLink from './GuideLink';
+import SourceLicenses, { RetiredSources } from './SourceLicenses';
 
 /**
  * Руководство по сайту. Правило, по которому оно написано: каждое
@@ -469,6 +470,24 @@ export default function AnalyticsGuide() {
           </p>
         </div>
         <GuideLink href="/status" label="Открыть состояние системы" mobileLabel="К статусу" />
+      </GuideSection>
+
+      <GuideSection
+        id="guide-licenses"
+        eyebrow="Основание показа"
+        title="Источники и лицензии: на каком праве мы показываем каждое число"
+        icon={Scale}
+      >
+        <SourceLicenses />
+      </GuideSection>
+
+      <GuideSection
+        id="guide-not-here"
+        eyebrow="Чего здесь сознательно нет"
+        title="Убранные ряды — и дословно почему"
+        icon={TriangleAlert}
+      >
+        <RetiredSources />
       </GuideSection>
 
       <GuideSection

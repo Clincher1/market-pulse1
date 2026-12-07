@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, HeartPulse, Info, Send } from 'lucide-react';
+import { ArrowRight, BookOpen, HeartPulse, Info, Scale, Send } from 'lucide-react';
 import BrandMark from './BrandMark';
 import { telegramSupportUrl } from '@/lib/telegramSupport';
 
@@ -45,6 +45,14 @@ export default function Footer() {
             >
               <Info className="h-4 w-4 text-text-secondary" />
               О проекте
+            </a>
+            <a
+              href="/guide#guide-licenses"
+              aria-label="Источники и лицензии: на каком праве сайт показывает каждое число"
+              className="inline-flex min-h-11 items-center gap-[var(--space-1)] rounded-full border border-sky-300/25 bg-sky-400/10 px-[var(--space-2)] py-[var(--space-1)] text-sm font-extrabold text-text-primary transition-colors hover:border-sky-300/60 hover:bg-sky-400/15 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sky-300"
+            >
+              <Scale className="h-4 w-4 text-sky-800" />
+              Источники и лицензии
             </a>
             <a
               href="/guide"
