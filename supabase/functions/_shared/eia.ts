@@ -19,15 +19,21 @@
  * значение: его передаёт вызывающий код. В сообщениях об ошибках ключ
  * вырезается — иначе первый же отказ API унёс бы секрет в логи функции.
  *
- * Контракт ответа (документация EIA v2 API, сверено 07.12.2026):
- *   GET /v2/petroleum/pri/spt/data/?facets[series][]=RBRTE.D&frequency=daily
- *       &data=value&sortColumn=period&sortDirection=desc&length=120&api_key=…
- *   → { response: { total, dateFormat, frequency, data: [ { period:'YYYY-MM-DD',
- *        series:'RBRTE.D', 'RBRTE.D':'78.23', … } ] }, request, apiVersion }
+ * Контракт ответа (документация EIA v2 API и живые ответы 07.12.2026):
+ *   GET /v2/petroleum/pri/spt/data/?facets[series][]=RBRTE&frequency=daily
+ *       &data[0]=value&sort[0][column]=period&sort[0][direction]=desc
+ *       &length=120&api_key=…
+ *   → { response: { total, data: [ { period:'YYYY-MM-DD', duoarea, area-name,
+ *        product, product-name, process, process-name, series:'RBRTE',
+ *        'series-description', value:'78.23', units } ] }, request, apiVersion }
  *   GET /v2/seriesid/PET.RBRTE.D?api_key=…
- *   → { series: [ { series_id:'PET.RBRTE.D', name, units, f:'D',
- *        data: [ ['20240102', 78.23], … ] } ], request, apiVersion }
+ *   → тот же формат строк в response.data (всего до 5000, с начала истории),
+ *     либо, по документации, series[0].data парами [YYYYMMDD, значение].
  *   Ошибка: { error:'…', code:'…' } либо HTTP-статус с тем же объектом.
+ *   Два факта с живых ответов: имя параметра не из списка допустимых — HTTP 400
+ *   с перечислением допустимых; неверное значение фасета — не ошибка, а ноль
+ *   строк (total: 0). Значение фасета `series` — прежний id ряда без префикса
+ *   и суффикса частоты (PET.RBRTE.D → RBRTE, как PET.RNGWHHD.D → RNGWHHD).
  *
  * Модуль без Deno и без сети: разбор ответа проверяют обычные тесты
  * (`tests/eia.test.mjs`), а не живой запрос — живая проверка требует ключа и
@@ -36,7 +42,15 @@
 
 export const EIA_SOURCE_ID = 'eia';
 export const EIA_SERIES_ID = 'RBRTE.D';
+/** Значение фасета `series` в маршруте v2 — id ряда без префикса и частоты. */
+export const EIA_FACET_SERIES = 'RBRTE';
 export const EIA_LEGACY_SERIES_ID = 'PET.RBRTE.D';
+/**
+ * Как один и тот же ряд может быть назван в поле `series` строки ответа:
+ * фасет (RBRTE), id с частотой (RBRTE.D, RBRTE_D) или прежний полный id.
+ * Чужой ряд (RWTC и т. п.) в этот список не входит.
+ */
+export const EIA_SERIES_ALIASES: readonly string[] = [EIA_FACET_SERIES, EIA_SERIES_ID, 'RBRTE_D', EIA_LEGACY_SERIES_ID];
 export const EIA_INSTRUMENT = 'eia_brent_rbrte_d';
 export const EIA_LABEL = 'U.S. EIA · Europe Brent Spot Price FOB (RBRTE.D), дневной';
 export const EIA_HOME_URL = 'https://www.eia.gov/';
@@ -70,11 +84,13 @@ export function eiaConfigured(getEnv: (name: string) => string | undefined): boo
  * 07.12.2026: `sortColumn`/`sortDirection` API вернул с HTTP 400 «Invalid
  * parameter», перечислив допустимые: frequency, data, facets, start, end,
  * sort, offset, length, api_key). Сортировка и состав данных передаются
- * массивами в скобочной записи, как в документации и в Query Builder EIA.
+ * массивами в скобочной записи, как в документации EIA и в её Query Builder.
+ * Значение фасета — `RBRTE`: с `RBRTE.D` живой ответ 07.12.2026 содержал ноль
+ * строк (неверное значение фасета EIA не считает ошибкой).
  */
 export function eiaDailyUrl(apiKey: string): string {
   const params = new URLSearchParams({
-    'facets[series][]': EIA_SERIES_ID,
+    'facets[series][]': EIA_FACET_SERIES,
     frequency: 'daily',
     'data[0]': 'value',
     'sort[0][column]': 'period',
@@ -141,6 +157,13 @@ function eiaShape(payload: Record<string, unknown>): string {
     parts.push(`response.data=${Array.isArray(response.data) ? response.data.length : typeof response.data}`);
     const first = Array.isArray(response.data) ? response.data[0] : undefined;
     if (isRecord(first)) parts.push(`row0=${Object.keys(first).slice(0, 8).join('|')}`);
+    // Коды рядов в первых строках — публичные идентификаторы, по ним видно,
+    // какой фасет вернул API, если наш фильтр не совпал.
+    const codes = new Set<string>();
+    for (const raw of (Array.isArray(response.data) ? response.data : []).slice(0, 50)) {
+      if (isRecord(raw) && raw.series !== undefined) codes.add(String(raw.series));
+    }
+    if (codes.size) parts.push(`series_in_rows=${[...codes].slice(0, 3).join('|')}`);
   }
   if (Array.isArray(payload.series)) {
     const entry: unknown = payload.series[0];
@@ -178,10 +201,10 @@ export function parseEiaPoints(payload: unknown): EiaPoint[] {
   if (rows) {
     for (const raw of rows) {
       if (!isRecord(raw)) continue;
-      if (raw.series !== undefined && String(raw.series) !== EIA_SERIES_ID) continue;
+      if (raw.series !== undefined && !EIA_SERIES_ALIASES.includes(String(raw.series))) continue;
       const date = normaliseEiaDate(raw.period);
       if (!date) continue;
-      const price = finitePrice(raw[EIA_SERIES_ID] ?? raw.value);
+      const price = finitePrice(raw.value ?? raw[EIA_SERIES_ID]);
       if (price === null) continue;
       byDate.set(date, price);
     }
@@ -201,9 +224,9 @@ export function parseEiaPoints(payload: unknown): EiaPoint[] {
         continue;
       }
       if (!isRecord(row)) continue;
-      if (row.series !== undefined && String(row.series) !== EIA_SERIES_ID) continue;
+      if (row.series !== undefined && !EIA_SERIES_ALIASES.includes(String(row.series))) continue;
       const date = normaliseEiaDate(row.period ?? row.date);
-      const price = finitePrice(row[EIA_SERIES_ID] ?? row.value);
+      const price = finitePrice(row.value ?? row[EIA_SERIES_ID]);
       if (date && price !== null) byDate.set(date, price);
     }
   } else {

@@ -8,9 +8,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   EIA_ATTRIBUTION,
+  EIA_FACET_SERIES,
   EIA_INSTRUMENT,
   EIA_LABEL,
   EIA_LEGACY_SERIES_ID,
+  EIA_SERIES_ALIASES,
   EIA_SERIES_ID,
   EIA_REQUEST_LENGTH,
   eiaConfigured,
@@ -25,23 +27,26 @@ import {
 const KEY = 'TESTKEY-do-not-log-1234567890';
 const FETCHED_AT = '2026-12-07T09:00:00.000Z';
 
-/** Ответ маршрута petroleum/pri/spt/data: значение строкой под именем серии. */
+/**
+ * Ответ маршрута petroleum/pri/spt/data в живой форме (07.12.2026): значение
+ * строкой в поле `value`, код ряда в поле `series` — фасет `RBRTE`.
+ */
 const routePayload = {
   response: {
     total: 3,
     dateFormat: 'YYYY-MM-DD',
     frequency: 'daily',
     data: [
-      { period: '2026-12-04', series: 'RBRTE.D', 'RBRTE.D': '74.31', unit: '$/bbl' },
-      { period: '2026-12-03', series: 'RBRTE.D', 'RBRTE.D': '73.88', unit: '$/bbl' },
-      { period: '2026-12-02', series: 'RBRTE.D', 'RBRTE.D': '73.05', unit: '$/bbl' },
+      { period: '2026-12-04', duoarea: 'EU', 'area-name': 'Europe', product: 'EPCB', 'product-name': 'Crude Oil, Brent', process: 'BRE', 'process-name': 'Spot Price', series: 'RBRTE', 'series-description': 'Europe Brent Spot Price FOB, Daily', value: '74.31', units: '$/bbl' },
+      { period: '2026-12-03', duoarea: 'EU', 'area-name': 'Europe', product: 'EPCB', 'product-name': 'Crude Oil, Brent', process: 'BRE', 'process-name': 'Spot Price', series: 'RBRTE', 'series-description': 'Europe Brent Spot Price FOB, Daily', value: '73.88', units: '$/bbl' },
+      { period: '2026-12-02', duoarea: 'EU', 'area-name': 'Europe', product: 'EPCB', 'product-name': 'Crude Oil, Brent', process: 'BRE', 'process-name': 'Spot Price', series: 'RBRTE', 'series-description': 'Europe Brent Spot Price FOB, Daily', value: '73.05', units: '$/bbl' },
     ],
   },
-  request: { route: 'petroleum/pri/spt', facets: { series: ['RBRTE.D'] } },
+  request: { route: 'petroleum/pri/spt', facets: { series: ['RBRTE'] } },
   apiVersion: '2.56.0',
 };
 
-/** Ответ маршрута seriesid: пары [YYYYMMDD, значение]. */
+/** Ответ маршрута seriesid в форме документации: пары [YYYYMMDD, значение]. */
 const seriesIdPayload = {
   series: [
     {
@@ -60,7 +65,12 @@ const seriesIdPayload = {
 
 test('константы слота 37: отдельный инструмент, обязательная атрибуция EIA', () => {
   assert.equal(EIA_SERIES_ID, 'RBRTE.D');
+  // Фасет v2 — прежний id без префикса и суффикса частоты (PET.RBRTE.D → RBRTE),
+  // как PET.RNGWHHD.D → RNGWHHD в документации; с «RBRTE.D» живой ответ 07.12.2026
+  // содержал ноль строк.
+  assert.equal(EIA_FACET_SERIES, 'RBRTE');
   assert.equal(EIA_LEGACY_SERIES_ID, 'PET.RBRTE.D');
+  assert.deepEqual([...EIA_SERIES_ALIASES].sort(), ['PET.RBRTE.D', 'RBRTE', 'RBRTE.D', 'RBRTE_D']);
   assert.equal(EIA_INSTRUMENT, 'eia_brent_rbrte_d');
   assert.match(EIA_LABEL, /RBRTE\.D/);
   // EIA требует видимую атрибуцию при любом публичном использовании данных.
@@ -70,7 +80,7 @@ test('константы слота 37: отдельный инструмент,
 test('адреса запросов: фасет серии, дневная частота, ключ только в параметре', () => {
   const url = new URL(eiaDailyUrl(KEY));
   assert.equal(url.origin + url.pathname, 'https://api.eia.gov/v2/petroleum/pri/spt/data/');
-  assert.equal(url.searchParams.get('facets[series][]'), 'RBRTE.D');
+  assert.equal(url.searchParams.get('facets[series][]'), EIA_FACET_SERIES);
   assert.equal(url.searchParams.get('frequency'), 'daily');
   assert.equal(url.searchParams.get('data[0]'), 'value');
   assert.equal(url.searchParams.get('sort[0][column]'), 'period');
@@ -121,26 +131,26 @@ test('разбор маршрута seriesid: пары YYYYMMDD и число, �
 });
 
 test('разбор маршрута seriesid: строки с period и единственный ряд без series_id', () => {
-  // Живой seriesid 07.12.2026 не распознался как пары — принимаем и форму
-  // основного маршрута, и ответ без поля-идентификатора (адрес называет ряд).
+  // Живой seriesid 07.12.2026 пришёл строками response.data с полем series —
+  // принимаем эту форму (в ответе без поля-идентификатора: адрес называет ряд)
+  // и любое из имён ряда; чужой код ряда по-прежнему отбрасывается.
   const rows = {
-    series: [
-      {
-        name: 'Europe Brent Spot Price FOB, Daily',
-        data: [
-          { period: '2026-12-04', value: '74.31' },
-          { period: '2026-12-03', value: '73.88' },
-          { period: 'bad', value: '1.00' },
-          { period: '2026-12-01', value: 'n/a' },
-        ],
-      },
-    ],
+    response: {
+      total: 4,
+      data: [
+        { period: '2026-12-04', series: 'RBRTE', value: '74.31' },
+        { period: '2026-12-03', series: 'PET.RBRTE.D', value: '73.88' },
+        { period: 'bad', series: 'RBRTE', value: '1.00' },
+        { period: '2026-12-02', series: 'RWTC', value: '70.00' },
+      ],
+    },
+    request: { redirect: 'https://api.eia.gov/v2/petroleum/pri/spt/data/?api_key=SECRET' },
   };
   assert.deepEqual(parseEiaPoints(rows), [
     { date: '2026-12-03', value: 73.88 },
     { date: '2026-12-04', value: 74.31 },
   ]);
-  // Несколько рядов без совпавшего идентификатора — не читаем ничего.
+  // Несколько рядов (форма документации) без совпавшего идентификатора — не читаем ничего.
   const foreign = { series: [{ data: [['20261204', 70]] }, { data: [['20261204', 71]] }] };
   assert.throws(() => parseEiaPoints(foreign), /EIA: ряд пуст .*series=2/);
   // Чужой series внутри строк и мусор отбрасываются так же, как в основном маршруте.
@@ -194,6 +204,17 @@ test('пустой или неузнаваемый ответ — исключе
     /EIA: ряд пуст — нет ни одной распознанной даты с ценой \[keys=response\|request response\.data=0\]/,
   );
   assert.throws(() => parseEiaPoints(empty), (error) => !String(error.message).includes('SECRET'));
+  // Живой отказ 07.12.2026: фильтр по неверному значению фасета дал ноль строк,
+  // а ответ seriesid с чужим кодом ряда не прошёл фильтр — текст называет форму
+  // ответа и коды рядов, по ним нужный фасет виден без нового запроса.
+  assert.throws(
+    () => parseEiaPoints({ response: { total: 0, data: [] }, request: {}, apiVersion: '2' }),
+    /EIA: ряд пуст .*keys=response\|request\|apiVersion response\.data=0\]/,
+  );
+  assert.throws(
+    () => parseEiaPoints({ response: { total: 1, data: [{ period: '2026-12-04', series: 'RWTC', value: '70.00' }] } }),
+    /EIA: ряд пуст .*series_in_rows=RWTC/,
+  );
   assert.throws(() => parseEiaPoints({}), /EIA: в ответе нет ни response\.data, ни series/);
   assert.throws(() => parseEiaPoints(null), /EIA: ответ не является объектом/);
   assert.throws(() => parseEiaPoints('oops'), /EIA: ответ не является объектом/);
