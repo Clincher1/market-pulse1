@@ -1,7 +1,8 @@
 const TELEGRAM_API = 'https://api.telegram.org';
 export const SNAPSHOT_HEARTBEAT_STALE_AFTER_MS = 6 * 60 * 60 * 1000;
 const INSTRUMENTS = [
-  { name: 'Brent', identifiers: ['BZ=F', 'brent_yahoo_bzf', 'Brent'] },
+  // Спот Brent U.S. EIA (слот 37); фьючерс BZ=F (Yahoo) выбыл 12.2026.
+  { name: 'Brent', identifiers: ['RBRTE', 'eia_brent_rbrte_d', 'Brent'] },
   { name: 'Gold', identifiers: ['XAU/USD', 'gold_api_xau_observed_daily', 'XAU', 'Gold'] },
 ];
 

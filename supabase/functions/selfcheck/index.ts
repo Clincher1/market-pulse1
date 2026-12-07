@@ -56,8 +56,9 @@ const FRESH_NEWS_HOURS = 6;
 const FRESH_ASSETS_MINUTES = 45;
 const FRESH_FEED_HOURS = 24;
 // Порог свежести у каждого ряда свой и живёт в _shared/data-contract.ts.
-// Единый порог на все пять рядов был ошибкой: он сравнивал одноминутную
-// кавычку Brent с курсом ЕЦБ, который публикуется раз в сутки, и при этом
+// Единый порог на все ряды был ошибкой: он сравнивал дневной спот Brent
+// (EIA, публикация с отставанием около недели) с курсом ЕЦБ, который
+// публикуется раз в сутки, и при этом
 // смотрел только на самый свежий ряд из пяти — золото с отставшим на
 // одиннадцать часов наблюдением проходило проверку молча.
 // Сколько может пройти без новых точек у каждого ряда истории. Это НЕ «задержка
@@ -81,6 +82,11 @@ const HISTORY_MAX_AGE_DAYS: Record<string, number> = {
   // краснеть каждый месяц без единой поломки; для неё проверяется наличие ряда.
 };
 const ASSET_HISTORY_MAX_AGE_DAYS = 7;
+// Исключения по рядам: у дневного спота Brent издатель (U.S. EIA) публикует
+// точку с отставанием около недели, поэтому семь дней для него — не поломка,
+// а расписание. Десять суток совпадают с допуском контракта ряда
+// (`maxAsOfAgeMinutes` в _shared/data-contract.ts).
+const ASSET_HISTORY_MAX_AGE_DAYS_BY_ASSET: Record<string, number> = { 'brent-spot-eia': 10 };
 const MIN_SAMPLE = 20;
 const TENSION_TOLERANCE = 2;
 
@@ -679,7 +685,7 @@ serveWithErrorReporting("selfcheck", async (req: Request) => {
     // порог в шесть суток для всех. Из-за этого: (а) золото, у которого момент
     // котировки отставал на одиннадцать часов, проходило проверку молча, и
     // (б) у всех рядов был общий порог, хотя у ЕЦБ расписание — раз в сутки,
-    // а у Brent — минуты. Теперь сравнивается `as_of` каждого ряда с его
+    // а у спота Brent — дни (издатель публикует ряд с отставанием). Теперь сравнивается `as_of` каждого ряда с его
     // собственным допустимым возрастом, и в отчёте напечатан смысл даты:
     // «дата закрытия» и «момент котировки» — разные вещи, и путать их нельзя.
     check('assets_asof', async () => {
@@ -734,7 +740,7 @@ serveWithErrorReporting("selfcheck", async (req: Request) => {
     // означает, что синхронизация перестала работать, а страница состояния
     // показывает не то, что делается на самом деле. Второе — недопустимый
     // выбор: например, попытка назначить Brent источник, который отдаёт другой
-    // контракт.
+    // инструмент (спот вместо фьючерса или наоборот).
     check('slots_registry', async () => {
       const [registryRows, preferenceRows] = await Promise.all([
         restJson('data_slot_registry?select=slot_id,number,can_choose') as Promise<AnyRecord[]>,
@@ -938,7 +944,7 @@ serveWithErrorReporting("selfcheck", async (req: Request) => {
         };
       }
       return {
-        ok: skipped.length === 0 && ['brent', 'usd-eur', 'gold', 'btc'].every((id) => verdicts.some((item) => item.id === id)),
+        ok: skipped.length === 0 && ['brent-spot-eia', 'usd-eur', 'gold', 'btc'].every((id) => verdicts.some((item) => item.id === id)),
         detail: `сходится у ${checked} из ${verdicts.length} рядов${accumulating.length ? '; gold: новый ряд накапливается, процент отсутствует (первые 72 часа)' : ''}${
           skipped.length ? `; база не проверена: ${skipped.join(', ')}` : ''
         }`,
@@ -992,7 +998,8 @@ serveWithErrorReporting("selfcheck", async (req: Request) => {
     // 5d. Подпись ряда не должна противоречить типу инструмента в реестре.
     //     01.11.2026 Brent переехал со спота EIA на фьючерс NYMEX, а имя в
     //     кэше осталось «Brent»: одно слово для двух инструментов, которые
-    //     расходятся на 8 %.
+    //     расходятся на 8 %. С 12.2026 на сайте только спот EIA («Brent, спот
+    //     (EIA)»), а фьючерс BZ=F убран — но подпись по-прежнему часть контракта.
     check('asset_names', async () => {
       const rows = (await restJson('cached_assets?select=id,name')) as AnyRecord[];
       const instruments = (await restJson(
@@ -1282,20 +1289,21 @@ serveWithErrorReporting("selfcheck", async (req: Request) => {
         restJson(`asset_instruments_v2?select=created_at&id=eq.${GOLD_OBSERVED_INSTRUMENT}`),
       ]) as [AnyRecord[], AnyRecord[]];
       const accumulating = !latest.has('gold') && goldAccumulating(goldCache[0] ?? {}, String(goldRegistry[0]?.created_at ?? ''), new Date().toISOString());
-      const expected = ['usd-eur', 'brent', 'gold', 'btc'];
+      const expected = ['usd-eur', 'brent-spot-eia', 'gold', 'btc'];
       const today = Date.now();
+      const maxAgeDays = (id: string) => ASSET_HISTORY_MAX_AGE_DAYS_BY_ASSET[id] ?? ASSET_HISTORY_MAX_AGE_DAYS;
       const stale = expected.filter((id) => {
         if (id === 'gold' && accumulating) return false;
         const date = latest.get(id);
         if (!date) return true;
         const ageDays = (today - Date.parse(`${date}T00:00:00Z`)) / 86_400_000;
-        return !Number.isFinite(ageDays) || ageDays > ASSET_HISTORY_MAX_AGE_DAYS;
+        return !Number.isFinite(ageDays) || ageDays > maxAgeDays(id);
       });
       return {
         ok: stale.length === 0,
         detail: stale.length
           ? `нет свежих датированных точек: ${stale.map((id) => `${id}${latest.get(id) ? ` (${latest.get(id)})` : ' (нет строк)'}`).join(', ')}`
-          : `свежие точки выбранных источников не старше ${ASSET_HISTORY_MAX_AGE_DAYS} дн${accumulating ? '; gold: новый ряд накапливается (первые 72 часа), чужая история не подставляется' : ''}`,
+          : `свежие точки выбранных источников не старше ${ASSET_HISTORY_MAX_AGE_DAYS} дн (brent-spot-eia: ${ASSET_HISTORY_MAX_AGE_DAYS_BY_ASSET['brent-spot-eia']})${accumulating ? '; gold: новый ряд накапливается (первые 72 часа), чужая история не подставляется' : ''}`,
 
       };
     }),

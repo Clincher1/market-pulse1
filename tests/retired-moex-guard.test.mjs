@@ -136,7 +136,7 @@ test('реестр: слоты 9, 10, 11, 15, 16, 18, 19 выбыли, исто�
   }
   assert.equal(/\bid:\s*'moex'/.test(slots), false, 'ни один слот (даже выбывший) не должен ссылаться на источник moex');
   const { SLOTS, slotsForSource, sourcesInUse } = await import('../supabase/functions/_shared/slots.ts');
-  assert.equal(SLOTS.filter((slot) => slot.retired).length, 8, 'выбывших слотов: 2 и семь слотов Мосбиржи');
+  assert.equal(SLOTS.filter((slot) => slot.retired).length, 9, 'выбывших слотов: 1, 2 и семь слотов Мосбиржи');
   assert.deepEqual(slotsForSource('moex'), []);
   assert.equal(sourcesInUse().includes('moex'), false);
 });

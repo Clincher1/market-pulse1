@@ -3,24 +3,26 @@ import snapshot from '../../../data/snapshot.json' with { type: 'json' };
 const SITE_URL = 'https://market-pulse1-eta.vercel.app/';
 const DISCLAIMER = 'Не является инвестиционной рекомендацией';
 const MAX_AGE_MS = 72 * 60 * 60 * 1000;
+// Спот Brent U.S. EIA публикуется с отставанием около недели (фьючерс BZ=F от
+// Yahoo выбыл 12.2026): его бюджет тот же, что в контракте ряда, — 10 суток.
+const EIA_BRENT_MAX_AGE_MS = 10 * 24 * 60 * 60 * 1000;
 
 function figureLines(now = new Date()) {
-  const labels = {
-    'BZ=F': ['Brent', 'USD/барр.'],
-    XAU: ['Золото XAU/USD', 'USD/тр. унцию'],
-  };
+  const figures = [
+    { ticker: 'RBRTE.D', label: 'Brent, спот (EIA)', unit: 'USD/барр.', maxAgeMs: EIA_BRENT_MAX_AGE_MS },
+    { ticker: 'XAU', label: 'Золото XAU/USD', unit: 'USD/тр. унцию', maxAgeMs: MAX_AGE_MS },
+  ];
   const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
   const lines = [];
-  for (const ticker of ['BZ=F', 'XAU']) {
+  for (const { ticker, label: name, unit, maxAgeMs } of figures) {
     const item = items.find((candidate) => candidate?.ticker === ticker);
     if (!item || typeof item.value !== 'string' || !item.observedAt) continue;
     const observedAt = new Date(item.observedAt.length === 10
       ? `${item.observedAt}T12:00:00Z`
       : item.observedAt);
-    if (Number.isNaN(observedAt.getTime()) || now.getTime() - observedAt.getTime() > MAX_AGE_MS) continue;
+    if (Number.isNaN(observedAt.getTime()) || now.getTime() - observedAt.getTime() > maxAgeMs) continue;
     const value = Number(item.value);
     if (!Number.isFinite(value)) continue;
-    const [name, unit] = labels[ticker];
     const formatted = new Intl.NumberFormat('ru-RU', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,

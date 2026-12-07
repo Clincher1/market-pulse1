@@ -21,23 +21,24 @@ import {
 
 const DAY = 24 * 60;
 
-test('контракт: восемь опубликованных рядов, ключи уникальны; выбывший S&P 500 не описан', () => {
+test('контракт: семь опубликованных рядов, ключи уникальны; выбывшие S&P 500 и фьючерс BZ=F не описаны', () => {
   const ids = ASSET_CONTRACTS.map((contract) => contract.id);
   assert.equal(new Set(ids).size, ids.length);
-  // Восемь: семь прежних плюс слот 37 — спот Brent от U.S. EIA. Это отдельный
-  // инструмент, а не замена фьючерса BZ=F: у него свой ключ ряда.
+  // Семь: слот 37 — спот Brent от U.S. EIA — остался единственным Brent.
   assert.deepEqual(ids.sort(),
-    ['brent', 'brent-spot-eia', 'btc', 'gold', 'palladium', 'platinum', 'silver', 'usd-eur']);
-  // S&P 500 убран 12.2026: у владельца индекса нет разрешения на публичное
-  // отображение, законной замены нет. Контракта нет — писатель не запрашивает.
+    ['brent-spot-eia', 'btc', 'gold', 'palladium', 'platinum', 'silver', 'usd-eur']);
+  // S&P 500 (слот 2) и фьючерс BZ=F (слот 1) убраны 12.2026: у владельцев
+  // данных (Yahoo Finance) нет разрешения на публичное отображение, законной
+  // замены фьючерсу нет. Контракта нет — писатель не запрашивает.
   assert.equal(contractFor('sp500'), null);
+  assert.equal(contractFor('brent'), null);
 });
 
 test('контракт: подписи различают инструменты, а не повторяют сорт', () => {
-  // Brent — фьючерс NYMEX, а не спот EIA и не USO. Подпись обязана это
-  // говорить: 01.11.2026 ряд уже один раз переехал на другой инструмент,
-  // оставшись под прежним словом.
-  assert.equal(contractFor('brent')?.label, 'Brent (фьючерс)');
+  // Brent на сайте — спот EIA, а не фьючерс NYMEX и не USO. Подпись обязана
+  // это говорить: 01.11.2026 ряд уже один раз переехал на другой инструмент,
+  // оставшись под прежним словом «Brent».
+  assert.equal(contractFor('brent-spot-eia')?.label, 'Brent, спот (EIA)');
   const labels = ASSET_CONTRACTS.map((contract) => contract.label);
   assert.equal(new Set(labels).size, labels.length);
 });
@@ -62,13 +63,16 @@ test('контракт: у каждого ряда есть адрес, смыс
 });
 
 test('контракт: официальный интерфейс назван официальным, остальное — честно', () => {
-  // Полностью официальных бесплатных интерфейсов на Brent нет: NYMEX
-  // лицензирует данные. Если однажды кто-то «улучшит» тир, тест спросит,
-  // где документированный адрес.
+  // Полностью официальных бесплатных интерфейсов на фьючерс Brent нет: NYMEX
+  // лицензирует данные, поэтому ряд BZ=F (Yahoo, undocumented-api) с сайта
+  // убран 12.2026. Спот Brent — государственный ряд U.S. EIA (public domain).
   assert.equal(contractFor('usd-eur')?.tier, 'first-party');
   assert.equal(contractFor('btc')?.tier, 'first-party');
-  assert.equal(contractFor('brent')?.tier, 'undocumented-api');
+  assert.equal(contractFor('brent-spot-eia')?.tier, 'first-party');
   for (const contract of ASSET_CONTRACTS) {
+    // Yahoo Finance и Stooq — заблокированные источники (реестр лицензий,
+    // issue #235): их адресов не должно быть ни в одном контракте.
+    assert.doesNotMatch(contract.endpoint, /yahoo|stooq/i, `${contract.id}: заблокированный источник`);
     if (contract.tier === 'first-party') {
       assert.ok(
         !/yahoo/i.test(contract.endpoint),
@@ -95,14 +99,15 @@ test('возраст наблюдения: нет даты — нет возра
   assert.equal(asOfAgeMinutes('2026-11-11T09:00:00Z', now), 0);
 });
 
-test('свежесть: дата-only Yahoo/ECB считается от закрытия или публикации, а не от полуночи UTC', () => {
+test('свежесть: дата-only EIA/ECB считается от дня наблюдения или публикации, а не от полуночи UTC', () => {
   const now = new Date('2026-11-16T11:37:00Z');
-  // PostgREST сериализует date-only в timestamptz как полночь UTC. Для Brent
-  // это не время закрытия: 13 ноября фьючерс закрылся в 17:00 EST = 22:00 UTC.
-  const brent = freshnessVerdict({ id: 'brent', as_of: '2026-11-13T00:00:00+00:00' }, now);
-  assert.equal(brent.ageMinutes, 61 * 60 + 37);
-  assert.equal(brent.allowedMinutes, 72 * 60);
-  assert.equal(brent.ok, true);
+  // PostgREST сериализует date-only в timestamptz как полночь UTC. Для
+  // дневного спота EIA полночь UTC и есть формат хранения дня наблюдения:
+  // событие — весь день, никакого времени закрытия ряд не несёт.
+  const eia = freshnessVerdict({ id: 'brent-spot-eia', as_of: '2026-11-13T00:00:00+00:00' }, now);
+  assert.equal(eia.ageMinutes, 83 * 60 + 37);
+  assert.equal(eia.allowedMinutes, 240 * 60);
+  assert.equal(eia.ok, true);
 
   // ECB XML несёт только дату курса; около 16:00 во Франкфурте 13 ноября
   // было 15:00 UTC. Сырая date-only строка и её DB round-trip равнозначны.
@@ -122,23 +127,24 @@ test('свежесть: дата-only Yahoo/ECB считается от закр
   // Никакого общего сдвига для всех рядов: без времени в контракте дата и
   // обычные timestamp по-прежнему разбираются как раньше.
   assert.equal(asOfAgeMinutes('2026-11-13', now), 83 * 60 + 37);
-  // Сырая date-only строка и её DB round-trip равнозначны и для Brent.
-  assert.equal(freshnessVerdict({ id: 'brent', as_of: '2026-11-13' }, now).ageMinutes, brent.ageMinutes);
+  // Сырая date-only строка и её DB round-trip равнозначны и для спота EIA.
+  assert.equal(freshnessVerdict({ id: 'brent-spot-eia', as_of: '2026-11-13' }, now).ageMinutes, eia.ageMinutes);
   // Строка с временем — уже не date-only: переинтерпретации нет.
   assert.equal(
-    freshnessVerdict({ id: 'brent', as_of: '2026-11-13T00:01:00Z' }, now).ageMinutes,
+    freshnessVerdict({ id: 'brent-spot-eia', as_of: '2026-11-13T00:01:00Z' }, now).ageMinutes,
     83 * 60 + 36,
   );
 });
 
 test('свежесть: date-only не маскирует реальную задержку после прежних 72 часов', () => {
-  const brent = freshnessVerdict(
-    { id: 'brent', as_of: '2026-11-13T00:00:00+00:00' },
-    new Date('2026-11-16T22:01:00Z'),
+  // Спот EIA: десять суток — предел; одиннадцатый день — дефект.
+  const eia = freshnessVerdict(
+    { id: 'brent-spot-eia', as_of: '2026-11-13T00:00:00+00:00' },
+    new Date('2026-11-23T00:01:00Z'),
   );
-  assert.equal(brent.ageMinutes, 72 * 60 + 1);
-  assert.equal(brent.allowedMinutes, 72 * 60);
-  assert.equal(brent.ok, false);
+  assert.equal(eia.ageMinutes, 240 * 60 + 1);
+  assert.equal(eia.allowedMinutes, 240 * 60);
+  assert.equal(eia.ok, false);
 
   const ecb = freshnessVerdict(
     { id: 'usd-eur', as_of: '2026-11-13T00:00:00+00:00' },
@@ -150,18 +156,8 @@ test('свежесть: date-only не маскирует реальную за�
 });
 
 test('свежесть: осенний перевод часов даёт 73 реальных часа и остаётся за строгим лимитом 72', () => {
-  // США переводят часы после пятничного закрытия: 17:00 EDT в пятницу
-  // 30 октября — 17:00 EST в понедельник 2 ноября, но в UTC это 73 часа.
-  const brent = freshnessVerdict(
-    { id: 'brent', as_of: '2026-10-30' },
-    new Date('2026-11-02T22:00:00Z'),
-  );
-  assert.equal(brent.ageMinutes, 73 * 60);
-  assert.equal(brent.allowedMinutes, 72 * 60);
-  assert.equal(brent.ok, false);
-
-  // В Европе переход раньше: дата курса 23 октября 16:00 CEST →
-  // понедельник 26 октября 16:00 CET также занимает 73 часа UTC.
+  // Европа переводит часы после пятничной публикации: дата курса 23 октября
+  // 16:00 CEST → понедельник 26 октября 16:00 CET занимает 73 часа UTC.
   const ecb = freshnessVerdict(
     { id: 'usd-eur', as_of: '2026-10-23' },
     new Date('2026-10-26T15:00:00Z'),
@@ -172,17 +168,8 @@ test('свежесть: осенний перевод часов даёт 73 р�
 });
 
 test('свежесть: весенний перевод часов сокращает пятницу–понедельник до 71 реального часа', () => {
-  // США переводят часы в воскресенье: пятница 17:00 EST → понедельник 17:00 EDT.
-  const brent = freshnessVerdict(
-    { id: 'brent', as_of: '2026-03-06' },
-    new Date('2026-03-09T21:00:00Z'),
-  );
-  assert.equal(brent.ageMinutes, 71 * 60);
-  assert.equal(brent.allowedMinutes, 72 * 60);
-  assert.equal(brent.ok, true);
-
-  // В Европе переход тоже происходит в воскресенье: 16:00 CET в пятницу
-  // 27 марта → 16:00 CEST в понедельник 30 марта.
+  // Европа переводит часы в воскресенье: 16:00 CET в пятницу 27 марта →
+  // 16:00 CEST в понедельник 30 марта.
   const ecb = freshnessVerdict(
     { id: 'usd-eur', as_of: '2026-03-27' },
     new Date('2026-03-30T14:00:00Z'),
@@ -194,13 +181,13 @@ test('свежесть: весенний перевод часов сокращ�
 
 test('свежесть: время даты-only учитывает летнее и зимнее время источника', () => {
   assert.equal(
-    freshnessVerdict({ id: 'brent', as_of: '2026-07-03' }, new Date('2026-07-03T21:00:00Z')).ageMinutes,
+    freshnessVerdict({ id: 'brent-spot-eia', as_of: '2026-07-03' }, new Date('2026-07-03T00:00:00Z')).ageMinutes,
     0,
-  ); // Нью-Йорк: 17:00 EDT = 21:00 UTC.
+  ); // EIA: день наблюдения хранится как полночь UTC, перевода часов нет.
   assert.equal(
-    freshnessVerdict({ id: 'brent', as_of: '2026-01-02' }, new Date('2026-01-02T22:00:00Z')).ageMinutes,
+    freshnessVerdict({ id: 'brent-spot-eia', as_of: '2026-01-02' }, new Date('2026-01-02T00:00:00Z')).ageMinutes,
     0,
-  ); // Нью-Йорк: 17:00 EST = 22:00 UTC.
+  );
   assert.equal(
     freshnessVerdict({ id: 'usd-eur', as_of: '2026-07-03' }, new Date('2026-07-03T14:00:00Z')).ageMinutes,
     0,
@@ -222,13 +209,11 @@ test('свежесть: у каждого ряда свой порог, а не 
   assert.match(gold.note, /момент котировки/);
   // Курс ЕЦБ: сутки — норма, порог трое суток.
   assert.equal(freshnessVerdict({ id: 'usd-eur', as_of: '2026-11-10T00:00:00Z' }, now).ok, true);
-  // Пятничное закрытие в воскресенье ещё законно...
-  const friday = new Date('2026-11-06T21:00:00Z');
-  const sunday = new Date('2026-11-08T12:00:00Z');
-  assert.equal(freshnessVerdict({ id: 'brent', as_of: friday.toISOString() }, sunday).ok, true);
-  // ...а в среду то же закрытие — уже нет.
-  const wednesday = new Date('2026-11-11T12:00:00Z');
-  const stale = freshnessVerdict({ id: 'brent', as_of: friday.toISOString() }, wednesday);
+  // Спот EIA публикуется с отставанием около недели: пять дней — норма...
+  const eia = new Date('2026-11-10T00:00:00Z');
+  assert.equal(freshnessVerdict({ id: 'brent-spot-eia', as_of: eia.toISOString() }, now).ok, true);
+  // ...а одиннадцать дней — уже нет (лимит десять суток).
+  const stale = freshnessVerdict({ id: 'brent-spot-eia', as_of: '2026-10-31T00:00:00Z' }, now);
   assert.equal(stale.ok, false);
   assert.match(stale.note, /допустимо/);
 });
@@ -240,7 +225,7 @@ test('свежесть: ряд без контракта и ряд без дат
   assert.equal(unknown.ok, false);
   assert.match(unknown.note, /не описан контрактом/);
 
-  const undated = freshnessVerdict({ id: 'brent', as_of: null }, now);
+  const undated = freshnessVerdict({ id: 'brent-spot-eia', as_of: null }, now);
   assert.equal(undated.ok, false);
   assert.equal(undated.ageMinutes, null);
   assert.match(undated.note, /даты наблюдения нет/);
@@ -252,7 +237,7 @@ test('свежесть: свежая дата отставшего ряда не
   // каждый ряд, и вердиктов ровно столько, сколько рядов.
   const now = new Date('2026-11-11T07:00:00Z');
   const rows = [
-    { id: 'brent', as_of: '2026-11-11T06:55:00Z' },
+    { id: 'brent-spot-eia', as_of: '2026-11-10T00:00:00Z' },
     { id: 'gold', as_of: '2026-10-01T00:00:00Z' },
   ];
   const verdicts = rows.map((row) => freshnessVerdict(row, now));
@@ -262,9 +247,10 @@ test('свежесть: свежая дата отставшего ряда не
 });
 
 test('подпись: расхождение с контрактом видно, совпадение — тоже', () => {
-  assert.equal(labelMatchesContract('brent', 'Brent (фьючерс)'), true);
-  assert.equal(labelMatchesContract('brent', 'Brent'), false);
-  assert.equal(labelMatchesContract('brent', 'Нефть'), false);
+  assert.equal(labelMatchesContract('brent-spot-eia', 'Brent, спот (EIA)'), true);
+  assert.equal(labelMatchesContract('brent-spot-eia', 'Brent'), false);
+  assert.equal(labelMatchesContract('brent-spot-eia', 'Brent (фьючерс)'), false);
+  assert.equal(labelMatchesContract('brent-spot-eia', 'Нефть'), false);
   assert.equal(labelMatchesContract('nasdaq', 'NASDAQ'), false);
 });
 
@@ -294,12 +280,16 @@ test('BTC: текущая цена из тикера, история из све
   assert.match(source, /OHLC\?pair=XBTUSD&interval=1440/, 'история свечей пропала');
 });
 
-test('контракт: смысл as_of у Brent и BTC различает сессию и момент котировки', () => {
-  assert.equal(contractFor('brent')?.asOfKind, 'close-date');
-  assert.equal(contractFor('brent')?.quoteLagMode, 'session-date');
-  assert.equal(contractFor('brent')?.quoteLagMinutes, 180, 'only real timestamp quotes use the Brent minute threshold');
+test('контракт: смысл as_of у спота Brent и BTC различает день наблюдения и момент котировки', () => {
+  // Дневной ряд EIA претендует только на дату наблюдения (официальный ряд),
+  // у BTC — момент котировки. Политика отставания «сессия» умерла вместе с
+  // фьючерсом BZ=F: в контрактах остался только timestamp-режим.
+  assert.equal(contractFor('brent-spot-eia')?.asOfKind, 'official-rate');
+  assert.equal(contractFor('brent-spot-eia')?.quoteLagMode, null);
+  assert.equal(contractFor('brent-spot-eia')?.quoteLagMinutes, null);
   assert.equal(contractFor('btc')?.asOfKind, 'quote');
   assert.equal(contractFor('btc')?.cadenceMinutes, 5);
+  assert.equal(ASSET_CONTRACTS.some((contract) => contract.quoteLagMode === 'session-date'), false);
 });
 
 // --- Задержка текущей цены (11.11.2026) ------------------------------------
@@ -308,19 +298,18 @@ test('контракт: смысл as_of у Brent и BTC различает се
 // и общий порог на них скрывал одиннадцатичасовое отставание золота.
 
 test('рынок: календарь отличает выходные от отказа источника', () => {
-  const brent = contractFor('brent');
-  // Пятница 20:00 UTC — торги идут.
-  assert.equal(isTradingOpen(brent, new Date('2026-11-06T20:00:00Z')), true);
-  // Пятница 21:30 UTC — закрыто на выходные.
-  assert.equal(isTradingOpen(brent, new Date('2026-11-06T21:30:00Z')), false);
-  // Суббота — закрыто.
-  assert.equal(isTradingOpen(brent, new Date('2026-11-07T12:00:00Z')), false);
-  // Воскресенье 23:00 UTC — снова торги.
-  assert.equal(isTradingOpen(brent, new Date('2026-11-08T23:00:00Z')), true);
-  // Понедельник — торги.
-  assert.equal(isTradingOpen(brent, new Date('2026-11-09T09:00:00Z')), true);
-  // У курса ЕЦБ календаря нет: цена не претендует на «сейчас».
+  // Золото: непрерывная недельная сессия [воскресенье 22:00 UTC, пятница 21:00 UTC).
+  const gold = contractFor('gold');
+  assert.equal(isTradingOpen(gold, new Date('2026-11-06T20:00:00Z')), true, 'пятница 20:00 — торги');
+  assert.equal(isTradingOpen(gold, new Date('2026-11-06T21:30:00Z')), false, 'пятница 21:30 — закрыто');
+  assert.equal(isTradingOpen(gold, new Date('2026-11-07T12:00:00Z')), false, 'суббота — закрыто');
+  assert.equal(isTradingOpen(gold, new Date('2026-11-08T23:00:00Z')), true, 'воскресенье 23:00 — снова торги');
+  // BTC торгуется всегда.
+  assert.equal(contractFor('btc')?.trading, 'always');
+  assert.equal(isTradingOpen(contractFor('btc'), new Date('2026-11-07T12:00:00Z')), true);
+  // У курса ЕЦБ и у дневного спота EIA календаря нет: цена не претендует на «сейчас».
   assert.equal(isTradingOpen(contractFor('usd-eur'), new Date('2026-11-09T09:00:00Z')), false);
+  assert.equal(isTradingOpen(contractFor('brent-spot-eia'), new Date('2026-11-09T09:00:00Z')), false);
 });
 
 test('задержка: на открытом рынке одиннадцать часов — дефект', () => {
@@ -332,14 +321,6 @@ test('задержка: на открытом рынке одиннадцать 
   assert.match(gold.note, /отстала на 10,8 ч/);
 });
 
-test('задержка: дневная дата Brent сверяется с последней завершённой сессией и в выходные', () => {
-  const sunday = new Date('2026-11-08T12:00:00Z');
-  const brent = quoteLagVerdict({ id: 'brent', as_of: '2026-11-06' }, sunday);
-  assert.equal(brent.ok, true);
-  assert.equal(brent.open, false);
-  assert.match(brent.note, /дата дневной серии 2026-11-06 не старше ожидаемой сессии 2026-11-06/);
-});
-
 test('задержка: свежая котировка проходит, ряд без «сейчас» не проверяется', () => {
   const now = new Date('2026-11-11T06:50:00Z');
   assert.equal(quoteLagVerdict({ id: 'gold', as_of: '2026-11-11T06:40:00Z' }, now).ok, true);
@@ -348,68 +329,16 @@ test('задержка: свежая котировка проходит, ряд
   assert.match(fx.note, /не претендует на текущую/);
 });
 
-test('задержка: Brent проверяется по дате завершённой дневной сессии, Gold остаётся живой котировкой', () => {
-  const beforeClose = new Date('2026-11-16T12:00:00Z'); // 07:00 EST
-  const afterClose = new Date('2026-11-16T23:00:00Z'); // 18:00 EST
-  const brentFriday = quoteLagVerdict({ id: 'brent', as_of: '2026-11-13' }, beforeClose);
-  assert.equal(brentFriday.applicable, true);
-  assert.equal(brentFriday.ok, true);
-  assert.equal(brentFriday.allowedMinutes, null);
-  assert.match(brentFriday.note, /дата дневной серии 2026-11-13 не старше ожидаемой сессии 2026-11-13/);
-  assert.equal(quoteLagVerdict({ id: 'brent', as_of: '2026-11-12' }, beforeClose).ok, false);
-  assert.equal(quoteLagVerdict({ id: 'brent', as_of: '2026-11-16' }, afterClose).ok, true);
-  const holidaySeries = quoteLagVerdict(
-    { id: 'brent', as_of: '2026-11-26T00:00:00+00:00', spark_dates: ['2026-11-25', '2026-11-26'] },
-    new Date('2026-11-26T07:25:00Z'),
-  );
-  assert.equal(holidaySeries.ok, true, 'the latest date can be in progress if the expected completed session is present');
-  const holidayNewerDate = quoteLagVerdict(
-    { id: 'brent', as_of: '2026-11-26', spark_dates: ['2026-11-26'] },
-    new Date('2026-11-26T07:25:00Z'),
-  );
-  assert.equal(holidayNewerDate.ok, true, 'a series dated on or after the expected session is not stale');
-  assert.equal(holidayNewerDate.allowedMinutes, null);
-
-  const friday1825 = new Date('2026-11-27T18:25:00Z');
-  const fridayExpectedBar = quoteLagVerdict(
-    { id: 'brent', as_of: '2026-11-26', spark_dates: ['2026-11-26'] },
-    friday1825,
-  );
-  assert.equal(fridayExpectedBar.open, true);
-  assert.equal(fridayExpectedBar.ok, true, 'the expected Thursday session itself passes');
-
-  const fridayCurrentBar = quoteLagVerdict(
-    { id: 'brent', as_of: '2026-11-27', spark_dates: ['2026-11-27'] },
-    friday1825,
-  );
-  assert.equal(fridayCurrentBar.open, true, 'Friday 18:25 UTC is still within the Brent trading session');
-  assert.equal(fridayCurrentBar.ok, true, 'the forming Friday bar is newer than Thursday’s expected completed session');
-  assert.match(fridayCurrentBar.note, /2026-11-27 не старше ожидаемой сессии 2026-11-26/);
-
-  const fridayStaleBar = quoteLagVerdict(
-    { id: 'brent', as_of: '2026-11-25', spark_dates: ['2026-11-25'] },
-    friday1825,
-  );
-  assert.equal(fridayStaleBar.open, true);
-  assert.equal(fridayStaleBar.ok, false, 'a series older than the expected Thursday session still fails');
-
-  const inProgressSeries = quoteLagVerdict(
-    { id: 'brent', as_of: '2026-11-27', spark_dates: ['2026-11-26', '2026-11-27'] },
-    new Date('2026-11-27T07:25:00Z'),
-  );
-  assert.equal(inProgressSeries.ok, true, 'series {26, 27 in progress} contains the expected 26 session');
-  const missingExpectedSession = quoteLagVerdict(
-    { id: 'brent', as_of: '2026-11-25', spark_dates: ['2026-11-25'] },
-    new Date('2026-11-27T07:25:00Z'),
-  );
-  assert.equal(missingExpectedSession.ok, false, 'series {25} is stale when completed session 26 is expected');
-
-  const liveQuote = quoteLagVerdict(
-    { id: 'brent', as_of: '2026-11-11T03:49:00Z' },
-    new Date('2026-11-11T06:50:00Z'),
-  );
-  assert.equal(liveQuote.ok, false, 'a real Brent quote timestamp still uses the 180-minute limit');
-  assert.equal(liveQuote.allowedMinutes, 180);
+test('задержка: Gold и BTC — живые котировки с минутным допуском, дневной спот EIA не проверяется', () => {
+  // Режим «сессия» относился к фьючерсу BZ=F (Yahoo) и удалён вместе с ним:
+  // у дневного ряда EIA нет понятия «открытый рынок», его свежесть судит
+  // freshnessVerdict по дате наблюдения. Проверка отставания для него
+  // неприменима — и это названо словами, а не «ok: true» молча.
+  const now = new Date('2026-11-11T06:50:00Z'); // среда, торги идут
+  const eia = quoteLagVerdict({ id: 'brent-spot-eia', as_of: '2026-11-10T00:00:00Z' }, now);
+  assert.equal(eia.applicable, false);
+  assert.equal(eia.open, false);
+  assert.match(eia.note, /не претендует на текущую/);
 
   const gold = contractFor('gold');
   const btc = contractFor('btc');
@@ -418,6 +347,15 @@ test('задержка: Brent проверяется по дате заверш�
   assert.equal(btc?.quoteLagMode, 'timestamp');
   assert.equal(btc?.quoteLagMinutes, 120);
   assert.equal(contractFor('usd-eur')?.quoteLagMode, null);
+  // Одиннадцать часов на открытом рынке золота — дефект, три часа — ещё нет.
+  assert.equal(quoteLagVerdict({ id: 'gold', as_of: '2026-11-10T20:00:00Z' }, now).ok, false);
+  assert.equal(quoteLagVerdict({ id: 'gold', as_of: '2026-11-11T04:00:00Z' }, now).ok, true);
+  // Рынок закрыт (суббота): отставание допустимо, это календарь, а не дефект.
+  const saturday = new Date('2026-11-07T12:00:00Z');
+  const closed = quoteLagVerdict({ id: 'gold', as_of: '2026-11-06T12:00:00Z' }, saturday);
+  assert.equal(closed.open, false);
+  assert.equal(closed.ok, true);
+  assert.match(closed.note, /рынок закрыт/);
 });
 
 test('задержка: ряд без даты на открытом рынке — красный, а не пропущенный', () => {
@@ -452,7 +390,7 @@ test('подписи: часы печатаются с десятичной за
   const now = new Date('2026-11-11T07:00:00Z');
   // «0,3 ч» — по-русски; «0.3 ч» читается как небрежность, а этот текст
   // человек видит в статусе сайта.
-  const verdict = freshnessVerdict({ id: 'brent', as_of: '2026-11-11T06:42:00Z' }, now);
+  const verdict = freshnessVerdict({ id: 'btc', as_of: '2026-11-11T06:42:00Z' }, now);
   assert.match(verdict.note, /0,3 ч/);
   assert.equal(/0\.3 ч/.test(verdict.note), false);
 });
@@ -467,7 +405,7 @@ test('подписи: часы печатаются с десятичной за
 
 test('контракт: у каждого ряда назван ряд, который видит человек', () => {
   const expected = {
-    brent: ['brent_yahoo_bzf', 'usd_per_barrel'],
+    'brent-spot-eia': ['eia_brent_rbrte_d', 'usd_per_barrel'],
     'usd-eur': ['eurusd_ecb_daily', 'usd_per_eur'],
     btc: ['btc_kraken_xbtusd_daily', 'usd_per_btc'],
     // Золото — единственный актив с двумя путями источника (03.12.2026):

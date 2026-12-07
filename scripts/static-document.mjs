@@ -4,6 +4,7 @@ import descriptions from '../src/lib/pageDescriptions.json' with { type: 'json' 
 import methodology from '../src/lib/methodology.json' with { type: 'json' };
 import { formatObservationTimestamp } from '../src/lib/dateDisplay.mjs';
 import { isRetiredSnapshotTicker } from '../src/lib/retiredSeries.mjs';
+import { SNAPSHOT_CHART_FILES, observationsLabel, snapshotHistoryDays } from '../src/lib/snapshotSeries.mjs';
 
 export const origin = 'https://market-pulse1-eta.vercel.app';
 export const routes = {
@@ -83,7 +84,7 @@ function readSnapshot() {
   };
   const validHistory = (ticker, item) => {
     const points = snapshot.series?.[ticker];
-    if (!Array.isArray(points) || points.length < 1 || points.length > 7) return false;
+    if (!Array.isArray(points) || points.length < 1 || points.length > snapshotHistoryDays(ticker)) return false;
     let previous = '';
     for (const point of points) {
       if (!point || typeof point.value !== 'string' || !/^\d+(?:\.\d+)?$/.test(point.value)
@@ -107,12 +108,11 @@ function readSnapshot() {
     || !snapshot.items.every(row => validHistory(row.ticker, row))) {
     throw new Error('Invalid data/snapshot.json: expected 2–5 complete observations and validated daily histories');
   }
-  // Пункт выбывшего ряда (S&P 500) может лежать в файле до первой пересборки
+  // Пункт выбывшего ряда (S&P 500 — слот 2, фьючерс BZ=F — слот 1) может лежать в файле до первой пересборки
   // после его удаления: в разметку он не попадает — ни в графики, ни в таблицу.
   return { ...snapshot, items: snapshot.items.filter(row => !isRetiredSnapshotTicker(row.ticker)) };
 }
 
-const SNAPSHOT_CHART_FILES = { 'BZ=F': 'brent.svg', XAU: 'gold.svg' };
 const snapshotNumberFormat = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const snapshotDateFormat = new Intl.DateTimeFormat('ru-RU', {
   day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Moscow',
@@ -135,8 +135,8 @@ function renderSnapshotCharts(snapshot) {
         ${row.revision ? `<small class="static-snapshot__revision">Значение за дату пересмотрено источником${row.revision.status === 'pending review' ? ' · ожидает проверки' : ''}</small>` : ''}
         <span>Наблюдение: <time datetime="${escape(row.observedAt)}">${escape(snapshotDateLabel(row.observedAt))}</time></span>
         <span>Источник: <a href="${escape(row.source.url)}">${escape(row.source.name)}</a></span>
-        ${observations.length < 7 && first && last
-          ? `<span class="static-snapshot__coverage">Период: ${escape(snapshotDateLabel(first))} — ${escape(snapshotDateLabel(last))} · ${observations.length} наблюдений</span>`
+        ${observations.length < snapshotHistoryDays(row.ticker) && first && last
+          ? `<span class="static-snapshot__coverage">Период: ${escape(snapshotDateLabel(first))} — ${escape(snapshotDateLabel(last))} · ${observationsLabel(observations.length)}</span>`
           : ''}
       </figcaption>
     </figure>`];
@@ -216,7 +216,7 @@ export function snapshotJsonLd() {
       identifier: row.ticker,
       name: row.instrument,
       description: row.basis,
-      // ISO date remains date-only for Yahoo; real timestamp remains intact for XAU.
+      // ISO date remains date-only for the daily EIA Brent point; real timestamp remains intact for XAU.
       temporalCoverage: row.observedAt,
       measurementTechnique: row.basis,
       citation: { '@type': 'CreativeWork', name: row.source.name, url: row.source.url },
@@ -276,7 +276,7 @@ export function staticDocument(route) {
         <section aria-labelledby="initial-sources">
           <h2 id="initial-sources">Откуда берутся данные?</h2>
           <p>Market Pulse показывает рыночные наблюдения по России и миру и исходные заголовки публикаций. Источник и время наблюдения указаны там, где они доступны. Рассчитанные изменения отделены от исходных значений.</p>
-          <p>Источники мирового раздела: <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html">ECB — справочные валютные курсы</a>, <a href="https://finance.yahoo.com/">Yahoo Finance — дневной ряд фьючерса Brent</a>, <a href="https://gold-api.com/">gold-api.com — спотовое золото XAU/USD</a>. Состав статического снимка указан в его таблице; ECB в него не входит.</p>
+          <p>Источники мирового раздела: <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html">ECB — справочные валютные курсы</a>, <a href="https://www.eia.gov/dnav/pet/hist/RBRTED.htm">U.S. Energy Information Administration — дневной ряд спота Brent (RBRTE.D)</a>, <a href="https://gold-api.com/">gold-api.com — спотовое золото XAU/USD</a>. Состав статического снимка указан в его таблице; ECB в него не входит.</p>
           <p>Правила чтения значений, расчётов и ограничений описаны в <a href="/guide">методологии</a>. Результаты технических проверок доступны на странице <a href="/status">состояния системы</a>.</p>
         </section>
         <section aria-labelledby="initial-live">

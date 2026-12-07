@@ -21,7 +21,7 @@ const SITE_ORIGIN = env.VERCEL_URL
     ? `https://${env.VERCEL_URL}`
     : 'https://market-pulse1-eta.vercel.app';
 const SUPABASE_ANON_KEY = env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_FPAh2Z30aCCKpbfDdDrM_g_urRwk8r-';
-const KNOWN_ASSET_IDS = ['usd-eur', 'brent', 'gold', 'btc'];
+const KNOWN_ASSET_IDS = ['usd-eur', 'brent-spot-eia', 'gold', 'btc'];
 let fontsPromise;
 function loadFonts() {
     if (!fontsPromise) {
@@ -218,7 +218,7 @@ export async function buildBriefCard() {
         ]).then((items) => items[0]),
         fetchRussia(),
         Promise.allSettled([
-            fetchSupabase('asset_price_revisions_public_v1?select=instrument,observation_date,source,status,original_value,revised_value,delta_pct&instrument=eq.brent_yahoo_bzf&order=revision_seen_at.desc&limit=100'),
+            fetchSupabase('asset_price_revisions_public_v1?select=instrument,observation_date,source,status,original_value,revised_value,delta_pct&instrument=eq.eia_brent_rbrte_d&order=revision_seen_at.desc&limit=100'),
         ]).then((items) => items[0]),
     ]);
     const assetRows = rows(settledValue(assetsResult, []));
@@ -302,7 +302,7 @@ export async function buildBriefCard() {
             const deltaPct = (current / base - 1) * 100;
             if (Math.round(deltaPct * 100) === 0) return;
             const dateText = `; даты точек ${snapshotSeriesDateLabel(baseline.last_date)} → ${snapshotSeriesDateLabel(observation?.date)}`;
-            const revisionInstrument = stringValue(asset.id) === 'brent' ? 'brent_yahoo_bzf' : '';
+            const revisionInstrument = stringValue(asset.id) === 'brent-spot-eia' ? 'eia_brent_rbrte_d' : '';
             const comparedRevision = [baseline.last_date, observation?.date]
                 .filter(Boolean)
                 .map((date) => revisionByKey.get(`${revisionInstrument}|${date}`))

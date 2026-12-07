@@ -98,42 +98,43 @@ function toneOf(value: number | null | undefined): 'up' | 'down' | 'flat' {
 /**
  * Что показать в карточке нефти.
  *
- * Цена Brent приходит из Yahoo Finance (фьючерс ближайшего месяца BZ=F). В кэше рядом с
- * ценой нет даты наблюдения — только время, когда сайт сходил за ней. Поэтому
- * здесь не печатается ни «на 15:44 МСК», ни «за сегодня»: подставить время
- * загрузки вместо даты цены значило бы выдать вчерашнее закрытие за текущую
- * котировку.
+ * Цена Brent — спот по данным U.S. EIA (ряд RBRTE.D), единственный законный
+ * бесплатный источник; фьючерс BZ=F от Yahoo Finance убран 12.2026. В кэше
+ * рядом с ценой лежит дата наблюдения — день, к которому EIA относит цену,
+ * а не время загрузки. Поэтому здесь не печатается ни «на 15:44 МСК», ни
+ * «за сегодня»: живой котировки нет, а ряд публикуется с отставанием
+ * около недели.
  */
 /**
- * Дата наблюдения у Brent — не «сегодня»: дневной бар закрывается в свои
- * часы, и цена за 27 октября могла стоять на плитке 31-го. Поэтому
- * дата берётся из источника, а когда её нет, плитка говорит об этом прямо:
- * молчание читалось бы как «цена сегодняшняя».
+ * Дата наблюдения у Brent — не «сегодня»: EIA публикует точку задним числом,
+ * и цена за 1 декабря могла появиться на плитке 7-го. Поэтому дата берётся
+ * из источника, а когда её нет, плитка говорит об этом прямо: молчание
+ * читалось бы как «цена сегодняшняя».
  */
 function brentFact(
   asset: { price: string; change: number | null; asOf: string | null } | null,
 ): Fact {
   const observed = asset?.asOf ? shortDate(asset.asOf.slice(0, 10)) : null;
   return {
-    id: 'brent',
+    id: 'brent-spot-eia',
     icon: Ship,
     title: 'Нефть',
     value: asset ? formatPriceText(asset.price) : null,
-    unit: 'Brent (фьючерс), $ за баррель',
+    unit: 'Brent, спот (EIA), $ за баррель',
     secondary: null,
     change: typeof asset?.change === 'number' && Number.isFinite(asset.change) ? pctText(asset.change) : null,
     changeTone: toneOf(asset?.change),
     asOf: observed ?? (asset ? 'дата наблюдения не сохранена' : null),
     freshnessAsOf: asset?.asOf ?? null,
-    provider: 'Yahoo Finance · фьючерс BZ=F',
-    sourceUrl: 'https://finance.yahoo.com/quote/BZ%3DF',
+    provider: 'U.S. Energy Information Administration · спот Brent, ряд RBRTE.D',
+    sourceUrl: 'https://www.eia.gov/dnav/pet/hist/RBRTED.htm',
     check: 'если продаёте сырьё или покупаете топливо — цена в договоре считается от такого ориентира',
   };
 }
 
 function factsFrom(
   markets: RussiaMarketIndicator[],
-  brent: { price: string; change: number | null; asOf: string | null } | null,
+  brentSpot: { price: string; change: number | null; asOf: string | null } | null,
 ): Fact[] {
   const byId = new Map(markets.map((market) => [market.id, market]));
   const usd = byId.get('usd-rub') ?? null;
@@ -201,7 +202,7 @@ function factsFrom(
       check: 'сверьте валюту и дату фиксации курса в контракте на поставку',
     },
 
-    brentFact(brent),
+    brentFact(brentSpot),
 
     // Резервы. На конкретный договор не влияют — и сайт это говорит прямо,
     // вместо намёка на связь, которой нет.
@@ -254,10 +255,10 @@ export default function BusinessMoney() {
   }, []);
 
   const brent = useMemo(() => {
-    const asset = assets.find((item) => item.id === 'brent');
+    const asset = assets.find((item) => item.id === 'brent-spot-eia');
     // Резервная заглушка («—», change 0) не является котировкой: показывать
     // её как «0,00 %» — значит утверждать, что цена не изменилась.
-    if (!asset || fallbackAssetIds.includes('brent') || asset.price === '—') return null;
+    if (!asset || fallbackAssetIds.includes('brent-spot-eia') || asset.price === '—') return null;
     return { price: asset.price, change: asset.change, asOf: asset.asOf ?? null };
   }, [assets, fallbackAssetIds]);
 

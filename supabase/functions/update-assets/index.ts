@@ -16,8 +16,6 @@ import {
   parseGoldpriceBars,
 } from "../_shared/goldprice-dev.ts";
 import { closedHistory, previousClosedValue } from "../_shared/asset-history.ts";
-import { isFormingBar, parseYahooDaily } from "../_shared/yahoo-chart.ts";
-import { fetchBrentDaily, parseStooqDaily, stooqBrentDailyUrl } from "../_shared/stooq-daily.mjs";
 import { serveWithErrorReporting } from "../_shared/observability.ts";
 import { ASSET_CONTRACTS, contractFor } from "../_shared/data-contract.ts";
 import {
@@ -49,8 +47,9 @@ import {
 //   validation; a partial failure leaves the failed row untouched instead of
 //   freezing the whole cache.
 // - Instruments are not silently substituted or rescaled:
-//   Brent = front-month futures, daily close (NYMEX BZ=F), подписан как
-//           фьючерс: это не спот EIA, и одно слово «Brent» их не примиряет;
+//   Brent = Europe Brent Spot Price FOB, дневной ряд U.S. EIA (RBRTE.D),
+//           подписан как спот: фьючерс BZ=F (Yahoo) убран 12.2026 — у
+//           правообладателя нет разрешения на публичное отображение;
 //   USD/EUR = inverse of the ECB EUR/USD reference rate;
 //   BTC = Kraken XBT/USD daily candles (latest UTC candle may be partial);
 //   Gold = XAU/USD spot: GoldPrice.dev (при ключе, задержка 15 минут) либо
@@ -104,7 +103,6 @@ const EXPECTED_NAMES: Record<string, string> = Object.fromEntries(
 
 const LIMITS: Record<string, { min: number; max: number; maxAbsChangePct: number }> = {
   "usd-eur": { min: 0.2, max: 3, maxAbsChangePct: 10 },
-  brent: { min: 1, max: 1000, maxAbsChangePct: 40 },
   "brent-spot-eia": { min: 1, max: 1000, maxAbsChangePct: 40 },
   gold: { min: 100, max: 50000, maxAbsChangePct: 20 },
   silver: { min: 1, max: 1000, maxAbsChangePct: 40 },
@@ -154,35 +152,6 @@ async function fetchText(url: string, headers: Record<string, string> = {}): Pro
     throw new Error(`HTTP ${response.status}: ${text.slice(0, 300)}${retryAfter ? ` retry-after=${retryAfter}` : ""}`);
   }
   return text;
-}
-
-/**
- * Чарт Yahoo с двумя хостами.
- *
- * query1 и query2 — разные узлы одного сервиса. Раньше при отказе первого
- * второго не было вовсе: ряд просто не обновлялся до следующего запуска.
- * Теперь запрос уходит на второй хост, а исход пишется в журнал запуска.
- * Повтор — не больше одного раза: три попытки подряд к сервису, который уже
- * сказал «нет», выглядят как атака и приводят к блокировке по IP.
- */
-async function fetchYahooChart(url: string): Promise<{ payload: unknown; host: string; retried: boolean }> {
-  const hosts = ["query1.finance.yahoo.com", "query2.finance.yahoo.com"];
-  let lastError: Error | null = null;
-  for (let index = 0; index < hosts.length; index += 1) {
-    const host = hosts[index];
-    const target = url.replace(/https:\/\/query1\.finance\.yahoo\.com/, `https://${host}`);
-    try {
-      return { payload: await fetchJson(target), host, retried: index > 0 };
-    } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
-      // Пауза между хостами разная для каждого запуска: одновременные запросы
-      // из одного изолята не должны идти в ногу.
-      if (index < hosts.length - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 400 + Math.floor(Math.random() * 600)));
-      }
-    }
-  }
-  throw lastError ?? new Error("Yahoo chart: no host answered");
 }
 
 /**
@@ -383,91 +352,6 @@ export function makeAsset(input: {
 }
 
 /**
- * Дневные закрытия из публичного чарта Yahoo. Ключа нет, даты точек источник
- * отдаёт сам — значит, подписать ряд календарём можно без догадок.
- */
-async function fetchYahooDaily(symbol: string): Promise<{
-  points: Point[];
-  asOf: string | null;
-  formingBarDate: string | null;
-  exchange: string | null;
-  quoteTime: string | null;
-  sourceUrl: string;
-}> {
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=3mo&interval=1d`;
-  const chart = await fetchYahooChart(url);
-  const sourceUrl = url.replace("query1.finance.yahoo.com", chart.host);
-  const series = parseYahooDaily(chart.payload);
-  if (chart.retried) console.warn(`Yahoo: ${symbol} отдан резервным хостом ${chart.host}`);
-  const now = new Date();
-  const forming = isFormingBar(series, now);
-  return {
-    points: series.points.map((point) => ({ date: point.date, value: point.value })),
-    // Момент наблюдения: у незакрытого бара — время котировки, у закрытого —
-    // сама дата закрытия. Пустая дата вместо дня наблюдения не подставляется.
-    asOf: forming ? series.quoteTime : series.points.at(-1)?.date ?? null,
-    formingBarDate: forming ? series.points.at(-1)?.date ?? null : null,
-    exchange: series.exchange,
-    quoteTime: series.quoteTime,
-    sourceUrl,
-  };
-}
-
-async function fetchStooqBrentDaily() {
-  const end = new Date();
-  const start = new Date(end.getTime() - 90 * 86400000);
-  const day = (date: Date) => date.toISOString().slice(0, 10);
-  const sourceUrl = stooqBrentDailyUrl(day(start), day(end));
-  const csv = await fetchText(sourceUrl, { Accept: "text/csv" });
-  const utcToday = new Date().toISOString().slice(0, 10);
-  const points = parseStooqDaily(csv).filter((point) => point.date < utcToday);
-  if (points.length < 2) throw new Error("Stooq returned fewer than two closed Brent daily bars");
-  return {
-    points,
-    asOf: points.at(-1)?.date ?? null,
-    formingBarDate: null,
-    exchange: "NYMEX",
-    quoteTime: null,
-    sourceUrl,
-  };
-}
-
-async function fetchBrent(
-  updatedAt: string,
-  sourceId = "yahoo",
-  stooqAllowed = true,
-): Promise<AssetResult> {
-  const loaded = await fetchBrentDaily({
-    sourceId,
-    stooqAllowed,
-    fetchYahoo: () => fetchYahooDaily("BZ=F"),
-    fetchStooq: fetchStooqBrentDaily,
-  });
-  const series = loaded.series;
-  return makeAsset({
-    id: "brent",
-    name: EXPECTED_NAMES.brent,
-    instrument: loaded.sourceRole === "fallback"
-      ? "Brent front-month futures (NYMEX BZ=F): Stooq QA.F fallback, last closed daily price only — не спот EIA"
-      : "Brent front-month futures (NYMEX BZ=F): live quote against the last closed daily point — не спот EIA",
-    provider: loaded.provider,
-    points: series.points,
-    asOf: series.asOf,
-    formingBarDate: series.formingBarDate,
-    format: formatUsd2,
-    updatedAt,
-    extraMeta: {
-      unit: "USD/barrel",
-      exchange: series.exchange,
-      quote_time: series.quoteTime,
-      source_url: series.sourceUrl ?? "https://query1.finance.yahoo.com/v8/finance/chart/BZ%3DF?range=3mo&interval=1d",
-      source_role: loaded.sourceRole,
-      ...(loaded.sourceOutcomes ? { source_outcomes: loaded.sourceOutcomes } : {}),
-    },
-  });
-}
-
-/**
  * BTC с выбранной владельцем биржи.
  *
  * Три источника — три площадки, и это не одно и то же число: спот BTC/USD на
@@ -606,10 +490,12 @@ async function fetchUsdEurBySource(sourceId: string, updatedAt: string): Promise
 /**
  * Слот 37: Europe Brent Spot Price FOB — дневной ряд U.S. EIA (RBRTE.D).
  *
- * Единственный бесплатный и законный источник спота Brent: данные EIA относятся
+ * Единственный бесплатный и законный источник цены Brent: данные EIA относятся
  * к public domain при видимой атрибуции «Source: U.S. Energy Information
- * Administration». Это не замена фьючерса BZ=F (слот 1): другой инструмент,
- * другой ряд и другой ключ `cached_assets`, поэтому подмены инструмента нет.
+ * Administration». Фьючерс BZ=F (слот 1, Yahoo) выбыл 12.2026 — у
+ * правообладателя нет разрешения на публичное отображение; спот не «заменил»
+ * его, а остался отдельным инструментом: другой ряд и другой ключ
+ * `cached_assets`, поэтому подмены инструмента нет.
  *
  * Ключ читается только из секрета окружения и попадает лишь в строку запроса;
  * `_shared/eia.ts` вырезает его из текста ошибок, чтобы отказ API не унёс секрет
@@ -1240,7 +1126,6 @@ serveWithErrorReporting("update-assets", async (request) => {
 
     const plans: Array<{ slotId: string; load: (sourceId: string) => Promise<AssetResult> }> = [
       { slotId: "price.usd-eur", load: (sourceId) => fetchUsdEurBySource(sourceId, updatedAt) },
-      { slotId: "price.brent", load: (sourceId) => fetchBrent(updatedAt, sourceId, decisions.get("stooq")?.allowed ?? false) },
       { slotId: "price.brent-spot-eia", load: () => fetchEiaBrentSpot(updatedAt, publish) },
       {
         slotId: "price.gold",
@@ -1371,7 +1256,7 @@ serveWithErrorReporting("update-assets", async (request) => {
       }, { status: 502 });
     }
 
-    const order = ["usd-eur", "brent", "brent-spot-eia", "gold", "silver", "platinum", "palladium", "btc"];
+    const order = ["usd-eur", "brent-spot-eia", "gold", "silver", "platinum", "palladium", "btc"];
     results.sort((a, b) => order.indexOf(a.row.id) - order.indexOf(b.row.id));
     const columns = publish ? await supportedColumns() : { asOf: false, sparkDates: false, sourceLabel: false };
     if (publish) {

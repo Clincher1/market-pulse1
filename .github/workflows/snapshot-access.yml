@@ -42,16 +42,31 @@ jobs:
           import { mkdtemp, copyFile, rm } from 'node:fs/promises';
           import { tmpdir } from 'node:os';
           import { join } from 'node:path';
-          import { updateSnapshot } from './scripts/update-static-snapshot.mjs';
+          import { fetchStaticSnapshotExport, snapshotExportState, updateSnapshot } from './scripts/update-static-snapshot.mjs';
           const dir = await mkdtemp(join(tmpdir(), 'snapshot-runtime-config-'));
           try {
             const file = join(dir, 'snapshot.json');
             await copyFile('data/snapshot.json', file);
             const result = await updateSnapshot({ file });
             console.log(`Runtime configuration verified: ${result.items.length} observations; repository snapshot unchanged.`);
-          } catch {
-            console.error('Runtime configuration check failed; no repository files changed. Check repository Secret/Variable and RPC availability.');
-            process.exitCode = 1;
+          } catch (error) {
+            // B3 (миграция 20261207170000): пока публичный RPC ещё отдаёт прежние
+            // строки (BZ=F, ^GSPC, золото) и не отдаёт ряд EIA, публикация обязана
+            // отказать — фьючерс в снимок не возвращается. Ключ и переменная при
+            // этом проверены самим запросом к RPC. Это единственное исключение, и
+            // оно перестаёт действовать сразу после применения миграции.
+            let pendingMigration = false;
+            try {
+              const payload = await fetchStaticSnapshotExport({ key: process.env.SNAPSHOT_SUPABASE_READ_KEY });
+              pendingMigration = snapshotExportState(payload) === 'retired-brent-futures'
+                && /Export must contain every contract instrument/.test(String(error?.message));
+            } catch { pendingMigration = false; }
+            if (pendingMigration) {
+              console.log('Runtime configuration verified up to the pending migration 20261207170000: key accepted by the snapshot RPC; updater refuses the legacy export (no EIA Brent row); repository snapshot unchanged.');
+            } else {
+              console.error('Runtime configuration check failed; no repository files changed. Check repository Secret/Variable and RPC availability.');
+              process.exitCode = 1;
+            }
           } finally {
             await rm(dir, { recursive: true, force: true });
           }

@@ -9,10 +9,20 @@ import { promisify } from 'node:util';
 import { JSDOM } from 'jsdom';
 import { staticDocument } from '../scripts/static-document.mjs';
 import { formatObservationTimestamp } from '../src/lib/dateDisplay.mjs';
+import { RETIRED_SNAPSHOT_TICKERS } from '../src/lib/retiredSeries.mjs';
+import { SNAPSHOT_CHART_FILES, snapshotHistoryDays, snapshotMaxAgeDays } from '../src/lib/snapshotSeries.mjs';
 
 const exec = promisify(execFile);
 const root = new URL('../', import.meta.url);
 const snapshot = JSON.parse(await readFile(new URL('data/snapshot.json', root), 'utf8'));
+// Снимок в репозитории бывает в двух состояниях: до первой пересборки после B3 в
+// нём лежит выбывший фьючерс BZ=F (читатели его отбрасывают), после — спот U.S.
+// EIA (RBRTE.D). Видимыми считаются только не выбывшие пункты; тесты на
+// «первый пункт» берут первый видимый, а не items[0].
+const visibleItems = snapshot.items.filter(item => !RETIRED_SNAPSHOT_TICKERS.includes(item.ticker));
+const primaryItem = visibleItems[0];
+const primaryIndex = snapshot.items.indexOf(primaryItem);
+const itemsWithPrimary = patch => [...snapshot.items.slice(0, primaryIndex), { ...primaryItem, ...patch }, ...snapshot.items.slice(primaryIndex + 1)];
 
 const revisionLabelFor = item =>
   `Значение за дату пересмотрено источником${item.revision?.status === 'pending review' ? ' · ожидает проверки' : ''}`;
@@ -36,7 +46,7 @@ async function renderSnapshotFixture(fixture) {
   const dir = await mkdtemp(join(tmpdir(), 'snapshot-revision-fixture-'));
   try {
     for (const path of ['scripts', 'src/lib', 'data']) await mkdir(join(dir, path), { recursive: true });
-    for (const path of ['scripts/static-document.mjs', 'src/lib/pageDescriptions.json', 'src/lib/methodology.json', 'src/lib/dateDisplay.mjs', 'src/lib/retiredSeries.mjs']) {
+    for (const path of ['scripts/static-document.mjs', 'src/lib/pageDescriptions.json', 'src/lib/methodology.json', 'src/lib/dateDisplay.mjs', 'src/lib/retiredSeries.mjs', 'src/lib/snapshotSeries.mjs']) {
       await copyFile(new URL(`../${path}`, import.meta.url), join(dir, path));
     }
     await writeFile(join(dir, 'data/snapshot.json'), JSON.stringify(fixture));
@@ -60,7 +70,7 @@ test('home snapshot preserves all supplied values, dates, units, source links an
   const exportedAt = [...section.querySelectorAll('time')].find(time => time.dateTime === snapshot.exportedAt);
   assert.equal(exportedAt.dateTime, snapshot.exportedAt);
   assert.equal(exportedAt.textContent, formatObservationTimestamp(snapshot.exportedAt));
-  const chartFiles = { 'BZ=F': 'brent.svg', XAU: 'gold.svg' };
+  const chartFiles = SNAPSHOT_CHART_FILES;
   const chartedItems = snapshot.items.filter(item =>
     chartFiles[item.ticker] && (snapshot.series[item.ticker]?.length ?? 0) >= 3);
   const charts = [...section.querySelectorAll('.static-snapshot__chart')];
@@ -69,11 +79,12 @@ test('home snapshot preserves all supplied values, dates, units, source links an
     const item = chartedItems[index];
     const observations = snapshot.series[item.ticker];
     assert.equal(figure.querySelector('img').getAttribute('src'), `/snapshot-charts/${chartFiles[item.ticker]}`);
-    assert.match(figure.querySelector('img').getAttribute('alt'), new RegExp(item.instrument));
+    // Имя инструмента — литерал (в «Brent, спот (EIA)» есть скобки), поэтому startsWith, а не RegExp.
+    assert.ok(figure.querySelector('img').getAttribute('alt').startsWith(`${item.instrument}. `), 'alt names the instrument');
     assert.ok(figure.textContent.includes(item.source.name));
     assert.ok(figure.textContent.includes(Number(item.value).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })));
-    if (observations.length < 7) {
-      assert.match(figure.textContent, /Период: .* наблюдений/);
+    if (observations.length < snapshotHistoryDays(item.ticker)) {
+      assert.match(figure.textContent, /Период: \d{2}\.\d{2}\.\d{4} — \d{2}\.\d{2}\.\d{4} · \d+ наблюдени[еяй]/);
     } else {
       assert.doesNotMatch(figure.textContent, /Период:/);
     }
@@ -82,11 +93,13 @@ test('home snapshot preserves all supplied values, dates, units, source links an
   assert.equal(section.querySelectorAll('thead th[scope="col"]').length, 6);
   assert.ok(section.querySelector('caption').textContent.trim());
   const rows = [...section.querySelectorAll('tbody tr')];
-  // Пункт выбывшего S&P 500 может лежать в файле до первой пересборки — в таблице его нет.
-  const visibleItems = snapshot.items.filter(item => chartFiles[item.ticker] || item.ticker !== '^GSPC');
+  // Пункт выбывшего ряда (S&P 500, фьючерс BZ=F) может лежать в файле до первой
+  // пересборки — в таблице его нет.
   assert.equal(rows.length, visibleItems.length);
   assert.equal(section.textContent.includes('S&P 500'), false);
-  assert.ok(rows.length >= 2 && rows.length <= 5);
+  // Сам файл хранит 2–5 пунктов; пока один из них — выбывший ряд, видимых строк меньше.
+  assert.ok(snapshot.items.length >= 2 && snapshot.items.length <= 5, 'file keeps 2–5 items');
+  assert.ok(rows.length >= 1, 'at least one visible row');
   visibleItems.forEach((item, index) => {
     const row = rows[index];
     assert.equal(row.querySelector('th[scope="row"]').textContent, `${item.ticker} — ${item.instrument}`);
@@ -108,7 +121,6 @@ test('home snapshot preserves all supplied values, dates, units, source links an
 test('snapshot table rounds displayed numeric values to two decimals without changing stored source precision', () => {
   const dom = new JSDOM(staticDocument(''));
   const cells = [...dom.window.document.querySelectorAll('[aria-labelledby="static-snapshot-title"] tbody tr td:first-of-type')];
-  const visibleItems = snapshot.items.filter(item => item.ticker !== '^GSPC');
   assert.equal(cells.length, visibleItems.length);
   visibleItems.forEach((item, index) => assertSnapshotValueCell(cells[index], item));
   assert.ok(snapshot.items.every(item => /^\d+\.\d{2,}$/.test(item.value)), 'source strings retain their full decimal precision');
@@ -116,20 +128,23 @@ test('snapshot table rounds displayed numeric values to two decimals without cha
 });
 
 test('snapshot value cell shows a localized revision label only when the snapshot item has a revision', async () => {
-  const brent = snapshot.items.find(item => item.ticker === 'BZ=F');
-  assert.ok(brent, 'Brent fixture is present');
+  // Выбираем видимый пункт: спот EIA (RBRTE.D) после пересборки; пока в файле ещё
+  // лежит выбывший BZ=F, который в разметку не попадает, — золото.
+  const brent = snapshot.items.find(item => item.ticker === 'RBRTE.D') ?? primaryItem;
+  assert.ok(brent, 'fixture item is present');
+  const brentTicker = brent.ticker;
   const withoutRevision = structuredClone(snapshot);
-  const brentWithoutRevision = withoutRevision.items.find(item => item.ticker === 'BZ=F');
+  const brentWithoutRevision = withoutRevision.items.find(item => item.ticker === brentTicker);
   // The refresh runner tests a live snapshot, which may already contain an audit revision.
   // Remove it explicitly so this fixture always exercises the no-annotation case.
   delete brentWithoutRevision.revision;
 
   const withPendingRevision = structuredClone(snapshot);
-  const brentWithPendingRevision = withPendingRevision.items.find(item => item.ticker === 'BZ=F');
+  const brentWithPendingRevision = withPendingRevision.items.find(item => item.ticker === brentTicker);
   // Inject this fixture's revision unconditionally; never inherit it from the live snapshot.
   brentWithPendingRevision.revision = {
     status: 'pending review', originalValue: brent.value, revisedValue: '90.8399963379',
-    deltaPct: -4.81978833, source: 'Yahoo Finance',
+    deltaPct: -4.81978833, source: 'U.S. EIA',
   };
   const fixtures = [
     { name: 'without revision', data: withoutRevision, hasRevision: false },
@@ -140,9 +155,9 @@ test('snapshot value cell shows a localized revision label only when the snapsho
     const { dom, cleanup } = await renderSnapshotFixture(fixture.data);
     try {
       const row = [...dom.window.document.querySelectorAll('[aria-labelledby="static-snapshot-title"] tbody tr')]
-        .find(candidate => candidate.querySelector('th[scope="row"]').textContent.startsWith('BZ=F —'));
-      assert.ok(row, `Brent row rendered ${fixture.name}`);
-      const item = fixture.data.items.find(candidate => candidate.ticker === 'BZ=F');
+        .find(candidate => candidate.querySelector('th[scope="row"]').textContent.startsWith(`${brentTicker} —`));
+      assert.ok(row, `${brentTicker} row rendered ${fixture.name}`);
+      const item = fixture.data.items.find(candidate => candidate.ticker === brentTicker);
       assertSnapshotValueCell(row.querySelector('td'), item);
       assert.equal(Boolean(row.querySelector('.static-snapshot__revision')), fixture.hasRevision);
     } finally {
@@ -152,14 +167,15 @@ test('snapshot value cell shows a localized revision label only when the snapsho
   }
 });
 
-test('snapshot export contains independently labelled observations no older than seven days at export', () => {
+test('snapshot export contains independently labelled observations no older than the per-ticker limit at export', () => {
   const exported = Date.parse(snapshot.exportedAt);
   for (const item of snapshot.items) {
     const age = exported - Date.parse(item.observedAt);
-    assert.ok(age >= 0 && age <= 7 * 86400000, `Observation age at export: ${item.ticker}`);
+    // Семь суток — золото; спот Brent EIA публикуется с отставанием, его допуск — десять.
+    assert.ok(age >= 0 && age <= snapshotMaxAgeDays(item.ticker) * 86400000, `Observation age at export: ${item.ticker}`);
   }
   // Do not re-date daily rows as midnight UTC, or call the gold series an official close.
-  for (const ticker of ['BZ=F']) assert.match(snapshot.items.find(i => i.ticker === ticker).observedAt, /^\d{4}-\d{2}-\d{2}$/);
+  for (const item of snapshot.items.filter(i => i.ticker !== 'XAU')) assert.match(item.observedAt, /^\d{4}-\d{2}-\d{2}$/);
   const gold = snapshot.items.find(i => i.ticker === 'XAU');
   assert.match(gold.observedAt, /T.*Z$/);
   assert.match(gold.basis, /не официальный close/);
@@ -170,7 +186,7 @@ test('build fails closed for missing, malformed or invalid snapshot; supplied co
   const dir = await mkdtemp(new URL('.local/snapshot-test-', root));
   try {
     for (const path of ['scripts', 'src/lib', 'data', 'dist', 'public']) await mkdir(`${dir}/${path}`, { recursive: true });
-    for (const path of ['scripts/static-document.mjs', 'scripts/build-pages.mjs', 'src/lib/pageDescriptions.json', 'src/lib/methodology.json', 'src/lib/pageTitles.json', 'src/lib/dateDisplay.mjs', 'src/lib/retiredSeries.mjs', 'public/robots.txt']) {
+    for (const path of ['scripts/static-document.mjs', 'scripts/build-pages.mjs', 'src/lib/pageDescriptions.json', 'src/lib/methodology.json', 'src/lib/pageTitles.json', 'src/lib/dateDisplay.mjs', 'src/lib/retiredSeries.mjs', 'src/lib/snapshotSeries.mjs', 'public/robots.txt']) {
       await copyFile(new URL(path, root), `${dir}/${path}`);
     }
     const originalHtml = await readFile(new URL('index.html', root), 'utf8');
@@ -228,10 +244,10 @@ test('build fails closed for missing, malformed or invalid snapshot; supplied co
       const valid = {
         ...snapshot,
         exportedAt: observedAt.includes('T') ? observedAt : snapshot.exportedAt,
-        items: [{ ...snapshot.items[0], observedAt }, ...snapshot.items.slice(1)],
+        items: itemsWithPrimary({ observedAt }),
         series: {
           ...snapshot.series,
-          'BZ=F': [{ observedAt: observedAt.slice(0, 10), value: snapshot.items[0].value }],
+          [primaryItem.ticker]: [{ observedAt: observedAt.slice(0, 10), value: primaryItem.value }],
         },
       };
       await writeFile(`${dir}/data/snapshot.json`, JSON.stringify(valid));
@@ -240,10 +256,11 @@ test('build fails closed for missing, malformed or invalid snapshot; supplied co
       assert.ok((await readFile(`${dir}/dist/index.html`, 'utf8')).includes(`datetime="${observedAt}"`));
     }
     const escaped = structuredClone(snapshot);
-    escaped.items[0].instrument = '<img src=x onerror=alert(1)> & "test"';
-    escaped.items[0].basis = '</td><script>alert(1)</script>';
-    escaped.items[0].value = '123.4567890123456789';
-    escaped.series['BZ=F'].at(-1).value = escaped.items[0].value;
+    const escapedItem = escaped.items[primaryIndex];
+    escapedItem.instrument = '<img src=x onerror=alert(1)> & "test"';
+    escapedItem.basis = '</td><script>alert(1)</script>';
+    escapedItem.value = '123.4567890123456789';
+    escaped.series[escapedItem.ticker].at(-1).value = escapedItem.value;
     escaped.exportedAt = '2026-11-23T03:00:01.123456Z';
     await writeFile(`${dir}/data/snapshot.json`, JSON.stringify(escaped));
     await writeFile(`${dir}/dist/index.html`, originalHtml);
@@ -251,14 +268,14 @@ test('build fails closed for missing, malformed or invalid snapshot; supplied co
     const dom = new JSDOM(await readFile(`${dir}/dist/index.html`, 'utf8'));
     const doc = dom.window.document;
     assert.equal(doc.querySelectorAll('tbody img, tbody script, [onerror]').length, 0);
-    assert.ok(doc.querySelector('tbody').textContent.includes(escaped.items[0].instrument));
-    assert.ok(doc.querySelector('tbody').textContent.includes(escaped.items[0].basis));
+    assert.ok(doc.querySelector('tbody').textContent.includes(escapedItem.instrument));
+    assert.ok(doc.querySelector('tbody').textContent.includes(escapedItem.basis));
     const blocks = [...doc.querySelectorAll('script[type="application/ld+json"]')];
     assert.equal(blocks.length, 2, 'Provider text must not terminate a JSON-LD data block');
     const dataset = blocks.map(node => JSON.parse(node.textContent)).find(data => data['@type'] === 'Dataset');
-    assert.equal(dataset.hasPart[0].name, escaped.items[0].instrument);
-    assert.equal(dataset.hasPart[0].description, escaped.items[0].basis);
-    assert.equal(dataset.hasPart[0].variableMeasured.value, escaped.items[0].value);
+    assert.equal(dataset.hasPart[0].name, escapedItem.instrument);
+    assert.equal(dataset.hasPart[0].description, escapedItem.basis);
+    assert.equal(dataset.hasPart[0].variableMeasured.value, escapedItem.value);
     assert.equal(dataset.dateModified, escaped.exportedAt, 'Next snapshot regenerates JSON-LD without editing metadata');
     dom.window.close();
   } finally { await rm(dir, { recursive: true, force: true }); }

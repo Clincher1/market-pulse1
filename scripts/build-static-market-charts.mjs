@@ -1,14 +1,12 @@
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SNAPSHOT_CHART_FILES, snapshotHistoryDays, snapshotWindowStart } from '../src/lib/snapshotSeries.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const chartSpecs = [
-  { ticker: 'BZ=F', file: 'brent.svg' },
-  { ticker: 'XAU', file: 'gold.svg' },
-];
+// Спот Brent U.S. EIA (RBRTE.D) — единственный Brent снимка с 12.2026 (фьючерс BZ=F выбыл).
+const chartSpecs = Object.entries(SNAPSHOT_CHART_FILES).map(([ticker, file]) => ({ ticker, file }));
 const numberFormat = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const DAY = 86400000;
 
 function escapeXml(value) {
   return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
@@ -23,10 +21,10 @@ function dateLabel(value) {
 function validateSeries(item, observations, exportDay) {
   if (!item || typeof item.instrument !== 'string' || typeof item.value !== 'string'
     || !/^\d+(?:\.\d+)?$/.test(item.value) || !Array.isArray(observations)
-    || observations.length > 7) throw new Error('Invalid static snapshot chart contract');
-  const windowStart = exportDay
-    ? new Date(Date.parse(`${exportDay}T00:00:00Z`) - 6 * DAY).toISOString().slice(0, 10)
-    : null;
+    || observations.length > snapshotHistoryDays(item.ticker)) throw new Error('Invalid static snapshot chart contract');
+  // Окно то же, что у сборщика снимка (src/lib/snapshotSeries.mjs): семь дней
+  // для золота, 30 для спота Brent EIA — издатель публикует его с отставанием.
+  const windowStart = exportDay ? snapshotWindowStart(exportDay, item.ticker) : null;
   let previous = '';
   for (const point of observations) {
     const date = typeof point?.observedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(point.observedAt)
@@ -107,12 +105,18 @@ export async function buildStaticCharts({ snapshotPath = resolve(root, 'data/sna
   const output = [];
   for (const spec of chartSpecs) {
     const item = snapshot.items.find(row => row.ticker === spec.ticker);
+    const path = resolve(outputDir, spec.file);
+    if (!item) {
+      // Пункта с этим тикером в снимке нет (файл ещё не пересобран после смены
+      // инструмента, или ряд выбыл): графика тоже нет, старый файл убирается.
+      await unlink(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      continue;
+    }
     const observations = snapshot.series[spec.ticker];
     validateSeries(item, observations, snapshot.exportedAt.slice(0, 10));
     const trendColor = Number(observations.at(-1).value) >= Number(observations[0].value)
       ? '#16C784' : '#EA3943';
     const svg = renderSparkline(item, observations, trendColor);
-    const path = resolve(outputDir, spec.file);
     if (svg) {
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, svg, 'utf8');

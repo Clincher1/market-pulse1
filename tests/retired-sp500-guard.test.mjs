@@ -40,6 +40,7 @@ const ALLOWED = {
     'src/lib/retiredSeries.mjs': 'константа выбывших тикеров снимка: фильтр читателей',
     'scripts/check-snapshot-access.mjs': 'проверка публичного RPC: функция в БД пока ещё экспортирует ряд (миграция не применялась)',
     'scripts/pg-gold-switch-check.mjs': 'проверка схемы/RPC с теми же тремя инструментами, что и в БД',
+    '.github/workflows/snapshot-access.yml': 'комментарий шага проверки конфигурации описывает прежний экспорт (до миграции B3, когда функция ещё отдаёт ^GSPC)',
   },
   '%5EGSPC': {},
   'sp500_yahoo_gspc': {

@@ -51,7 +51,7 @@ test('Brent partial failure identifies the instrument by human name', async () =
   const moments = [new Date('2026-10-28T06:10:00.000Z'), new Date('2026-10-28T06:10:14.000Z')];
   let sent;
   const result = await runSnapshotWithHeartbeat({
-    refresh: async () => { throw new Error('BZ=F: source unavailable; original file unchanged'); },
+    refresh: async () => { throw new Error('RBRTE.D: source unavailable; original file unchanged'); },
     notify: async ({ message }) => { sent = message; return { ok: true }; },
     now: () => moments.shift(),
   });

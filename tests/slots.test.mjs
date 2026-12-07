@@ -42,15 +42,26 @@ test('у слота есть раздел, колонки и объяснени�
   }
 });
 
-test('слот 2 (S&P 500) выбыл: номер занят, источников нет, выбрать ничего нельзя', () => {
-  const slot = slotByNumber(2);
-  assert.ok(slot);
-  assert.equal(slot.id, 'price.sp500');
-  assert.equal(slot.retired, true);
-  assert.deepEqual(slot.sources, []);
-  assert.equal(validateChoice(slot, 'yahoo').ok, false);
-  assert.deepEqual(effectiveSources(slot, [{ slot_id: 'price.sp500', source_id: 'yahoo', priority: 0, enabled: true }]), []);
-  assert.deepEqual(SLOTS.filter((item) => item.retired).map((item) => item.number), [2, 9, 10, 11, 15, 16, 18, 19]);
+test('слоты 1 (фьючерс BZ=F) и 2 (S&P 500) выбыли: номер занят, источников нет, выбрать ничего нельзя', () => {
+  // Оба ряда — Yahoo Finance, вердикт BLOCKED в реестре лицензий (#235);
+  // Brent на сайте представлен спотом U.S. EIA (слот 37), другим инструментом.
+  for (const [number, id] of [[1, 'price.brent'], [2, 'price.sp500']]) {
+    const slot = slotByNumber(number);
+    assert.ok(slot);
+    assert.equal(slot.id, id);
+    assert.equal(slot.retired, true);
+    assert.deepEqual(slot.sources, []);
+    assert.equal(validateChoice(slot, 'yahoo').ok, false);
+    assert.deepEqual(effectiveSources(slot, [{ slot_id: id, source_id: 'yahoo', priority: 0, enabled: true }]), []);
+    assert.match(slot.note, /слот выбыл 12\.2026/i);
+  }
+  assert.deepEqual(SLOTS.filter((item) => item.retired).map((item) => item.number), [1, 2, 9, 10, 11, 15, 16, 18, 19]);
+  // Спот EIA — единственный Brent в реестре, и его выбор не предлагается:
+  // замены нет (другой источник отдавал бы другой инструмент).
+  const spot = slotById('price.brent-spot-eia');
+  assert.equal(spot.number, 37);
+  assert.deepEqual(spot.sources.map((source) => source.id), ['eia']);
+  assert.equal(spot.canChoose, false);
 });
 
 test('id слотов уникальны и находятся по номеру и по ключу', () => {
@@ -142,7 +153,13 @@ test('источник знает, какие слоты от него зави�
   assert.deepEqual(slotsForSource('moex'), []);
   assert.ok(!sourcesInUse().includes('moex'));
   assert.ok(sourcesInUse().includes('cbr'));
-  assert.deepEqual(slotsForSource('yahoo').map((slot) => slot.number), [1]);
+  // Yahoo Finance и Stooq (фьючерс BZ=F, слот 1) убраны 12.2026 по той же
+  // причине: ни один слот, даже выбывший, на них не ссылается.
+  assert.deepEqual(slotsForSource('yahoo'), []);
+  assert.deepEqual(slotsForSource('stooq'), []);
+  assert.ok(!sourcesInUse().includes('yahoo'));
+  assert.ok(!sourcesInUse().includes('stooq'));
+  assert.deepEqual(slotsForSource('eia').map((slot) => slot.number), [37]);
 });
 
 test('выбывшие слоты Мосбиржи (9, 10, 11, 15, 16, 18, 19): номер занят, источников нет, выбрать ничего нельзя', () => {

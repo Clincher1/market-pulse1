@@ -187,7 +187,7 @@ try {
             await page.screenshot({ path: `${output}/${round}-${width}-gold.png`, fullPage: false });
           }
           await page.getByRole('button', { name: 'Свернуть панель актива' }).click();
-          await page.locator('#heat-tile-brent').click();
+          await page.locator('#heat-tile-brent-spot-eia').click();
           await page.locator('summary').filter({ hasText: 'Проверить данные' }).click();
           await checkHistoryTable();
           await page.getByRole('button', { name: 'Свернуть панель актива' }).click();

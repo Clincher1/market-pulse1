@@ -87,21 +87,23 @@ test('шлюз: квота считается по календарным сут
 });
 
 test('шлюз: пауза сильнее расписания — она проверяется первой', () => {
-  const yahoo = sourceSpec('yahoo');
+  const eia = sourceSpec('eia');
   const paused = {
-    ...emptyState('yahoo'),
-    last_attempt_at: '2026-11-11T11:00:00Z',
+    ...emptyState('eia'),
+    // Последняя попытка в 08:00: к 12:31 интервал EIA (240 мин) уже истёк,
+    // и решение зависит только от паузы.
+    last_attempt_at: '2026-11-11T08:00:00Z',
     consecutive_failures: 3,
     paused_until: '2026-11-11T12:30:00Z',
     day: utcDay(now),
     requests_today: 5,
   };
-  const decision = gateDecision(yahoo, paused, now);
+  const decision = gateDecision(eia, paused, now);
   assert.equal(decision.allowed, false);
   assert.equal(decision.reason, 'paused');
   assert.match(decision.note, /пауза ещё 30 мин/);
   // Пауза истекла — источник снова спрашивают.
-  assert.equal(gateDecision(yahoo, paused, new Date('2026-11-11T12:31:00Z')).allowed, true);
+  assert.equal(gateDecision(eia, paused, new Date('2026-11-11T12:31:00Z')).allowed, true);
 });
 
 test('попытка: успех сбрасывает серию отказов и снимает паузу', () => {
@@ -121,17 +123,18 @@ test('попытка: успех сбрасывает серию отказов 
 });
 
 test('попытка: третий отказ подряд включает паузу, второй — ещё нет', () => {
-  const yahoo = sourceSpec('yahoo');
-  const first = afterAttempt(yahoo, null, now, { ok: false, status: 429, error: 'HTTP 429: too many' });
+  const eia = sourceSpec('eia');
+  const first = afterAttempt(eia, null, now, { ok: false, status: 429, error: 'HTTP 429: too many' });
   assert.equal(first.consecutive_failures, 1);
   assert.equal(first.paused_until, null);
-  const second = afterAttempt(yahoo, first, now, { ok: false, status: 429 });
+  const second = afterAttempt(eia, first, now, { ok: false, status: 429 });
   assert.equal(second.paused_until, null);
-  const third = afterAttempt(yahoo, second, now, { ok: false, status: 429 });
+  const third = afterAttempt(eia, second, now, { ok: false, status: 429 });
   assert.equal(third.consecutive_failures, 3);
   assert.ok(third.paused_until);
   const minutes = (Date.parse(third.paused_until) - now.getTime()) / 60000;
-  assert.equal(minutes, yahoo.pauseMinutes);
+  assert.equal(minutes, eia.pauseMinutes);
+  assert.equal(minutes, 720, 'после трёх отказов EIA молчит двенадцать часов');
 });
 
 test('попытка: Retry-After источника длиннее нашей паузы — уважаем источник', () => {
@@ -176,13 +179,16 @@ test('Retry-After читается из текста ошибки, а не те�
   assert.equal(retryAfterFromError('нет сети'), null);
 });
 
-test('сторож: у Yahoo есть второй хост, и повтор не бесконечный', async () => {
+test('сторож: заблокированные источники (Yahoo Finance, Stooq) не запрашиваются писателем', async () => {
+  // 12.2026: фьючерс BZ=F (Yahoo, резерв Stooq) убран с сайта — у
+  // правообладателей нет разрешения на публичное отображение котировок
+  // (реестр лицензий, issue #235). Ни основного, ни резервного хоста в
+  // писателе не остаётся; повтор с учётом Retry-After живёт для прочих источников.
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('../supabase/functions/update-assets/index.ts', import.meta.url), 'utf8');
-  assert.match(source, /query2\.finance\.yahoo\.com/, 'резервного хоста нет');
-  // Ровно два хоста в списке: третий повтор к сервису, который уже сказал
-  // «нет», — это не настойчивость, а повод получить блокировку по IP.
-  assert.match(source, /const hosts = \["query1\.finance\.yahoo\.com", "query2\.finance\.yahoo\.com"\]/);
+  assert.doesNotMatch(source, /finance\.yahoo\.com|stooq\.com|yahoo-chart|stooq-daily/, 'заблокированный источник вернулся в писатель');
+  assert.doesNotMatch(source, /slotId: "price\.brent"/, 'слот 1 (фьючерс BZ=F) снова в плане писателя');
+  assert.match(source, /slotId: "price\.brent-spot-eia"/, 'спот EIA должен обновляться');
   assert.match(source, /retry-after=/);
 });
 
@@ -232,11 +238,11 @@ const state = (id, extra = {}) => ({
 
 test('расход в пределах квот называется числом, а не обещанием', () => {
   const verdict = politenessVerdict(
-    [state('yahoo', { requests_today: 96 }), state('gold-api', { requests_today: 12 }), state('ecb', { requests_today: 6 })],
+    [state('eia', { requests_today: 4 }), state('gold-api', { requests_today: 12 }), state('ecb', { requests_today: 6 })],
     NOW,
   );
   assert.equal(verdict.ok, true);
-  assert.match(verdict.detail, /yahoo 96\/300/);
+  assert.match(verdict.detail, /eia 4\/60/);
   assert.match(verdict.detail, /gold-api 12\/1200/);
 });
 
@@ -249,10 +255,11 @@ test('перерасход квоты — отказ: это и есть пут�
 test('источник вне реестра — отказ: у него нет ни квоты, ни паузы', () => {
   // frankfurter и coinbase теперь в реестре: у них есть квота и пауза.
   // А выдуманный источник по-прежнему ловится, иначе список квот перестал бы
-  // быть полным незаметно.
-  const verdict = politenessVerdict([state('yahoo'), state('some-scraper')], NOW);
+  // быть полным незаметно. Выбывшие Yahoo и Stooq — тоже «вне реестра»: их
+  // строки состояния удаляются миграцией, пока строка лежит — проверка красная.
+  const verdict = politenessVerdict([state('yahoo'), state('stooq'), state('some-scraper')], NOW);
   assert.equal(verdict.ok, false);
-  assert.match(verdict.detail, /вне реестра: some-scraper/);
+  assert.match(verdict.detail, /вне реестра: yahoo, stooq, some-scraper/);
 });
 
 test('пауза после отказов — не поломка, её называют словами', () => {

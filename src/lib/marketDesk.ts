@@ -1,6 +1,8 @@
 import type { AssetData } from '../data/marketTypes.ts';
 
-export const DESK_ASSET_IDS = ['usd-eur', 'brent', 'gold', 'btc'] as const;
+// Фьючерс BZ=F (бывший «brent») выбыл 12.2026: в избранное стола его нельзя добавить,
+// а сохранённое прежде избранное с ним отбрасывается (parseFavorites).
+export const DESK_ASSET_IDS = ['usd-eur', 'brent-spot-eia', 'gold', 'btc'] as const;
 export const FAVORITES_KEY = 'market-pulse-favorites-v1';
 export { WORLD_ASSET_UNITS as DESK_UNITS } from './marketUnits.ts';
 let deskFormatter: Intl.NumberFormat | undefined;

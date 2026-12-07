@@ -11,12 +11,13 @@ await build({ entryPoints: ['src/components/CopyQuoteButton.tsx', 'src/lib/quote
 const require = createRequire(import.meta.url);
 const CopyQuoteButton = require('../.local/copy-quote-tests/components/CopyQuoteButton.cjs').default;
 const { quoteCopyText } = require('../.local/copy-quote-tests/lib/quoteCopy.cjs');
-const asset = { id: 'brent', name: 'Brent (фьючерс)', price: '$92.57', change: null, sparkline: [], asOf: '2026-10-27', updatedAt: '2026-10-28T09:00:00Z', sourceLabel: 'Yahoo Finance' };
-const sourceUrl = 'https://finance.yahoo.com/quote/BZ%3DF';
+// Спот Brent U.S. EIA (слот 37) — единственный Brent сайта с 12.2026; фьючерс BZ=F выбыл.
+const asset = { id: 'brent-spot-eia', name: 'Brent, спот (EIA)', price: '$92.57', change: null, sparkline: [], asOf: '2026-10-27', updatedAt: '2026-10-28T09:00:00Z', sourceLabel: 'U.S. Energy Information Administration' };
+const sourceUrl = 'https://www.eia.gov/dnav/pet/hist/RBRTED.htm';
 
 test('copy preserves instrument, precision, observation date, unit and source, never cache refresh time', () => {
   const text = quoteCopyText(asset, sourceUrl);
-  for (const part of ['Brent (фьючерс)', '$92,57', '$ за баррель', '27.10.2026', 'Yahoo Finance', sourceUrl]) assert.ok(text.includes(part));
+  for (const part of ['Brent, спот (EIA)', '$92,57', '$ за баррель', '27.10.2026', 'U.S. Energy Information Administration', sourceUrl]) assert.ok(text.includes(part));
   assert.ok(!text.includes(asset.updatedAt));
   assert.ok(!text.includes('0,00'));
   assert.ok(quoteCopyText({ ...asset, asOf: '2026-10-27T20:00:00+03:00' }, sourceUrl).includes('27.10.2026 17:00 UTC'));
