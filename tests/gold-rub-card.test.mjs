@@ -89,6 +89,8 @@ test('карточка «золото в рублях» — расчёт сай�
   assert.ok(text.includes('золото — закрытие 05.12.2026, GoldPrice.dev; курс — официальный курс Банка России на 05.12.2026'), text);
   assert.doesNotMatch(text, /Даты не совпадают/);
   assert.doesNotMatch(text, /мосбирж|imoex|rgbi/i);
+  // Free-тариф GoldPrice.dev: рядом с расчётом стоит видимая ссылка-кредит.
+  assert.ok(card.querySelector('a[href="https://goldprice.dev/"]'), 'ссылка-кредит GoldPrice.dev');
 });
 
 test('нет закрытия на дату курса — берётся последнее, а расхождение дат названо прямо', async () => {

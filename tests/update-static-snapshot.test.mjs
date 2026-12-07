@@ -627,14 +627,19 @@ test('gold follows the registry primary series and tolerates a known series swit
   assert.equal(gold.unit, 'USD за тройскую унцию');
   assert.equal(gold.observedAt, '2026-11-22T07:09:39.000000Z');
   assert.equal(gold.source.name, 'goldprice.dev');
-  assert.equal(gold.source.url, 'https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT&include=sources');
+  // Free-тариф GoldPrice.dev: ссылка-кредит на сайт, а не на эндпоинт API.
+  assert.equal(gold.source.url, 'https://goldprice.dev/');
 });
 
 test('gold accepts both known GoldPrice source URLs and rejects an unknown gold series', () => {
   const bars = switchedGoldPayload();
   bars.rows[1].sourceUrl = 'https://api.goldprice.dev/v1/bars?symbol=XAU-USD-SPOT&interval=1d';
-  assert.equal(build(bars).items[1].source.url,
-    'https://api.goldprice.dev/v1/bars?symbol=XAU-USD-SPOT&interval=1d');
+  // Обе известные ссылки API принимаются, а в снимок публикуется ссылка-кредит
+  // Free-тарифа GoldPrice.dev — сайт, а не эндпоинт.
+  assert.equal(build(bars).items[1].source.url, 'https://goldprice.dev/');
+  const badUrl = switchedGoldPayload();
+  badUrl.rows[1].sourceUrl = 'https://example.invalid/prices';
+  assert.throws(() => build(badUrl), /metadata mismatch/);
   const unknown = switchedGoldPayload();
   unknown.rows[1].id = 'gold_other_provider_daily';
   // Неизвестный идентификатор ряда отвергается на уровне экспорта целиком;

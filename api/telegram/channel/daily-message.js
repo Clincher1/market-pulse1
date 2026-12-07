@@ -32,7 +32,9 @@ function figureLines(now = new Date()) {
       month: '2-digit',
       timeZone: 'Europe/Moscow',
     }).format(observedAt);
-    lines.push(`• ${name}: ${formatted} ${unit} (${date})`);
+    // Free-тариф GoldPrice.dev: видимая ссылка-кредит рядом с ценой.
+    const credit = /goldprice/i.test(String(item.source?.name ?? '')) ? ' · GoldPrice.dev — https://goldprice.dev' : '';
+    lines.push(`• ${name}: ${formatted} ${unit} (${date})${credit}`);
   }
   return lines;
 }

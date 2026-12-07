@@ -26,6 +26,8 @@ const goldSeries = {
   },
   gold_goldprice_xau_spot_daily: {
     symbol: 'XAU-USD-SPOT', provider: 'goldprice.dev',
+    // Условия Free-тарифа GoldPrice.dev: видимая ссылка на goldprice.dev рядом с ценой.
+    sourcePage: 'https://goldprice.dev/',
     sourceUrls: [
       'https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT&include=sources',
       'https://api.goldprice.dev/v1/bars?symbol=XAU-USD-SPOT&interval=1d',
@@ -33,7 +35,11 @@ const goldSeries = {
     basis: 'Датированное наблюдение GoldPrice.dev: закрытые дневные бары плюс последняя котировка завершённых UTC-суток, не официальный close; задержка Free-тарифа 15 минут.',
   },
 };
-const goldSourceUrls = new Set(Object.values(goldSeries).flatMap(series => series.sourceUrls));
+// Ссылка-кредит (sourcePage) — тоже допустимый адрес источника в опубликованном снимке.
+const goldSourceUrls = new Set([
+  ...Object.values(goldSeries).flatMap(series => series.sourceUrls),
+  ...Object.values(goldSeries).map(series => series.sourcePage).filter(Boolean),
+]);
 
 const EIA_SOURCE_URL = 'https://api.eia.gov/v2/petroleum/pri/spt/data/';
 const EIA_SOURCE_PAGE = 'https://www.eia.gov/dnav/pet/hist/RBRTED.htm';
@@ -229,7 +235,7 @@ export function buildSnapshot(payload, previous, now = new Date()) {
           : contract.basis ?? old?.basis,
         source: {
           name: sourceName,
-          url: contract.sourcePage ?? row.sourceUrl,
+          url: series?.sourcePage ?? contract.sourcePage ?? row.sourceUrl,
         },
       };
     } catch (error) {

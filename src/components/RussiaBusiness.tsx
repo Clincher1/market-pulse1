@@ -303,6 +303,7 @@ export default function RussiaBusiness() {
    * блока («—») числом не считается, без дат — строка не строится.
    */
   const { assets, fallbackAssetIds } = useLiveAssets();
+  const goldSourceLabel = assets.find((item) => item.id === 'gold')?.sourceLabel ?? null;
   const goldRub = useMemo(() => {
     const usd = indicatorById.get('usd-rub');
     if (!usd || !Number.isFinite(usd.value) || fallbackAssetIds.includes('gold')) return null;
@@ -407,7 +408,7 @@ export default function RussiaBusiness() {
                     </span>
                   </div>
                 )}
-                {goldRub && <GoldRubCard fact={goldRub} />}
+                {goldRub && <GoldRubCard fact={goldRub} goldSource={goldSourceLabel} />}
                 {moneyIndicators.length > 0 && (
                   <>
                     <div className="mt-[var(--space-3)] mb-[var(--space-1)] text-[11px] font-extrabold uppercase tracking-[0.12em] text-text-secondary">

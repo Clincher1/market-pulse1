@@ -78,6 +78,8 @@ test('authorized daily cron verifies bot rights and publishes the daily digest o
   assert.match(calls[2].body.text, /Не является инвестиционной рекомендацией/);
   const brentIndex = postLines.findIndex((line) => line.includes('Brent, спот (EIA):'));
   const goldIndex = postLines.findIndex((line) => line.includes('Золото XAU/USD:'));
+  // Free-тариф GoldPrice.dev: рядом с ценой в посте стоит ссылка-кредит.
+  if (goldIndex >= 0) assert.match(postLines[goldIndex], /GoldPrice\.dev — https:\/\/goldprice\.dev/);
   const siteIndex = postLines.findIndex((line) => line === 'https://market-pulse1-eta.vercel.app/');
   if (brentItem) assert.ok(brentIndex > 0 && goldIndex > brentIndex && siteIndex > goldIndex);
   else assert.ok(brentIndex === -1 && goldIndex > 0 && siteIndex > goldIndex);
