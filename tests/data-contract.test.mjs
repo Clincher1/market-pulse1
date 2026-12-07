@@ -21,10 +21,13 @@ import {
 
 const DAY = 24 * 60;
 
-test('контракт: семь опубликованных рядов, ключи уникальны; выбывший S&P 500 не описан', () => {
+test('контракт: восемь опубликованных рядов, ключи уникальны; выбывший S&P 500 не описан', () => {
   const ids = ASSET_CONTRACTS.map((contract) => contract.id);
   assert.equal(new Set(ids).size, ids.length);
-  assert.deepEqual(ids.sort(), ['brent', 'btc', 'gold', 'palladium', 'platinum', 'silver', 'usd-eur']);
+  // Восемь: семь прежних плюс слот 37 — спот Brent от U.S. EIA. Это отдельный
+  // инструмент, а не замена фьючерса BZ=F: у него свой ключ ряда.
+  assert.deepEqual(ids.sort(),
+    ['brent', 'brent-spot-eia', 'btc', 'gold', 'palladium', 'platinum', 'silver', 'usd-eur']);
   // S&P 500 убран 12.2026: у владельца индекса нет разрешения на публичное
   // отображение, законной замены нет. Контракта нет — писатель не запрашивает.
   assert.equal(contractFor('sp500'), null);

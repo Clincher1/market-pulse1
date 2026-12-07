@@ -109,6 +109,7 @@ git log --oneline --grep="Слот 4:"
 | 34 | `price.silver` | в очереди | XAG/USD от gold-api.com; отдельный ряд и история начнут накапливаться после миграции и включения писателя |
 | 35 | `price.platinum` | в очереди | XPT/USD от gold-api.com; отдельная история наблюдений без backfill |
 | 36 | `price.palladium` | в очереди | XPD/USD от gold-api.com; отдельная история наблюдений без backfill |
+| 37 | `price.brent-spot-eia` | в очереди | дневной спот Brent RBRTE.D от U.S. EIA; отдельный ключ ряда, с фьючерсом BZ=F не смешивается; нужна миграция с CHECK и функцией записи |
 <!-- SLOT-QUEUE:END -->
 
 ## 5. Порядок работы

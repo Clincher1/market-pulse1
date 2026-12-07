@@ -1,0 +1,224 @@
+// Слот 37: дневной ряд спота Brent от U.S. EIA (RBRTE.D).
+//
+// Проверяем разбор ответа «по документации» на фикстурах — живой запрос требует
+// ключа и выполняется отдельно (scripts/check-eia-live.mjs). Обе формы ответа
+// EIA v2 обязаны читаться, ошибка API — превращаться в исключение, а ключ не
+// должен попадать ни в текст ошибки, ни в лог.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  EIA_ATTRIBUTION,
+  EIA_INSTRUMENT,
+  EIA_LABEL,
+  EIA_LEGACY_SERIES_ID,
+  EIA_SERIES_ID,
+  EIA_REQUEST_LENGTH,
+  eiaConfigured,
+  eiaDailyUrl,
+  eiaSeriesIdUrl,
+  fetchEiaPoints,
+  latestEiaPoint,
+  normaliseEiaDate,
+  parseEiaPoints,
+} from '../supabase/functions/_shared/eia.ts';
+
+const KEY = 'TESTKEY-do-not-log-1234567890';
+const FETCHED_AT = '2026-12-07T09:00:00.000Z';
+
+/** Ответ маршрута petroleum/pri/spt/data: значение строкой под именем серии. */
+const routePayload = {
+  response: {
+    total: 3,
+    dateFormat: 'YYYY-MM-DD',
+    frequency: 'daily',
+    data: [
+      { period: '2026-12-04', series: 'RBRTE.D', 'RBRTE.D': '74.31', unit: '$/bbl' },
+      { period: '2026-12-03', series: 'RBRTE.D', 'RBRTE.D': '73.88', unit: '$/bbl' },
+      { period: '2026-12-02', series: 'RBRTE.D', 'RBRTE.D': '73.05', unit: '$/bbl' },
+    ],
+  },
+  request: { route: 'petroleum/pri/spt', facets: { series: ['RBRTE.D'] } },
+  apiVersion: '2.56.0',
+};
+
+/** Ответ маршрута seriesid: пары [YYYYMMDD, значение]. */
+const seriesIdPayload = {
+  series: [
+    {
+      series_id: 'PET.RBRTE.D',
+      name: 'Europe Brent Spot Price FOB, Daily',
+      units: 'Dollars per Barrel',
+      f: 'D',
+      unit: '$/bbl',
+      last_updated: '2026-12-05T12:00:00Z',
+      data: [['20261204', 74.31], ['20261203', 73.88], ['20261202', 73.05]],
+    },
+  ],
+  request: { command: 'seriesid', series_id: 'PET.RBRTE.D' },
+  apiVersion: '2.56.0',
+};
+
+test('константы слота 37: отдельный инструмент, обязательная атрибуция EIA', () => {
+  assert.equal(EIA_SERIES_ID, 'RBRTE.D');
+  assert.equal(EIA_LEGACY_SERIES_ID, 'PET.RBRTE.D');
+  assert.equal(EIA_INSTRUMENT, 'eia_brent_rbrte_d');
+  assert.match(EIA_LABEL, /RBRTE\.D/);
+  // EIA требует видимую атрибуцию при любом публичном использовании данных.
+  assert.equal(EIA_ATTRIBUTION, 'Source: U.S. Energy Information Administration');
+});
+
+test('адреса запросов: фасет серии, дневная частота, ключ только в параметре', () => {
+  const url = new URL(eiaDailyUrl(KEY));
+  assert.equal(url.origin + url.pathname, 'https://api.eia.gov/v2/petroleum/pri/spt/data/');
+  assert.equal(url.searchParams.get('facets[series][]'), 'RBRTE.D');
+  assert.equal(url.searchParams.get('frequency'), 'daily');
+  assert.equal(url.searchParams.get('data'), 'value');
+  assert.equal(url.searchParams.get('sortColumn'), 'period');
+  assert.equal(url.searchParams.get('sortDirection'), 'desc');
+  assert.equal(url.searchParams.get('length'), String(EIA_REQUEST_LENGTH));
+  assert.equal(url.searchParams.get('api_key'), KEY);
+
+  const fallback = new URL(eiaSeriesIdUrl(KEY));
+  assert.equal(fallback.origin + fallback.pathname, 'https://api.eia.gov/v2/seriesid/PET.RBRTE.D');
+  assert.equal(fallback.searchParams.get('api_key'), KEY);
+  // Ключ не зашит в константы модуля: без него адрес содержит пустой параметр.
+  assert.equal(new URL(eiaDailyUrl('')).searchParams.get('api_key'), '');
+});
+
+test('eiaConfigured смотрит только в EIA_API_KEY и не возвращает значение', () => {
+  assert.equal(eiaConfigured(() => undefined), false);
+  assert.equal(eiaConfigured((name) => (name === 'EIA_API_KEY' ? '' : undefined)), false);
+  assert.equal(eiaConfigured((name) => (name === 'EIA_API_KEY' ? 'x' : undefined)), true);
+});
+
+test('разбор маршрута petroleum/pri/spt/data: строки с period, значение строкой', () => {
+  const points = parseEiaPoints(routePayload);
+  assert.deepEqual(points, [
+    { date: '2026-12-02', value: 73.05 },
+    { date: '2026-12-03', value: 73.88 },
+    { date: '2026-12-04', value: 74.31 },
+  ]);
+  assert.deepEqual(latestEiaPoint(points), { date: '2026-12-04', value: 74.31 });
+  assert.equal(latestEiaPoint([]), null);
+});
+
+test('разбор маршрута seriesid: пары YYYYMMDD и число, сортировка по возрастанию', () => {
+  assert.deepEqual(parseEiaPoints(seriesIdPayload), [
+    { date: '2026-12-02', value: 73.05 },
+    { date: '2026-12-03', value: 73.88 },
+    { date: '2026-12-04', value: 74.31 },
+  ]);
+});
+
+test('чужой series и мусорные строки отбрасываются, дубли схлопываются в последнюю', () => {
+  const payload = {
+    response: {
+      data: [
+        { period: '2026-12-04', series: 'RBRTE.D', 'RBRTE.D': '74.31' },
+        { period: '2026-12-04', series: 'RBRTE.D', 'RBRTE.D': '74.44' },
+        { period: '2026-12-04', series: 'RWTC.D', 'RWTC.D': '71.00' },
+        { period: 'not-a-date', series: 'RBRTE.D', 'RBRTE.D': '70.00' },
+        { period: '2026-12-01', series: 'RBRTE.D', 'RBRTE.D': 'n/a' },
+      ],
+    },
+  };
+  assert.deepEqual(parseEiaPoints(payload), [{ date: '2026-12-04', value: 74.44 }]);
+});
+
+test('ошибка API — исключение с кодом, а не пустой ряд', () => {
+  assert.throws(() => parseEiaPoints({ error: 'Invalid API Key', code: '403' }), /EIA: Invalid API Key \(код 403\)/);
+  assert.throws(() => parseEiaPoints({ error: 'Forbidden' }), /EIA: Forbidden/);
+  assert.throws(() => parseEiaPoints({ response: { error: 'no data', code: 500 } }), /EIA: no data \(код 500\)/);
+});
+
+test('пустой или неузнаваемый ответ — исключение: «нет данных» не ноль и не прежняя цена', () => {
+  assert.throws(() => parseEiaPoints({ response: { total: 0, data: [] } }), /EIA: ряд пуст/);
+  assert.throws(() => parseEiaPoints({}), /EIA: в ответе нет ни response\.data, ни series/);
+  assert.throws(() => parseEiaPoints(null), /EIA: ответ не является объектом/);
+  assert.throws(() => parseEiaPoints('oops'), /EIA: ответ не является объектом/);
+});
+
+test('цена вне правдоподобного диапазона отвергается', () => {
+  assert.throws(
+    () => parseEiaPoints({ response: { data: [{ period: '2026-12-04', series: 'RBRTE.D', 'RBRTE.D': '0.5' }] } }),
+    /вне правдоподобного диапазона/,
+  );
+  assert.throws(
+    () => parseEiaPoints({ response: { data: [{ period: '2026-12-04', series: 'RBRTE.D', 'RBRTE.D': '5000' }] } }),
+    /вне правдоподобного диапазона/,
+  );
+});
+
+test('normaliseEiaDate понимает обе формы даты и не выдумывает дату из мусора', () => {
+  assert.equal(normaliseEiaDate('2026-12-04'), '2026-12-04');
+  assert.equal(normaliseEiaDate('20261204'), '2026-12-04');
+  assert.equal(normaliseEiaDate(' 2026-12-04 '), '2026-12-04');
+  assert.equal(normaliseEiaDate('2026-13-04'), null, 'нет тринадцатого месяца');
+  assert.equal(normaliseEiaDate('2026-02-30'), null, '30 февраля не существует');
+  assert.equal(normaliseEiaDate('2026/12/04'), null);
+  assert.equal(normaliseEiaDate(20261204), null);
+  assert.equal(normaliseEiaDate(null), null);
+});
+
+test('fetchEiaPoints: основной маршрут отказал — используется резервный того же ряда', async () => {
+  const calls = [];
+  const fetcher = async (url) => {
+    calls.push(url);
+    if (url.includes('/petroleum/pri/spt/data/')) throw new Error('HTTP 503 upstream unavailable');
+    return seriesIdPayload;
+  };
+  const points = await fetchEiaPoints(fetcher, KEY, FETCHED_AT);
+  assert.equal(points.at(-1).date, '2026-12-04');
+  assert.equal(calls.length, 2);
+  assert.match(calls[0], /petroleum\/pri\/spt\/data/);
+  assert.match(calls[1], /seriesid\/PET\.RBRTE\.D/);
+});
+
+test('fetchEiaPoints: оба маршрута отказали — исключение называет оба маршрута и не раскрывает ключ', async () => {
+  const fetcher = async () => {
+    throw new Error(`request to https://api.eia.gov/v2/x?api_key=${KEY} failed`);
+  };
+  await assert.rejects(
+    () => fetchEiaPoints(fetcher, KEY, FETCHED_AT),
+    (error) => {
+      const text = String(error.message);
+      assert.match(text, /EIA: оба маршрута отказали/);
+      assert.match(text, /petroleum\/pri\/spt\/data/);
+      assert.match(text, /seriesid/);
+      assert.equal(text.includes(KEY), false, 'ключ не должен попадать в текст ошибки');
+      assert.equal(text.includes('api_key=TESTKEY'), false);
+      return true;
+    },
+  );
+});
+
+test('fetchEiaPoints: без ключа ряд не запрашивается вовсе', async () => {
+  let called = 0;
+  await assert.rejects(
+    () => fetchEiaPoints(async () => { called += 1; return routePayload; }, '', FETCHED_AT),
+    /EIA: не задан EIA_API_KEY/,
+  );
+  assert.equal(called, 0);
+});
+
+test('fetchEiaPoints: дата наблюдения из будущего отвергается', async () => {
+  const payload = {
+    response: { data: [{ period: '2027-01-05', series: 'RBRTE.D', 'RBRTE.D': '80.00' }] },
+  };
+  await assert.rejects(
+    () => fetchEiaPoints(async () => payload, KEY, FETCHED_AT),
+    /EIA: оба маршрута отказали.*дат позже текущей/,
+  );
+});
+
+test('fetchEiaPoints: ошибка API приходит как исключение с текстом EIA, ключ вырезан', async () => {
+  await assert.rejects(
+    () => fetchEiaPoints(async () => ({ error: `bad key ${KEY}`, code: '403' }), KEY, FETCHED_AT),
+    (error) => {
+      const text = String(error.message);
+      assert.match(text, /код 403/);
+      assert.equal(text.includes(KEY), false);
+      return true;
+    },
+  );
+});

@@ -23,7 +23,7 @@
  * Gold и BTC используют тот же контракт: более поздняя котировка
  * сравнивается с последним сохранённым закрытием. Без дат база неизвестна.
  */
-const SUPPORTED = new Set(["brent", "usd-eur", "gold", "btc"]);
+const SUPPORTED = new Set(["brent", "brent-spot-eia", "usd-eur", "gold", "btc"]);
 
 /** Расхождение в процентных пунктах, которое ещё можно списать на округление. */
 const CHANGE_TOLERANCE_PP = 0.02;

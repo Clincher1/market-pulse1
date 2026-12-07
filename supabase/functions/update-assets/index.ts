@@ -3,6 +3,7 @@ import { GOLD_OBSERVED_INSTRUMENT, GOLD_OBSERVED_LABEL, goldQuote, goldHistory }
 import { fetchGoldApiQuote, GOLD_API_XAG_INSTRUMENT, GOLD_API_XAG_LABEL, GOLD_API_XPT_INSTRUMENT, GOLD_API_XPT_LABEL, GOLD_API_XPD_INSTRUMENT, GOLD_API_XPD_LABEL } from "../_shared/gold-api.ts";
 import { silverHistory } from "../_shared/silver-observed.mjs";
 import { preciousMetalHistory } from "../_shared/precious-metal-observed.mjs";
+import { EIA_ATTRIBUTION, fetchEiaPoints, latestEiaPoint } from "../_shared/eia.ts";
 import {
   GOLDPRICE_BARS_URL,
   GOLDPRICE_HOME_URL,
@@ -104,6 +105,7 @@ const EXPECTED_NAMES: Record<string, string> = Object.fromEntries(
 const LIMITS: Record<string, { min: number; max: number; maxAbsChangePct: number }> = {
   "usd-eur": { min: 0.2, max: 3, maxAbsChangePct: 10 },
   brent: { min: 1, max: 1000, maxAbsChangePct: 40 },
+  "brent-spot-eia": { min: 1, max: 1000, maxAbsChangePct: 40 },
   gold: { min: 100, max: 50000, maxAbsChangePct: 20 },
   silver: { min: 1, max: 1000, maxAbsChangePct: 40 },
   platinum: { min: 10, max: 20000, maxAbsChangePct: 40 },
@@ -599,6 +601,77 @@ async function fetchUsdEurBySource(sourceId: string, updatedAt: string): Promise
   if (sourceId === "ecb") return fetchUsdEur(updatedAt);
   if (sourceId === "frankfurter") return fetchUsdEurFrankfurter(updatedAt);
   throw new Error(`USD/EUR: источник ${sourceId} не описан`);
+}
+
+/**
+ * Слот 37: Europe Brent Spot Price FOB — дневной ряд U.S. EIA (RBRTE.D).
+ *
+ * Единственный бесплатный и законный источник спота Brent: данные EIA относятся
+ * к public domain при видимой атрибуции «Source: U.S. Energy Information
+ * Administration». Это не замена фьючерса BZ=F (слот 1): другой инструмент,
+ * другой ряд и другой ключ `cached_assets`, поэтому подмены инструмента нет.
+ *
+ * Ключ читается только из секрета окружения и попадает лишь в строку запроса;
+ * `_shared/eia.ts` вырезает его из текста ошибок, чтобы отказ API не унёс секрет
+ * в логи. Отказ источника — исключение: ряд остаётся с прежней датой, а не
+ * получает ноль или цену чужого инструмента.
+ *
+ * История пишется тем же ответом EIA целиком (`record_eia_brent_series`):
+ * пропущенные запуски восполняются из самого ряда, дыр в истории нет.
+ */
+export async function fetchEiaBrentSpot(updatedAt: string, publish: boolean): Promise<AssetResult> {
+  const apiKey = Deno.env.get("EIA_API_KEY") ?? "";
+  if (!apiKey) {
+    throw new Error("brent-spot-eia: не задан секрет EIA_API_KEY — ряд не запрашивается, подмены нет");
+  }
+  const points = await fetchEiaPoints((url) => fetchJson(url), apiKey, updatedAt);
+  const latest = latestEiaPoint(points);
+  if (!latest) throw new Error("brent-spot-eia: EIA не вернул ни одной точки ряда");
+
+  let historyError: string | null = null;
+  if (publish) {
+    try {
+      await restJson("rpc/record_eia_brent_series", {
+        method: "POST",
+        body: JSON.stringify({
+          p_rows: points.map((point) => ({ date: point.date, value: point.value })),
+        }),
+      });
+    } catch (error) {
+      historyError = error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300);
+      console.warn("brent-spot-eia: ряд получен, но запись истории не удалась", historyError);
+    }
+  }
+
+  const previous = points.at(-2)?.value ?? null;
+  const change = previous ? round((latest.value / previous - 1) * 100, 4) : null;
+  const limit = LIMITS["brent-spot-eia"];
+  if (latest.value < limit.min || latest.value > limit.max) {
+    throw new Error(`brent-spot-eia: цена ${latest.value} вне правдоподобного диапазона`);
+  }
+  if (change !== null && Math.abs(change) > limit.maxAbsChangePct) {
+    throw new Error(`brent-spot-eia: изменение ${change}% вне правдоподобного диапазона`);
+  }
+  return makeAsset({
+    id: "brent-spot-eia",
+    name: EXPECTED_NAMES["brent-spot-eia"],
+    instrument: "Europe Brent Spot Price FOB, daily (U.S. EIA series RBRTE.D) — не фьючерс BZ=F",
+    provider: "U.S. EIA",
+    points: points.map((point) => ({ date: point.date, value: point.value })),
+    format: formatUsd2,
+    updatedAt,
+    extraMeta: {
+      unit: "USD per barrel",
+      attribution: EIA_ATTRIBUTION,
+      series: "RBRTE.D",
+      latest_price: latest.value,
+      previous_price: previous,
+      change_pct: change,
+      history_method: "eia_daily_series_as_published",
+      history_error: historyError,
+      source_outcomes: { eia: "ok" },
+    },
+  });
 }
 
 async function fetchUsdEur(updatedAt: string): Promise<AssetResult> {
@@ -1168,6 +1241,7 @@ serveWithErrorReporting("update-assets", async (request) => {
     const plans: Array<{ slotId: string; load: (sourceId: string) => Promise<AssetResult> }> = [
       { slotId: "price.usd-eur", load: (sourceId) => fetchUsdEurBySource(sourceId, updatedAt) },
       { slotId: "price.brent", load: (sourceId) => fetchBrent(updatedAt, sourceId, decisions.get("stooq")?.allowed ?? false) },
+      { slotId: "price.brent-spot-eia", load: () => fetchEiaBrentSpot(updatedAt, publish) },
       {
         slotId: "price.gold",
         load: () => fetchGold(updatedAt, { publish, goldpriceKeyPresent: goldpriceActive }),
@@ -1297,7 +1371,7 @@ serveWithErrorReporting("update-assets", async (request) => {
       }, { status: 502 });
     }
 
-    const order = ["usd-eur", "brent", "gold", "silver", "platinum", "palladium", "btc"];
+    const order = ["usd-eur", "brent", "brent-spot-eia", "gold", "silver", "platinum", "palladium", "btc"];
     results.sort((a, b) => order.indexOf(a.row.id) - order.indexOf(b.row.id));
     const columns = publish ? await supportedColumns() : { asOf: false, sparkDates: false, sourceLabel: false };
     if (publish) {

@@ -76,6 +76,21 @@ export const PRICE_SOURCES: PriceSourceSpec[] = [
     fallback: 'второй хост query2.finance.yahoo.com',
   },
   {
+    id: 'eia',
+    host: 'api.eia.gov',
+    tier: 'first-party',
+    assets: ['brent-spot-eia'],
+    endpoint: 'v2/petroleum/pri/spt/data/ (резерв v2/seriesid/PET.RBRTE.D)',
+    // Дневной ряд обновляется у издателя раз в сутки. Четыре запроса в сутки
+    // покрывают любое время публикации; 60 — потолок с запасом на повторы.
+    dailyBudget: 60,
+    minIntervalMinutes: 240,
+    pauseAfterFailures: 3,
+    pauseMinutes: 720,
+    onFailure: 'спот Brent остаётся с последней опубликованной датой EIA; фьючерс BZ=F на его место не подставляется',
+    fallback: 'тот же ряд другим маршрутом: v2/seriesid/PET.RBRTE.D',
+  },
+  {
     id: 'stooq',
     host: 'stooq.com',
     tier: 'undocumented-api',
