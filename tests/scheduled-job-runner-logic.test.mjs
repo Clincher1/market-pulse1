@@ -18,22 +18,32 @@ import {
 
 const now = new Date('2026-11-25T18:00:00.000Z');
 
-test('Brent and gold use the two-hour updated_at freshness limit', () => {
-  const fresh = evaluateAsset('brent', { price: '70.25', updated_at: '2026-11-25T16:00:00.000Z' }, now);
+test('gold uses the two-hour updated_at freshness limit; the daily Brent spot series a 24-hour cache limit', () => {
+  const fresh = evaluateAsset('brent-spot-eia', { price: '98.28', updated_at: '2026-11-25T16:00:00.000Z' }, now);
   const stale = evaluateAsset('gold', { price: 4000, updated_at: '2026-11-25T15:59:00.000Z' }, now);
   assert.equal(fresh.status, 'ok');
   assert.equal(stale.status, 'stale');
+  // EIA перечитывается раз в четыре часа, после отказов — пауза до двенадцати
+  // часов: сутки без записи в кэш означают, что встал конвейер, а не расписание.
+  const recent = evaluateAsset('brent-spot-eia', { price: '98.28', updated_at: '2026-11-24T18:30:00.000Z' }, now);
+  const old = evaluateAsset('brent-spot-eia', { price: '98.28', updated_at: '2026-11-24T17:59:00.000Z' }, now);
+  assert.equal(recent.status, 'ok');
+  assert.equal(old.status, 'stale');
+  assert.equal(old.reason, 'cache_age_minutes_1441');
+  assert.equal(old.ageMinutes, 1441);
 });
 
-test('missing Brent updated_at and invalid/far-future timestamps are not considered fresh', () => {
-  assert.equal(evaluateAsset('brent', { price: 70, updated_at: null }, now).status, 'no_data');
-  assert.throws(() => evaluateAsset('brent', { price: 70, updated_at: 'not-a-date' }, now), /Invalid brent updated_at timestamp/);
-  assert.throws(() => evaluateAsset('brent', { price: 70, updated_at: '2026-11-26T00:00:00Z' }, now), /Future brent updated_at timestamp/);
+test('missing Brent spot updated_at and invalid/far-future timestamps are not considered fresh', () => {
+  assert.equal(evaluateAsset('brent-spot-eia', { price: 98, updated_at: null }, now).status, 'no_data');
+  assert.throws(() => evaluateAsset('brent-spot-eia', { price: 98, updated_at: 'not-a-date' }, now), /Invalid brent-spot-eia updated_at timestamp/);
+  assert.throws(() => evaluateAsset('brent-spot-eia', { price: 98, updated_at: '2026-11-26T00:00:00Z' }, now), /Future brent-spot-eia updated_at timestamp/);
+  // Фьючерс BZ=F (бывший актив монитора «brent») более не поддерживается.
+  assert.throws(() => evaluateAsset('brent', { price: 70, updated_at: now.toISOString() }, now), /Unsupported monitor asset: brent/);
 });
 
 test('timestamps up to ten minutes ahead tolerate clock skew; farther future values name asset and field', () => {
-  const brent = evaluateAsset('brent', {
-    price: 70,
+  const brent = evaluateAsset('brent-spot-eia', {
+    price: 98,
     updated_at: '2026-11-25T18:10:00.000Z',
   }, now);
   const gold = evaluateAsset('gold', {
@@ -44,8 +54,8 @@ test('timestamps up to ten minutes ahead tolerate clock skew; farther future val
   assert.equal(brent.status, 'ok');
   assert.equal(gold.status, 'ok');
   assert.throws(
-    () => evaluateAsset('brent', { price: 70, updated_at: '2026-11-25T18:10:01.000Z' }, now),
-    /Future brent updated_at timestamp/,
+    () => evaluateAsset('brent-spot-eia', { price: 98, updated_at: '2026-11-25T18:10:01.000Z' }, now),
+    /Future brent-spot-eia updated_at timestamp/,
   );
   assert.throws(
     () => evaluateAsset('gold', {
@@ -99,21 +109,21 @@ test('Moscow hour helper returns the hour for the digest timezone', () => {
 });
 
 test('a recent cache write cannot mask a stale shared observation in the digest', () => {
-  const recentlyWritten = evaluateAsset('brent', {
-    price: 70,
+  const recentlyWritten = evaluateAsset('brent-spot-eia', {
+    price: 98,
     updated_at: '2026-11-25T17:59:00.000Z',
-    as_of: '2026-11-20',
+    as_of: '2026-11-13',
   }, now);
   const sharedFreshness = {
     ok: false,
-    ageMinutes: 7 * 24 * 60,
-    allowedMinutes: 3 * 24 * 60,
-    note: 'brent: 7 суток, допустимо 3',
+    ageMinutes: 12 * 24 * 60,
+    allowedMinutes: 10 * 24 * 60,
+    note: 'brent-spot-eia: 12 суток, допустимо 10',
   };
   const combined = applyObservationFreshness(recentlyWritten, sharedFreshness);
   assert.equal(recentlyWritten.status, 'ok');
   assert.equal(combined.status, 'stale');
-  assert.match(combined.reason, /brent: 7 суток/);
+  assert.match(combined.reason, /brent-spot-eia: 12 суток/);
 });
 
 test('overall verdict selects the worst asset and percent change is relative to yesterday', () => {
@@ -141,38 +151,35 @@ test('gold uses the 2-hour limit while open and latest-session freshness while s
   assert.equal(staleBeforeLastOpen.status, 'stale');
 });
 
-test('Brent uses the 2-hour limit while open and the last weekly session when closed', () => {
-  const staleOpen = evaluateAsset('brent', {
-    price: 70, updated_at: '2026-11-20T20:00:00.000Z',
-  }, new Date('2026-11-20T22:30:00.000Z')); // Friday 17:30 ET
-  const freshAfterClose = evaluateAsset('brent', {
-    price: 70, updated_at: '2026-11-20T22:30:00.000Z',
-  }, new Date('2026-11-21T00:30:00.000Z')); // Friday 19:30 ET
-  const freshSundayPreopen = evaluateAsset('brent', {
-    price: 70, updated_at: '2026-11-20T22:30:00.000Z',
-  }, new Date('2026-11-23T00:00:00.000Z')); // Sunday 19:00 ET
-  const freshAfterOpen = evaluateAsset('brent', {
-    price: 70, updated_at: '2026-11-23T01:00:00.000Z',
-  }, new Date('2026-11-23T01:30:00.000Z')); // Sunday 20:30 ET
-  assert.equal(staleOpen.status, 'stale');
-  assert.equal(freshAfterClose.status, 'ok');
-  assert.equal(freshSundayPreopen.status, 'ok');
-  assert.equal(freshAfterOpen.status, 'ok');
+test('Brent spot (EIA) is a daily series: 24-hour cache limit, no trading sessions', () => {
+  // Сессий у государственного дневного ряда нет: субботняя запись в кэш
+  // свежа ровно сутки, как и будничная. Прежняя логика фьючерса BZ=F
+  // («открыт — 2 часа, закрыт — с последнего открытия сессии») к нему не применима.
+  const saturday = new Date('2026-11-28T17:00:00.000Z'); // Saturday 12:00 ET
+  const fresh = evaluateAsset('brent-spot-eia', { price: 98, updated_at: '2026-11-28T09:00:00.000Z' }, saturday);
+  const stale = evaluateAsset('brent-spot-eia', { price: 98, updated_at: '2026-11-27T16:59:00.000Z' }, saturday);
+  assert.equal(fresh.status, 'ok');
+  assert.equal(fresh.reason, null);
+  assert.equal(stale.status, 'stale');
+  assert.match(stale.reason, /^cache_age_minutes_1441$/);
+  const weekday = new Date('2026-11-25T18:00:00.000Z');
+  assert.equal(evaluateAsset('brent-spot-eia', { price: 98, updated_at: '2026-11-25T15:30:00.000Z' }, weekday).status, 'ok',
+    'в будний день двухчасовой лимит фьючерса к дневному ряду не применяется');
 });
 
-test('weekend gold and Brent updates remain fresh if they occurred after the last session opened', () => {
+test('weekend gold updates remain fresh after the last session opened; Brent spot keeps its 24-hour cache limit', () => {
   const gold = evaluateAsset('gold', {
     price: 4000, updated_at: '2026-11-27T08:00:00.000Z',
   }, new Date('2026-11-28T09:00:00.000Z')); // Saturday 12:00 MSK
   const goldOld = evaluateAsset('gold', {
     price: 4000, updated_at: '2026-11-26T20:00:00.000Z',
   }, new Date('2026-11-28T09:00:00.000Z'));
-  const brent = evaluateAsset('brent', {
-    price: 70, updated_at: '2026-11-20T22:30:00.000Z',
-  }, new Date('2026-11-21T17:00:00.000Z')); // Saturday 12:00 ET
-  const brentOld = evaluateAsset('brent', {
-    price: 70, updated_at: '2026-11-16T00:30:00.000Z',
-  }, new Date('2026-11-21T17:00:00.000Z'));
+  const brent = evaluateAsset('brent-spot-eia', {
+    price: 98, updated_at: '2026-11-28T09:00:00.000Z',
+  }, new Date('2026-11-28T09:00:00.000Z'));
+  const brentOld = evaluateAsset('brent-spot-eia', {
+    price: 98, updated_at: '2026-11-27T08:59:00.000Z',
+  }, new Date('2026-11-28T09:00:00.000Z'));
   assert.equal(gold.status, 'ok');
   assert.equal(goldOld.status, 'stale');
   assert.equal(brent.status, 'ok');
@@ -186,9 +193,11 @@ test('gold holiday approximation shifts weekend holidays and skips them as sessi
   assert.equal(gold.status, 'ok');
 });
 
-test('Sunday digest suppresses the stagnation warning for unchanged prices', () => {
-  assert.equal(shouldWarnForStagnation('2026-11-29', 0, 0), false);
-  assert.equal(shouldWarnForStagnation('2026-11-30', 0, 0), true);
+test('Sunday digest suppresses the stagnation warning for unchanged prices; Brent spot is exempt on weekdays', () => {
+  assert.equal(shouldWarnForStagnation('2026-11-29', 0), false);
+  assert.equal(shouldWarnForStagnation('2026-11-30', 0), true);
+  assert.equal(shouldWarnForStagnation('2026-11-30', 0.5), false);
+  assert.equal(shouldWarnForStagnation('2026-11-30', null), false, 'no yesterday price — no warning');
 });
 
 test('weekend market reminder explains repeated close values and is absent on weekdays', () => {
@@ -277,7 +286,7 @@ test('digest gate uses Moscow time and date, retries pending same-day rows, and 
       if (cachedAssetRowsOverride) return Response.json(cachedAssetRowsOverride);
       const updatedAt = new NativeDate(nowMs - 30 * 60 * 1000).toISOString();
       return Response.json([
-        { id: 'brent', price: '70.25', updated_at: updatedAt, as_of: '2026-11-25' },
+        { id: 'brent-spot-eia', price: '98.28', updated_at: updatedAt, as_of: '2026-11-25' },
         { id: 'gold', price: '4000', updated_at: updatedAt, as_of: '2026-11-25T18:30:00.000Z' },
         { id: 'sp500', price: '6800', updated_at: updatedAt, as_of: '2026-11-25' },
       ]);
@@ -347,11 +356,13 @@ test('digest gate uses Moscow time and date, retries pending same-day rows, and 
     assert.doesNotMatch(telegramMessages[0], /На выходных/, 'the weekday digest has no weekend market reminder');
     assert.deepEqual(historyUpdates.map((update) => update.delivery_status), ['pending', 'sent']);
     const digestAssets = historyUpdates[0].payload.assets;
-    assert.equal(digestAssets.brent.as_of, '2026-11-25');
+    assert.equal(digestAssets['brent-spot-eia'].as_of, '2026-11-25');
     assert.equal(digestAssets.gold.as_of, '2026-11-25T18:30:00.000Z', 'digest preserves the original observation timestamp');
-    assert.equal(digestAssets.brent.freshness_verdict.ok, true);
-    assert.equal(digestAssets.brent.freshness_verdict.allowed_minutes, 3 * 24 * 60);
-    assert.equal(historyUpdates[0].payload.freshness.brent, 'ok');
+    assert.equal(digestAssets['brent-spot-eia'].freshness_verdict.ok, true);
+    assert.equal(digestAssets['brent-spot-eia'].freshness_verdict.allowed_minutes, 10 * 24 * 60);
+    assert.equal(historyUpdates[0].payload.freshness['brent-spot-eia'], 'ok');
+    assert.match(telegramMessages[0], /• Brent, спот \(EIA\): 98\.28/);
+    assert.equal(Object.hasOwn(digestAssets, 'brent'), false, 'фьючерс BZ=F в дайджест не попадает');
     assert.equal(digestAttempts[1].outcome, 'sent', 'successful Telegram delivery is recorded');
     assert.equal(digestAttempts[1].reason, null);
     assert.deepEqual(healthcheckPings, ['/fixture-id', '/fixture-id'], 'successful digest delivery adds its run ping');
@@ -383,7 +394,7 @@ test('digest gate uses Moscow time and date, retries pending same-day rows, and 
     nowMs = NativeDate.parse('2026-11-28T06:12:00.000Z'); // Saturday 09:12 MSK
     const weekendUpdatedAt = new NativeDate(nowMs - 30 * 60 * 1000).toISOString();
     cachedAssetRowsOverride = [
-      { id: 'brent', price: '70.25', updated_at: weekendUpdatedAt, as_of: '2026-11-27' },
+      { id: 'brent-spot-eia', price: '98.28', updated_at: weekendUpdatedAt, as_of: '2026-11-27' },
       { id: 'gold', price: '4000', updated_at: weekendUpdatedAt, as_of: '2026-11-27' },
       { id: 'sp500', price: '6800', updated_at: weekendUpdatedAt, as_of: '2026-11-27' },
     ];
@@ -401,17 +412,17 @@ test('digest gate uses Moscow time and date, retries pending same-day rows, and 
 
     nowMs = NativeDate.parse('2026-11-26T08:12:00.000Z'); // restore weekday clock for future-date validation
     cachedAssetRowsOverride = [
-      { id: 'brent', price: '70.25', updated_at: new NativeDate(nowMs - 30 * 60 * 1000).toISOString(), as_of: '2026-11-26' },
+      { id: 'brent-spot-eia', price: '98.28', updated_at: new NativeDate(nowMs - 30 * 60 * 1000).toISOString(), as_of: '2026-11-26' },
       { id: 'gold', price: '4000', updated_at: new NativeDate(nowMs - 30 * 60 * 1000).toISOString(), as_of: '2026-11-26' },
-      { id: 'brent', price: '70.25', updated_at: new NativeDate(nowMs - 30 * 60 * 1000).toISOString(), as_of: '2026-11-27' },
+      { id: 'brent-spot-eia', price: '98.28', updated_at: new NativeDate(nowMs - 30 * 60 * 1000).toISOString(), as_of: '2026-11-27' },
     ];
     cachedAssetRowsOverride[0] = { id: 'gold', price: '4000', updated_at: new NativeDate(nowMs - 30 * 60 * 1000).toISOString(), as_of: '2026-11-26' };
     const invalidTimestampResponse = await handler(request());
     assert.equal(invalidTimestampResponse.status, 503);
-    assert.match((await invalidTimestampResponse.json()).error, /Future brent as_of/);
+    assert.match((await invalidTimestampResponse.json()).error, /Future brent-spot-eia as_of/);
     assert.equal(telegramMessages.length, 3, 'timestamp validation failure must not send an alert or digest');
     assert.equal(digestAttempts[5].outcome, 'skipped', 'asset validation failures count as skipped digest attempts');
-    assert.match(digestAttempts[5].reason, /http_503: Future brent as_of/);
+    assert.match(digestAttempts[5].reason, /http_503: Future brent-spot-eia as_of/);
     assert.equal(healthcheckPings.length, 5, 'invalid source data returns 503 and does not add a success or /fail ping');
 
     failCachedAssets = true;

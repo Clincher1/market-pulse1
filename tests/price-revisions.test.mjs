@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { compareDailyCloseRevision } from '../supabase/functions/_shared/price-revisions.mjs';
 
 const base = {
-  instrumentId: 'brent_yahoo_bzf',
+  instrumentId: 'eia_brent_rbrte_d',
   observationDate: '2026-11-27',
   utcToday: '2026-11-28',
   originalValue: 100,

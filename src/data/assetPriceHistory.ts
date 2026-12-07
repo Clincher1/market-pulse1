@@ -26,17 +26,17 @@ export interface AssetPriceHistory {
  * The expanded asset panel must use the same provider series as the tile.
  * This is intentionally an explicit allowlist rather than `is_primary`:
  * shadow primary flags belong to Market Memory evaluation, while the public
- * tiles use Yahoo Finance for Brent (с 01.11.2026, когда CSV у
- * FRED стал требовать ключ и отвечал 404 всплесками), ECB for the FX tile,
+ * tiles use the U.S. EIA daily Brent spot series (с 12.2026 — единственный
+ * Brent на сайте; фьючерс BZ=F от Yahoo Finance убран: у правообладателя нет
+ * разрешения на публичное отображение), ECB for the FX tile,
  * Kraken for BTC and our observed gold-api.com spot quotes for gold. In particular, the FRED/Nasdaq gold
  * index must never be presented as the XAU/USD spot series, and спот Brent не
  * подменяется фьючерсом внутри одной линии.
  */
 const HISTORY_INSTRUMENT_BY_ASSET: Record<string, string> = {
   'usd-eur': 'eurusd_ecb_daily',
-  brent: 'brent_yahoo_bzf',
-  // Спот Brent от U.S. EIA (слот 37) — отдельный ряд и отдельный инструмент:
-  // с фьючерсом BZ=F он не смешивается ни в одной линии.
+  // Спот Brent от U.S. EIA (слот 37): отдельный ряд с датой наблюдения,
+  // публикуется с отставанием около недели.
   'brent-spot-eia': 'eia_brent_rbrte_d',
   gold: 'gold_api_xau_observed_daily',
   silver: 'gold_api_xag_observed_daily',

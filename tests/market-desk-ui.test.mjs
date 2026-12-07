@@ -27,8 +27,8 @@ await build({
 const require = createRequire(import.meta.url);
 const MarketDesk = require(output.pathname).default;
 const dates = ['2026-10-23', '2026-10-26', '2026-10-27'];
-const assets = ['usd-eur', 'brent', 'gold', 'btc'].map((id, index) => ({
-  id, name: id === 'brent' ? 'Brent (фьючерс)' : id,
+const assets = ['usd-eur', 'brent-spot-eia', 'gold', 'btc'].map((id, index) => ({
+  id, name: id === 'brent-spot-eia' ? 'Brent, спот (EIA)' : id,
   price: '$120', change: 999, sparkline: [100, 110, 120 + index], sparkDates: dates,
   sourceLabel: 'Fixture provider', asOf: '2026-10-27',
 }));

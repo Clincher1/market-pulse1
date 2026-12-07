@@ -43,23 +43,26 @@ test('same writer works both with forming bar and without live quote', () => {
   assert.equal(checkChangeAgainstSeries(close.row).ok, true);
 });
 
-test('live Brent price and percent use the same contract and last closed daily base', () => {
+test('Brent spot (EIA) price and percent use the same published daily series: no live quote, no futures', () => {
+  // 12.2026: фьючерс BZ=F (Yahoo) убран, Brent на сайте — только дневной спот
+  // U.S. EIA. Плитка показывает последнюю опубликованную точку, процент — к
+  // предыдущей точке того же ряда; живой котировки и формирующегося бара нет.
   const history = Array.from({ length: 9 }, (_, index) => ({
     date: `2026-11-${12 + index}`,
     value: index === 8 ? 92.57 : 90 + index,
   }));
   history.push({ date: '2026-11-23', value: 86.58 });
   const result = makeAsset({
-    id: 'brent', name: 'Brent (фьючерс)', provider: 'Yahoo Finance',
-    instrument: 'BZ=F front-month futures', points: history,
-    currentPrice: 86.58, asOf: '2026-11-23T05:09:42Z',
-    formingBarDate: '2026-11-23', updatedAt: '2026-11-23T05:20:07Z',
-    format: value => `$${value.toFixed(2)}`,
+    id: 'brent-spot-eia', name: 'Brent, спот (EIA)', provider: 'U.S. EIA',
+    instrument: 'Europe Brent Spot Price FOB, daily (U.S. EIA series RBRTE.D) — не фьючерс BZ=F',
+    points: history, updatedAt: '2026-11-24T05:20:07Z', format: value => `$${value.toFixed(2)}`,
   });
   assert.equal(result.row.price, '$86.58');
   assert.equal(result.meta.previous_price, 92.57);
   assert.equal(result.row.change, -6.4708);
+  assert.equal(result.row.as_of, '2026-11-23');
   assert.equal(checkChangeAgainstSeries(result.row).ok, true);
+  assert.equal(checkChangeAgainstSeries(result.row).checked, true, 'спот EIA сверяется с собственным рядом');
 });
 test('fresh quote equal to yesterday close is zero, not the preceding daily move', () => {
   const { row } = asset({ currentPrice: points.at(-1).value });
@@ -93,10 +96,12 @@ test('handler: all gated sources are an explained no-op, not an empty 502', asyn
   assert.equal(result.skipped, true);
   assert.equal(result.reason, 'all_sources_gated');
   assert.equal(result.published, false);
-  // Восемь планов: семь прежних рядов плюс слот 37 (спот Brent от EIA).
-  assert.equal(result.skipped_by_gate.length, 8);
+  // Семь планов: восемь прежних минус выбывший слот 1 (фьючерс BZ=F, Yahoo).
+  assert.equal(result.skipped_by_gate.length, 7);
   assert.ok(result.skipped_by_gate.every((slot) => slot.reasons.length > 0));
-  assert.equal(result.slots.length, 8);
+  assert.equal(result.slots.length, 7);
+  assert.ok(result.slots.every((slot) => slot.slot_id !== 'price.brent'), 'фьючерс BZ=F больше не в плане писателя');
+  assert.ok(result.slots.some((slot) => slot.slot_id === 'price.brent-spot-eia'));
   assert.deepEqual(result.errors, []);
   assert.deepEqual(writes, ['data_slot_registry']);
 });

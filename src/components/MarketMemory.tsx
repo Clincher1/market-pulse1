@@ -21,7 +21,7 @@ const EMPTY_FORECASTS: MemoryForecast[] = [];
 const RETIRED_ARCHIVE_ASSETS = new Set(['sp500']);
 
 const ASSET_META: Record<string, { label: string; source: string }> = {
-  Brent: { label: 'Brent', source: 'FRED DCOILBRENTEU, спот Brent (архивный ряд)'  },
+  Brent: { label: 'Brent', source: 'FRED DCOILBRENTEU, спот Brent (архивный ряд; после 01.11.2026 — фьючерс BZ=F, с 12.2026 не пополняется)' },
   gold: { label: 'Gold index', source: 'Nasdaq gold index: доходность, не USD/oz' },
   btc: { label: 'BTC', source: 'FRED/Coinbase, дневной ряд' },
   eurusd: { label: 'EUR/USD', source: 'USD за EUR; обратная величина к плитке USD/EUR' },

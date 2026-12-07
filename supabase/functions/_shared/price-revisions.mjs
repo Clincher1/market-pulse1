@@ -1,9 +1,12 @@
 export const PRICE_REVISION_THRESHOLD_PCT = 2;
 
-// Only fully closed futures daily bars are immutable history. Crypto
-// candles can still be forming, while XAU rows are spot observations, not closes.
+// Only fully closed daily observations are immutable history. Crypto
+// candles can still be forming, while XAU rows are spot observations, not
+// closes. Спот Brent — дневной ряд U.S. EIA (RBRTE.D): издатель публикует
+// только закрытые дни и изредка их пересматривает; фьючерс BZ=F (Yahoo) убран
+// 12.2026 вместе с рядом.
 const CLOSED_DAILY_INSTRUMENTS = new Set([
-  'brent_yahoo_bzf',
+  'eia_brent_rbrte_d',
 ]);
 
 function decimal10(value) {

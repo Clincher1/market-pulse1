@@ -17,6 +17,9 @@ const SUPABASE_URL = "https://hekzplfftannlzwvgwwm.supabase.co";
 const AGGREGATION_VERSION = "aggregation_v2";
 const REQUIRED_PROMPT_VERSION = "event_classification_v3";
 const WINDOW_HOURS = 72;
+// Дневной ряд отстаёт от календаря максимум на неделю (праздники, лаг публикации EIA);
+// более старая точка — признак остановившегося ряда, а не задержки.
+const MAX_BASE_AGE_DAYS = 7;
 const DECAY_HALF_LIFE_HOURS = 36;
 const MIN_IMPACT_STRENGTH = 0.35;
 const MIN_RELEVANCE = 0.50;
@@ -191,7 +194,16 @@ serveWithErrorReporting("write-forecasts-v2-shadow", async (request) => {
       }
       candidates.sort((left, right) => (left.date < right.date ? 1 : left.date > right.date ? -1 : 0));
       const best = candidates[0];
-      if (best) baseByInstrument.set(instrumentId, best);
+      // База прогноза не может быть старой: ряд, который перестал пополняться
+      // (фьючерс BZ=F и S&P 500 от Yahoo выбыли 12.2026, FRED-ряды отключены
+      // 01.11.2026), дал бы прогноз «от последней известной цены» недельной
+      // давности, а оценка исхода всё равно не смогла бы найти последующие
+      // наблюдения. Такой инструмент пропускается, а не получает прогноз.
+      if (best && Date.parse(issueDate) - Date.parse(best.date) <= MAX_BASE_AGE_DAYS * 86400000) {
+        baseByInstrument.set(instrumentId, best);
+      } else if (best) {
+        console.warn(`write-forecasts: ${instrumentId} пропущен — база прогноза от ${best.date} старше ${MAX_BASE_AGE_DAYS} дн.`);
+      }
     }
 
     const models = [...new Set(classifications.map((row) => String(row.model ?? "")).filter(Boolean))];

@@ -8,7 +8,9 @@ function asset(id, dates = ['2026-10-23', '2026-10-26', '2026-10-27'], values = 
 
 test('favorites validate untrusted browser storage, deduplicate and preserve selection order', () => {
   for (const raw of [null, '', '{', '{}', 'null', '42', '"btc"']) assert.deepEqual(parseFavorites(raw), []);
-  assert.deepEqual(parseFavorites('["btc",null,12,"unknown","btc","brent","__proto__"]'), ['btc', 'brent']);
+  // «brent» — выбывший фьючерс BZ=F (12.2026): из сохранённого избранного он отбрасывается,
+  // как и неизвестные идентификаторы; актуальный спот EIA — «brent-spot-eia».
+  assert.deepEqual(parseFavorites('["btc",null,12,"unknown","btc","brent","brent-spot-eia","__proto__"]'), ['btc', 'brent-spot-eia']);
 });
 
 test('strict dates reject impossible calendar dates', () => {

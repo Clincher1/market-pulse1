@@ -45,7 +45,8 @@ export async function fetchSourceStates(): Promise<SourceStateRow[]> {
  * придуманный потолок.
  */
 export const SOURCE_BUDGETS: Record<string, number> = {
-  yahoo: 300,
+  // Yahoo (фьючерс BZ=F, S&P 500) убран 12.2026 вместе с рядами; его бюджет здесь не нужен.
+  eia: 60,
   kraken: 300,
   'gold-api': 300,
   coinbase: 300,

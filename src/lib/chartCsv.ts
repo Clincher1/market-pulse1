@@ -13,7 +13,7 @@ export interface ChartCsvInput {
 // permission to export another provider or an internal/restricted archive.
 const PUBLIC_SERIES: Record<string, string> = {
   'usd-eur': 'eurusd_ecb_daily',
-  brent: 'brent_yahoo_bzf', btc: 'btc_kraken_xbtusd_daily',
+  'brent-spot-eia': 'eia_brent_rbrte_d', btc: 'btc_kraken_xbtusd_daily',
   gold: 'gold_api_xau_observed_daily',
 };
 export function canExportChart(input: ChartCsvInput): boolean {

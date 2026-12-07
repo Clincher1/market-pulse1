@@ -37,7 +37,7 @@ const SATURATION_CAPS: Record<string, number> = {
   silver: 4,
   platinum: 3,
   palladium: 4,
-  brent: 4,
+  "brent-spot-eia": 4,
   btc: 6,
 };
 
@@ -251,11 +251,11 @@ const ASSET_SOURCE_META: Record<string, AssetSourceMeta> = {
     url: "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
     note: "Дневные референсные курсы ЕЦБ.",
   },
-  brent: {
-    provider: "Yahoo Finance",
-    series: "BZ=F — фьючерс Brent, $/баррель",
-    url: "https://finance.yahoo.com/quote/BZ%3DF",
-    note: "Это фьючерс ближайшего месяца на Brent (NYMEX), а не спот EIA. Спот и фьючерс расходятся на несколько долларов, поэтому плитка называет инструмент, а не только сорт нефти.",
+  "brent-spot-eia": {
+    provider: "U.S. Energy Information Administration",
+    series: "RBRTE.D — спот Brent, $/баррель",
+    url: "https://www.eia.gov/dnav/pet/hist/RBRTED.htm",
+    note: "Спот Brent по данным U.S. EIA (ряд RBRTE.D): цена физической нефти, а не фьючерс. EIA публикует ряд с отставанием около недели, живой котировки нет — на плитке указана дата наблюдения.",
   },
   gold: {
     provider: "gold-api.com",
@@ -400,10 +400,9 @@ function HeatTile({
       : TrendingDown;
   const observed = observationLabel(asset.asOf);
   const asOf = moscowClock(asset.updatedAt);
-  const updatedAtMs = asset.updatedAt ? Date.parse(asset.updatedAt) : Number.NaN;
-  const isBrentStale = asset.id === "brent" && requestTimeMs !== null &&
-    (!Number.isFinite(updatedAtMs) || requestTimeMs - updatedAtMs > 15 * 60 * 1000);
-  // Match the quote-age budgets used by the backend data contract.
+  // Match the quote-age budgets used by the backend data contract (daily series —
+  // the EIA Brent spot, the ECB reference rate — have no minute budget: their
+  // freshness is judged by the observation date, see selfcheck assets_asof).
   const quoteMaxAgeMinutes = ["gold", "silver", "platinum", "palladium"].includes(asset.id) ? 180 : asset.id === "btc" ? 120 : undefined;
   const quoteReferenceTime = new Date(requestTimeMs ?? Date.now());
   const goldMarketClosed = asset.id === "gold"
@@ -421,8 +420,12 @@ function HeatTile({
   ) === "stale";
   const provider = asset.sourceLabel || ASSET_SOURCE_META[asset.id]?.provider || '';
   const goldpriceAttribution = asset.id === 'gold' && provider.includes('GoldPrice.dev');
-  const isYahooDaily = asset.id === 'brent' && /yahoo finance/i.test(provider);
-  const yahooLag = isYahooDaily ? observationLagLabel(asset.asOf) : '';
+  // Спот Brent (EIA) — дневной ряд с лагом публикации около недели: читателю
+  // нужно явно сказать, что дата наблюдения отстаёт от сегодняшней, иначе
+  // прошлонедельная цена выглядит застрявшей. У плиток с живой котировкой
+  // (золото, BTC) и у курса ЕЦБ дата наблюдения и так напечатана рядом.
+  const observationLag = asset.id === 'brent-spot-eia' ? observationLagLabel(asset.asOf) : '';
+  const observationLagText = observationLag ? ` Дата наблюдения отстает: ${observationLag}.` : '';
   const tooltip =
     `${asset.name}: ${formatPriceText(asset.price)}` +
     // Если источник сказал, на какой момент верна цена, показываем именно это.
@@ -435,7 +438,7 @@ function HeatTile({
     "Белая мини-линия показывает форму последних сохранённых значений без оси цены и времени: точки стоят на равном расстоянии, поэтому пропуски в датах на ней не видны. " +
     "Площадь плитки одинакова для всех активов и ничего не кодирует. " +
     "Нажмите на плитку, чтобы развернуть график, статистику периода, диапазон сохранённых значений и источник данных." +
-    (yahooLag ? ` Дата Yahoo: ${yahooLag}.` : "") +
+    observationLagText +
     (goldMarketClosed === true ? " Рынок золота закрыт по расписанию; показана последняя известная котировка." : "") +
     (quoteTimeUnverified ? " Внимание: время котировки не подтверждено (отсутствует, некорректно или находится в будущем)." : quoteStale ? " Внимание: момент котировки старше допустимого интервала." : "") +
     (isFallback
@@ -471,9 +474,9 @@ function HeatTile({
             {asset.name}
           </span>
           <div className="flex items-center gap-[var(--space-1)]">
-            {(isBrentStale || quoteStale || quoteTimeUnverified || goldMarketClosed === true) && (
+            {(quoteStale || quoteTimeUnverified || goldMarketClosed === true) && (
               <span
-                data-testid={quoteTimeUnverified ? "quote-time-unverified-status" : goldMarketClosed === true ? "gold-market-closed-status" : quoteStale ? "quote-stale-status" : "brent-stale-status"}
+                data-testid={quoteTimeUnverified ? "quote-time-unverified-status" : goldMarketClosed === true ? "gold-market-closed-status" : "quote-stale-status"}
                 role="status"
                 className="rounded-full border border-amber-200 bg-amber-50 px-[var(--space-1)] py-[var(--space-1)] text-[10px] font-black uppercase tracking-wider text-amber-900"
               >
@@ -526,7 +529,7 @@ function HeatTile({
               <span>{provider}</span>
             )}
             {(observed || asset.updatedAt) && <span>{observed || `обновлено ${asOf} МСК`}</span>}
-            {yahooLag && <span data-testid="yahoo-observation-lag">{yahooLag}</span>}
+            {observationLag && <span data-testid="observation-lag">{observationLag}</span>}
           </div>
         )}
 
@@ -1572,7 +1575,7 @@ export default function MarketHeatmap({
       ? (assets.find((asset) => asset.id === selectedId) ?? null)
       : null;
 
-  // Синхронизируем выбор с URL (?asset=brent), чтобы панелью можно было
+  // Синхронизируем выбор с URL (?asset=brent-spot-eia), чтобы панелью можно было
   // делиться ссылкой, не ломая якорную навигацию по разделам.
   useEffect(() => {
     try {

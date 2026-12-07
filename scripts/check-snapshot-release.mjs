@@ -73,7 +73,7 @@ try {
         assert.equal(await nav.locator(':scope > a[href="/brief"]').getAttribute('aria-current'), 'page');
         await nav.locator(':scope > a[href="/world"]').click();
         await page.waitForURL(origin + '/world');
-        const tile = page.locator('#heat-tile-brent');
+        const tile = page.locator('#heat-tile-brent-spot-eia');
         await tile.waitFor();
         await tile.click();
         await page.getByRole('region', { name: /^Подробно об активе / }).waitFor();

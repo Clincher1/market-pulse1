@@ -17,8 +17,8 @@ const require = createRequire(import.meta.url);
 const MarketHeatmap = require('../.local/chart-csv-tests/components/MarketHeatmap.cjs').default;
 const { buildChartCsv } = require('../.local/chart-csv-tests/lib/chartCsv.cjs');
 const points = Array.from({ length: 121 }, (_, index) => ({ date: new Date(Date.UTC(2026, 5, 1 + index)).toISOString().slice(0, 10), value: 90.123456789 + index }));
-const history = { assetId: 'brent', instrumentId: 'brent_yahoo_bzf', provider: 'Yahoo Finance', providerSymbol: 'BZ=F', points, unfinishedDayExcluded: true };
-const input = { assetId: 'brent', assetName: 'Brent (фьючерс)', sourceUrl: 'https://finance.yahoo.com/quote/BZ%3DF', history, points: points.slice(-40) };
+const history = { assetId: 'brent-spot-eia', instrumentId: 'eia_brent_rbrte_d', provider: 'U.S. EIA', providerSymbol: 'RBRTE.D', points, unfinishedDayExcluded: true };
+const input = { assetId: 'brent-spot-eia', assetName: 'Brent, спот (EIA)', sourceUrl: 'https://www.eia.gov/dnav/pet/hist/RBRTED.htm', history, points: points.slice(-40) };
 
 test('CSV contains every selected actual observation, full precision, unit and matching source', () => {
   const csv = buildChartCsv(input);
@@ -26,9 +26,9 @@ test('CSV contains every selected actual observation, full precision, unit and m
   assert.equal(csv.text.split('\r\n').length, 42);
   assert.ok(csv.text.includes(String(input.points[0].value).replace('.', ',')));
   assert.ok(csv.text.includes('"$ за баррель"'));
-  assert.ok(csv.text.includes('"BZ=F"'));
+  assert.ok(csv.text.includes('"RBRTE.D"'));
   assert.ok(!csv.text.includes(points[0].date));
-  assert.equal(csv.filename, `market-pulse-brent-${points[81].date}-${points[120].date}.csv`);
+  assert.equal(csv.filename, `market-pulse-brent-spot-eia-${points[81].date}-${points[120].date}.csv`);
 });
 test('CSV rejects other instruments, restricted history, interpolated rows, bad dates and undated sparklines', () => {
   for (const patch of [
@@ -67,7 +67,7 @@ async function mount(loadedHistory = history) {
   globalThis.__csvHistory = loadedHistory;
   dom.window.HTMLElement.prototype.scrollIntoView = () => {};
   root = createRoot(document.getElementById('root'));
-  await act(async () => root.render(React.createElement(MarketHeatmap, { loading: false, assets: [{ id: 'brent', name: input.assetName, price: '$92.57', change: 1, sparkline: [90, 92.57], asOf: '2026-10-27', sourceLabel: 'Yahoo Finance' }] })));
+  await act(async () => root.render(React.createElement(MarketHeatmap, { loading: false, assets: [{ id: 'brent-spot-eia', name: input.assetName, price: '$92.57', change: 1, sparkline: [90, 92.57], asOf: '2026-10-27', sourceLabel: 'U.S. EIA' }] })));
   const tile = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-expanded') === 'false' && b.textContent.includes('Brent'));
   assert.ok(tile);
   await act(async () => tile.click());

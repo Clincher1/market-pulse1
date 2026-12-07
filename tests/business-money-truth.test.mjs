@@ -34,7 +34,7 @@ async function mount(change = null, rows = markets) {
   dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://market-pulse.test/' });
   globalThis.window = dom.window; globalThis.document = dom.window.document;
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  globalThis.__money = { markets: rows, asset: { id: 'brent', price: '$92.57', change, asOf: '2026-11-20' } };
+  globalThis.__money = { markets: rows, asset: { id: 'brent-spot-eia', price: '$92.57', change, asOf: '2026-11-20' } };
   container = document.getElementById('root'); root = createRoot(container);
   await act(async () => root.render(React.createElement(BusinessMoney)));
 }

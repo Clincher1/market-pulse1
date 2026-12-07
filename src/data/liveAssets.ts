@@ -2,7 +2,8 @@ import { mapAssetCacheRow, type AssetCacheRow } from './assetCacheRow';
 import { AssetData, RETIRED_ASSET_IDS } from './marketTypes';
 import { supabase } from '@/lib/supabase';
 
-const ASSET_ORDER = ['usd-eur', 'brent', 'gold', 'silver', 'platinum', 'palladium', 'btc'];
+// Brent на сайте — только спот U.S. EIA (слот 37); фьючерс BZ=F (слот 1) выбыл 12.2026.
+const ASSET_ORDER = ['usd-eur', 'brent-spot-eia', 'gold', 'silver', 'platinum', 'palladium', 'btc'];
 
 /**
  * Загружает активы из кэша Supabase (таблица cached_assets).

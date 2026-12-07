@@ -14,10 +14,11 @@ const RUSSIA_URL = "https://market-pulse1-eta.vercel.app/api/russia-insights";
 
 type AnyRecord = Record<string, unknown>;
 
-// Активы утреннего снимка. S&P 500 в снимок не входит: слот выбыл 12.2026,
-// а его строка в cached_assets остаётся лежать с прежней ценой — скопировать
-// её в новый снимок значило бы выдать устаревшее значение за утреннее.
-const SNAPSHOT_ASSET_IDS: readonly string[] = ["usd-eur", "brent", "gold", "btc"];
+// Активы утреннего снимка. S&P 500 и фьючерс Brent (BZ=F, Yahoo) в снимок не
+// входят: слоты 2 и 1 выбыли 12.2026, а их строки в cached_assets лежали бы с
+// прежней ценой — скопировать такую строку в новый снимок значило бы выдать
+// устаревшее значение за утреннее. Brent представлен спотом EIA (слот 37).
+const SNAPSHOT_ASSET_IDS: readonly string[] = ["usd-eur", "brent-spot-eia", "gold", "btc"];
 
 function serviceKey(): string {
   const key = Deno.env.get("SERVICE_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -110,7 +111,9 @@ export function snapshotPriceLabels(
       : `Последняя дневная точка ${source}; live-котировка не подтверждена`
     : id === "usd-eur"
       ? `Официальный курс ${source}, сохранённый в кэше на момент снимка`
-      : `Цена ${source}, сохранённая в кэше на момент снимка`;
+      : id === "brent-spot-eia"
+        ? `Дневная точка официального ряда ${source} на дату наблюдения; живой котировки нет`
+        : `Цена ${source}, сохранённая в кэше на момент снимка`;
   return {
     price_label: priceLabel,
     last_label: "Последняя датированная точка дневного ряда",

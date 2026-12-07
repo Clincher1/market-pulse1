@@ -4,21 +4,30 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildStaticCharts, renderSparkline } from '../scripts/build-static-market-charts.mjs';
+import { SNAPSHOT_CHART_FILES, snapshotHistoryDays, snapshotWindowStart } from '../src/lib/snapshotSeries.mjs';
 
 const source = JSON.parse(await readFile(new URL('../data/snapshot.json', import.meta.url), 'utf8'));
-const chartFileByTicker = { 'BZ=F': 'brent.svg', XAU: 'gold.svg' };
+// График есть у тикеров из общего контракта (спот Brent EIA — RBRTE.D, золото);
+// выбывший фьючерс BZ=F, который может ещё лежать в файле, графика не имеет.
+const chartFileByTicker = SNAPSHOT_CHART_FILES;
+// Пункт, по которому проверяем окно и конечную точку: спот EIA после пересборки,
+// золото — пока в файле ещё лежит выбывший BZ=F.
+const probeItem = source.items.find(item => item.ticker === 'RBRTE.D') ?? source.items.find(item => item.ticker === 'XAU');
+const probeTicker = probeItem.ticker;
 const chartFilesFor = snapshot => snapshot.items
   .filter(item => chartFileByTicker[item.ticker] && snapshot.series[item.ticker]?.length >= 3)
   .map(item => chartFileByTicker[item.ticker]).sort();
 
 test('static SVG sparklines show only sourced observations and mark their latest point', () => {
   const exportDay = source.exportedAt.slice(0, 10);
-  const windowStart = new Date(Date.parse(`${exportDay}T00:00:00Z`) - 6 * 86400000)
-    .toISOString().slice(0, 10);
   for (const item of source.items) {
     const observations = source.series[item.ticker];
+    // Окно то же, что у сборщика снимка: семь дней по умолчанию, 30 для спота
+    // Brent EIA (издатель публикует ряд с отставанием около недели).
+    const historyDays = snapshotHistoryDays(item.ticker);
+    const windowStart = snapshotWindowStart(exportDay, item.ticker);
     assert.ok(Array.isArray(observations), `${item.ticker} has a source history array`);
-    assert.ok(observations.length <= 7, `${item.ticker} stays within the exported seven-day window`);
+    assert.ok(observations.length <= historyDays, `${item.ticker} stays within the exported ${historyDays}-day window`);
     let previous = '';
     for (const point of observations) {
       assert.match(point.observedAt, /^\d{4}-\d{2}-\d{2}$/);
@@ -90,9 +99,9 @@ test('chart workflow writes SVGs for histories with at least three observations 
     }
 
     const outOfWindow = structuredClone(source);
-    const outsideDate = new Date(Date.parse(`${source.exportedAt.slice(0, 10)}T00:00:00Z`) - 7 * 86400000)
+    const outsideDate = new Date(Date.parse(`${source.exportedAt.slice(0, 10)}T00:00:00Z`) - snapshotHistoryDays(probeTicker) * 86400000)
       .toISOString().slice(0, 10);
-    outOfWindow.series['BZ=F'].unshift({ observedAt: outsideDate, value: '90.0000000000' });
+    outOfWindow.series[probeTicker].unshift({ observedAt: outsideDate, value: '90.0000000000' });
     await writeFile(snapshotPath, JSON.stringify(outOfWindow));
     await assert.rejects(buildStaticCharts({ snapshotPath, outputDir }), /out-of-window/);
 
@@ -112,10 +121,21 @@ test('chart generator rejects missing or altered latest observations instead of 
   try {
     const snapshotPath = join(dir, 'snapshot.json');
     const invalid = structuredClone(source);
-    invalid.series['BZ=F'].at(-1).value = '1';
+    invalid.series[probeTicker].at(-1).value = '1';
     await writeFile(snapshotPath, JSON.stringify(invalid));
     await assert.rejects(buildStaticCharts({ snapshotPath, outputDir: join(dir, 'charts') }), /endpoint differs/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('period label counts observations in correct Russian plural forms up to the 30-day EIA window', async () => {
+  const { observationsLabel } = await import('../src/lib/snapshotSeries.mjs');
+  assert.equal(observationsLabel(3), '3 наблюдения');
+  assert.equal(observationsLabel(7), '7 наблюдений');
+  assert.equal(observationsLabel(11), '11 наблюдений');
+  assert.equal(observationsLabel(17), '17 наблюдений');
+  assert.equal(observationsLabel(21), '21 наблюдение');
+  assert.equal(observationsLabel(22), '22 наблюдения');
+  assert.equal(observationsLabel(30), '30 наблюдений');
 });
