@@ -86,7 +86,7 @@ function decodeBuffer(buffer, contentType = '') {
 /**
  * Очереди по хосту.
  *
- * В одном снимке шесть запросов к cbr.ru и пять к iss.moex.com — раньше они
+ * В одном снимке шесть запросов к cbr.ru и пять RSS-лент — раньше они
  * уходили одновременно. Со стороны источника это не «шесть индикаторов», а
  * шесть соединений за долю секунды от одного адреса, то есть картина бота.
  * Два одновременных запроса на адрес — это меньше, чем открывает обычный
@@ -96,61 +96,6 @@ function decodeBuffer(buffer, contentType = '') {
  */
 const runOnMarketHost = hostQueue({ limit: 2 });
 const runOnFeedHost = hostQueue({ limit: 2 });
-const moexDiagnosticsByError = new WeakMap();
-
-function diagnosticText(value) {
-  return String(value ?? '').split(/\s+/).map((part) => {
-    const httpsIndex = part.indexOf('https://');
-    const httpIndex = part.indexOf('http://');
-    const startsAt = [httpsIndex, httpIndex].filter((index) => index >= 0).sort((a, b) => a - b)[0];
-    if (startsAt === undefined) return part;
-    const prefix = part.slice(0, startsAt);
-    let url = part.slice(startsAt);
-    const trailing = `.,;:)]}'\"`;
-    while (url && trailing.includes(url.at(-1))) url = url.slice(0, -1);
-    try {
-      const parsed = new URL(url);
-      return `${prefix}${parsed.origin}${parsed.pathname}`;
-    } catch {
-      return `${prefix}[redacted-url]`;
-    }
-  }).join(' ').slice(0, 180).replace(/\b(authorization|cookie|token|api[_-]?key|password)\s*[:=]\s*\S+/gi, '$1=[redacted]');
-}
-
-function diagnosticCode(error) {
-  let cause = error?.cause;
-  while (cause) {
-    if (cause.code !== undefined && cause.code !== null) return diagnosticText(cause.code);
-    if (!cause.cause) return diagnosticText(cause.message ?? cause);
-    cause = cause.cause;
-  }
-  return diagnosticText(error?.code ?? error?.message ?? error ?? 'unknown');
-}
-
-function recordMoexDiagnostics(url, error, elapsedMs) {
-  if (!error || (typeof error !== 'object' && typeof error !== 'function')) return;
-  try {
-    const parsed = new URL(url);
-    if (parsed.hostname !== 'iss.moex.com') return;
-    moexDiagnosticsByError.set(error, {
-      code: error.httpStatus ? `HTTP_${error.httpStatus}` : diagnosticCode(error),
-      httpStatus: error.httpStatus ?? null,
-      elapsedMs,
-      endpoint: parsed.pathname,
-    });
-  } catch {
-    // Diagnostics must never change request behavior.
-  }
-}
-
-function moexFailureDiagnostics(error, endpoint, elapsedMs) {
-  return moexDiagnosticsByError.get(error) ?? {
-    code: error?.httpStatus ? `HTTP_${error.httpStatus}` : diagnosticCode(error),
-    httpStatus: error?.httpStatus ?? null,
-    elapsedMs,
-    endpoint,
-  };
-}
 
 function errorLogDetails(error, depth = 0) {
   if (error instanceof Error) {
@@ -212,7 +157,6 @@ async function timedFetch(url, init, timeoutMs, attempt = 1) {
     }
     return response;
   } catch (error) {
-    recordMoexDiagnostics(url, error, Date.now() - startedAt);
     logFetchFailure(url, init, attempt, startedAt, error);
     throw error;
   } finally {
@@ -250,10 +194,6 @@ async function fetchText(url, timeoutMs = TIMEOUT_MS, retryTimeouts = true) {
     timeoutMs,
     retryTimeouts,
   );
-}
-
-async function fetchJson(url) {
-  return fetchWithTimeout(url, (response) => response.json());
 }
 
 /**
@@ -377,59 +317,6 @@ export function parseKeyRateXml(xml) {
     records.push({ date: dt.slice(0, 10), rate });
   }
   return records.sort((a, b) => a.date.localeCompare(b.date));
-}
-
-/**
- * Точка кривой доходности на 10 лет.
- *
- * ISS отдаёт её в блоке `yearyields`: tradedate, tradetime, period, value,
- * где period — срок в ГОДАХ (0,25 … 20). Проверено на живом ответе
- * /iss/engines/stock/zcyc.json, а не на предположении о формате.
- */
-/**
- * Строгое число из ISS. `Number(null)` и `Number('')` дают 0, а ноль в кривой —
- * это не «нулевая доходность», а отсутствие значения. Пустые ячейки
- * отбрасываются, а не превращаются в 0 %.
- */
-function strictNumber(value) {
-  if (value === null || value === undefined) return Number.NaN;
-  if (typeof value === 'string' && value.trim() === '') return Number.NaN;
-  return Number(value);
-}
-
-export function pickOfz10y(payload) {
-  const rows = rowsToObjects(payload?.yearyields);
-  const withPeriod = rows
-    .map((row) => ({ row, period: strictNumber(row.period), value: strictNumber(row.value) }))
-    .filter((item) => Number.isFinite(item.period) && Number.isFinite(item.value));
-  if (withPeriod.length === 0) throw new Error('В кривой доходности нет периодов');
-  const target = 10;
-  // При повторе срока (ISS иногда отдаёт строку дважды) берём последнюю —
-  // ту же, что попадает в кривую, иначе плитка и график разойдутся в сотых.
-  const best = withPeriod.reduce((acc, item) => {
-    if (acc.period === target && item.period === target) return item;
-    return Math.abs(item.period - target) < Math.abs(acc.period - target) ? item : acc;
-  });
-  return { ...best, exact: best.period === target };
-}
-
-/**
- * Вся кривая, а не одна точка: ISS отдаёт 20 сроков (0,25 … 20 лет).
- * Точки сортируются по сроку; при повторе срока остаётся последнее значение.
- * Ничего не достраивается: если сроков два — в ответе будет два.
- */
-export function extractCurve(payload) {
-  const rows = rowsToObjects(payload?.yearyields);
-  const byPeriod = new Map();
-  for (const row of rows) {
-    const period = strictNumber(row.period);
-    const value = strictNumber(row.value);
-    if (!Number.isFinite(period) || !Number.isFinite(value) || period <= 0) continue;
-    byPeriod.set(period, value);
-  }
-  return [...byPeriod.entries()]
-    .map(([period, value]) => ({ period, value: round(value, 2) }))
-    .sort((a, b) => a.period - b.period);
 }
 
 async function fetchCbrKeyRate() {
@@ -557,39 +444,7 @@ async function fetchReserves() {
   };
 }
 
-/**
- * Доходность ОФЗ из кривой бескупонной доходности Мосбиржи (ZCYC).
- *
- * Это тот же публичный ISS, что и у IMOEX, поэтому источник и время рядом
- * с числом те же. Берём точку на 10 лет; если её нет — ближайшую к 10 годам
- * и говорим об этом в подписи.
- */
-async function fetchMoexOfz10y() {
-  const payload = await fetchJson('https://iss.moex.com/iss/engines/stock/zcyc.json?iss.meta=off');
-  const { exact, ...best } = pickOfz10y(payload);
-  const curve = extractCurve(payload);
-
-  return {
-    id: 'ofz-10y',
-    name: 'ОФЗ 10 лет',
-    label: 'Доходность гособлигаций',
-    value: round(best.value, 2),
-    unit: '%',
-    changePct: null,
-    asOf: `${best.row.tradedate ?? ''} ${best.row.tradetime ?? ''}`.trim(),
-    previousDate: null,
-    provider: 'Мосбиржа ISS',
-    basis: exact
-      ? 'Точка кривой бескупонной доходности на 10 лет; публичный поток может быть задержан'
-      : `Точки на 10 лет в кривой нет: показана ближайшая — ${best.period} г.`,
-    sourceUrl: 'https://iss.moex.com/iss/engines/stock/zcyc.json?iss.meta=off',
-    // Для рисунка кривой: точки, которые реально пришли, без сглаживания.
-    curve: curve.length >= 2 ? curve : null,
-    curveAsOf: `${best.row.tradedate ?? ''} ${best.row.tradetime ?? ''}`.trim(),
-  };
-}
-
-/** «Сегодня» по Москве как YYYY-MM-DD: у Мосбиржи день начинается в МСК. */
+/** «Сегодня» по Москве как YYYY-MM-DD: дата курса ЦБ считается по Москве. */
 function moscowToday() {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Moscow',
@@ -597,206 +452,6 @@ function moscowToday() {
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
-}
-
-/** YYYY-MM-DD минус N дней. */
-function shiftDate(isoDate, days) {
-  const date = new Date(`${isoDate}T00:00:00Z`);
-  if (Number.isNaN(date.getTime())) return isoDate;
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
-/**
- * Предыдущее закрытие индекса из блока `history` ISS.
- *
- * Зачем это нужно: `LASTVALUE` в marketdata — не вчерашнее закрытие, а
- * предыдущее значение индекса. Разница `CURRENTVALUE - LASTVALUE` — это
- * тик, а не дневное движение: 30.10 на экране было «IMOEX +0,47 %», хотя
- * к закрытию 29.10 (2496,26) индекс шёл на +0,25 %. Изменение к закрытию
- * считается только по опубликованной истории, и её же видно в графике.
- *
- * Берётся последняя точка с датой строго раньше сегодняшней: строка текущей
- * сессии в истории может появиться до закрытия, и базой она быть не может.
- */
-function historyCloses(payload, boardId = null) {
-  const block = payload?.history;
-  if (!block?.columns || !Array.isArray(block.data)) return [];
-  const dateIndex = block.columns.indexOf('TRADEDATE');
-  const closeIndex = block.columns.indexOf('CLOSE');
-  const boardIndex = block.columns.indexOf('BOARDID');
-  if (dateIndex < 0 || closeIndex < 0) return [];
-  // У валютного рынка один и тот же инструмент торгуется на нескольких
-  // площадках (GLDRUB_TOM: CETS, CNGD, LICU), и закрытия у них разные.
-  // Без фильтра по площадке базой могло стать закрытие чужой сессии.
-  if (boardId && boardIndex < 0) return [];
-  return block.data
-    .filter((row) => !boardId || String(row?.[boardIndex] ?? '') === boardId)
-    .map((row) => ({ date: String(row?.[dateIndex] ?? ''), close: Number(row?.[closeIndex]) }))
-    .filter((row) => /^\d{4}-\d{2}-\d{2}$/.test(row.date) && Number.isFinite(row.close) && row.close > 0)
-    .sort((a, b) => a.date.localeCompare(b.date));
-}
-
-export function pickPreviousClose(payload, todayIso, boardId = null) {
-  const rows = historyCloses(payload, boardId).filter((row) => row.date < todayIso);
-  const last = rows[rows.length - 1];
-  return last ? { date: last.date, close: last.close } : null;
-}
-
-/**
- * База для изменения цены, у которой дата наблюдения может быть вчерашней.
- *
- * Случай, который это лечит (31.10, золото): последняя сделка — закрытие 30.10
- * (10 149,5), и предыдущее закрытие тоже 30.10, потому что сегодня торгов не
- * было. Изменение выходило «0,00 % к 30.10» — то есть цена сравнивалась сама с
- * собой, а −3,65 % за пятницу исчезали.
- *
- * Правило: если наблюдённая цена совпала с закрытием какой-то сессии, база —
- * закрытие ПРЕДЫДУЩЕЙ сессии перед ней. Если не совпала (сделка идёт прямо
- * сейчас), база — последнее закрытие строго раньше сегодняшнего дня.
- */
-export function pickQuoteBase(payload, todayIso, observedValue, boardId = null) {
-  const rows = historyCloses(payload, boardId);
-  const value = Number(observedValue);
-  // Совпадение ищется только среди сессий не позже сегодняшней: закрытие из
-  // «будущего» относительно сегодняшнего дня базой быть не может.
-  const matched = [...rows]
-    .reverse()
-    .find((row) => row.date <= todayIso && Math.abs(row.close - value) < 1e-9);
-  const cutoff = matched ? matched.date : todayIso;
-  const candidates = rows.filter((row) => row.date < cutoff);
-  const last = candidates[candidates.length - 1];
-  return last ? { date: last.date, close: last.close } : null;
-}
-
-async function fetchMoexPreviousClose(secid, todayIso) {
-  const url =
-    `https://iss.moex.com/iss/history/engines/stock/markets/index/securities/${secid}.json` +
-    `?iss.meta=off&from=${shiftDate(todayIso, -12)}&till=${shiftDate(todayIso, -1)}`;
-  const payload = await fetchJson(url);
-  return pickPreviousClose(payload, todayIso);
-}
-
-/** История валютного рынка: золото и юань торгуются там, не в индексах. */
-async function fetchCurrencyHistory(secid, todayIso) {
-  const url =
-    `https://iss.moex.com/iss/history/engines/currency/markets/selt/securities/${secid}.json` +
-    `?iss.meta=off&from=${shiftDate(todayIso, -12)}&till=${shiftDate(todayIso, -1)}`;
-  return fetchJson(url);
-}
-
-function rowsToObjects(block) {
-  if (!block?.columns || !Array.isArray(block.data)) return [];
-  return block.data.map((row) =>
-    Object.fromEntries(block.columns.map((column, index) => [column, row[index]])),
-  );
-}
-
-/** Prefer the trading session date; SYSTIME is only a fallback clock. */
-export function moexAsOf(row) {
-  const tradeDate = String(row?.TRADEDATE ?? '').trim();
-  if (tradeDate) return tradeDate;
-  const systemTime = String(row?.SYSTIME ?? '').trim();
-  if (systemTime) return systemTime;
-  return String(row?.UPDATETIME ?? '').trim();
-}
-
-async function fetchMoexIndex(id, name, label) {
-  const todayIso = moscowToday();
-  const url = `https://iss.moex.com/iss/engines/stock/markets/index/securities/${id}.json?iss.meta=off`;
-  // История нужна только ради базы: без неё изменение считать нечем, и
-  // подставлять сюда LASTVALUE нельзя — это не закрытие предыдущей сессии.
-  const [payload, previous] = await Promise.all([
-    fetchJson(url),
-    fetchMoexPreviousClose(id, todayIso).catch(() => null),
-  ]);
-  const row = rowsToObjects(payload.marketdata).find((item) => item.SECID === id);
-  if (!row) throw new Error(`Нет marketdata для ${id}`);
-  const value = Number(row.CURRENTVALUE ?? row.LASTVALUE);
-  if (!Number.isFinite(value) || value <= 0) {
-    throw new Error(`Некорректное значение ${id}`);
-  }
-  const base = previous?.close ?? null;
-  return {
-    id: id.toLowerCase(),
-    name,
-    label,
-    value: round(value, 2),
-    unit: 'пункта',
-    changePct: base === null ? null : round(((value - base) / base) * 100, 3),
-    asOf: moexAsOf(row),
-    previousDate: previous?.date ?? null,
-    provider: 'Мосбиржа ISS',
-    basis: base === null
-      ? `Текущее значение индекса. Изменение к закрытию не посчитано: история ISS не отдала предыдущее закрытие — показывать вместо него разницу с предыдущим значением индекса было бы другим числом`
-      : `Текущее значение индекса; изменение — к закрытию ${ruDate(previous.date)} по истории ISS. Публичный поток может быть задержан`,
-    sourceUrl: `https://www.moex.com/ru/index/${id}/`,
-  };
-}
-
-/**
- * Золото на Мосбирже, GLDRUB_TOM: рубли за грамм.
- *
- * Зачем свой источник вместо платного ключа: это та же публичная витрина ISS,
- * что и у индексов, — ключа не требует, не имеет лимита и отдаёт время
- * источника. Цена здесь биржевая сделка в рублях, а не мировой спот в
- * долларах за унцию: это разные числа с разной базой, и подписывать одно
- * именем другого нельзя. Пересчёт рубля за грамм в доллары за унцию сюда не
- * подставляется — российское золото торгуется со своей премией к споту, и
- * такой пересчёт выдал бы одно за другое.
- *
- * База изменения — закрытие предыдущей сессии из опубликованной истории, а не
- * PREVPRICE и не LASTCHANGE: у валютного рынка на один инструмент приходится
- * несколько площадок, и закрытия у них разные.
- */
-async function fetchMoexGold() {
-  const todayIso = moscowToday();
-  const url =
-    'https://iss.moex.com/iss/engines/currency/markets/selt/securities/GLDRUB_TOM.json?iss.meta=off';
-  const [payload, history] = await Promise.all([
-    fetchJson(url),
-    fetchCurrencyHistory('GLDRUB_TOM', todayIso).catch(() => null),
-  ]);
-  const security = rowsToObjects(payload.securities).find(
-    (item) => item.SECID === 'GLDRUB_TOM' && item.BOARDID === 'CETS',
-  );
-  const market = rowsToObjects(payload.marketdata).find(
-    (item) => item.SECID === 'GLDRUB_TOM' && item.BOARDID === 'CETS',
-  );
-  if (!security || !market) throw new Error('Нет CETS для GLDRUB_TOM');
-
-  // До первой сделки дня ISS отдаёт LAST = 0/null. Тогда показывается
-  // предыдущее закрытие и изменение не считается: рисовать «0,00 %» на
-  // отсутствии сделки — значит утверждать, что рынок стоял.
-  const traded = [market.LAST, market.MARKETPRICETODAY, market.CLOSEPRICE]
-    .map(Number)
-    .find((candidate) => Number.isFinite(candidate) && candidate > 0);
-  const fallback = Number(security.PREVPRICE);
-  const value = traded ?? (Number.isFinite(fallback) ? fallback : null);
-  if (!Number.isFinite(value) || value <= 0) throw new Error('Некорректное значение GLDRUB_TOM');
-  // База считается от наблюдённой цены: иначе субботняя плитка сравнивала
-  // пятничное закрытие с ним же и показывала «0,00 %».
-  const previous = history ? pickQuoteBase(history, todayIso, value, 'CETS') : null;
-
-  const base = previous?.close ?? null;
-  const hasTrade = traded !== undefined;
-  return {
-    id: 'gold-moex',
-    name: 'Золото',
-    label: 'Мосбиржа, рубли за грамм',
-    value: round(value, 2),
-    unit: '₽/г',
-    changePct: base === null ? null : round(((value - base) / base) * 100, 3),
-    asOf: moexAsOf(market),
-    previousDate: previous?.date ?? null,
-    provider: 'Мосбиржа ISS',
-    basis: !hasTrade
-      ? `Сделок в этой сессии ещё не было: показано закрытие предыдущей (${ruDate(previous?.date ?? todayIso)}), изменение поэтому не посчитано`
-      : base === null
-        ? 'Цена последней сделки GLDRUB_TOM. Изменение к закрытию не посчитано: история ISS не отдала предыдущее закрытие'
-        : `Цена последней сделки GLDRUB_TOM; изменение — к закрытию ${ruDate(previous.date)} по истории ISS. Это биржевая цена в рублях за грамм, а не мировой спот в долларах за унцию`,
-    sourceUrl: 'https://www.moex.com/ru/issue/GLDRUB_TOM/CETS',
-  };
 }
 
 // Страница ЦБ с таблицей «ключевая ставка / инфляция / цель». Таблица приходит
@@ -845,48 +500,6 @@ async function fetchInflation() {
         : '') +
       'ЦБ публикует месячное значение в середине следующего месяца, поэтому показываем последний опубликованный месяц, указанный рядом со значением',
     sourceUrl: 'https://www.cbr.ru/hd_base/infl/',
-  };
-}
-
-async function fetchMoexCny() {
-  const url =
-    'https://iss.moex.com/iss/engines/currency/markets/selt/securities/CNYRUB_TOM.json?iss.meta=off';
-  const payload = await fetchJson(url);
-  const security = rowsToObjects(payload.securities).find(
-    (item) => item.SECID === 'CNYRUB_TOM' && item.BOARDID === 'CETS',
-  );
-  const market = rowsToObjects(payload.marketdata).find(
-    (item) => item.SECID === 'CNYRUB_TOM' && item.BOARDID === 'CETS',
-  );
-  if (!security || !market) throw new Error('Нет CETS для CNYRUB_TOM');
-  const previous = Number(security.PREVPRICE);
-  // До первой сделки дня ISS отдаёт LAST = 0/null. Берём первое положительное
-  // значение; если сделок ещё не было — показываем предыдущее закрытие и
-  // честно помечаем это (changePct = null), а не рисуем «0,00%».
-  const traded = [market.LAST, market.MARKETPRICETODAY, market.CLOSEPRICE]
-    .map(Number)
-    .find((candidate) => Number.isFinite(candidate) && candidate > 0);
-  const hasTradeToday = traded !== undefined;
-  const value = traded ?? previous;
-  if (!Number.isFinite(value) || value <= 0 || !Number.isFinite(previous) || previous <= 0) {
-    throw new Error('Некорректное значение CNYRUB_TOM');
-  }
-  return {
-    id: 'cny-rub-moex',
-    name: 'CNY/RUB',
-    label: 'Юань на Мосбирже',
-    value: round(value, 4),
-    unit: '₽',
-    changePct: hasTradeToday ? round(((value - previous) / previous) * 100, 3) : null,
-    asOf: hasTradeToday
-      ? moexAsOf(market)
-      : security.PREVDATE || moexAsOf(market),
-    previousDate: security.PREVDATE || null,
-    provider: 'Мосбиржа ISS',
-    basis: hasTradeToday
-      ? 'CNYRUB_TOM, последняя сделка; публичный поток может быть задержан'
-      : 'CNYRUB_TOM: сделок сегодня в публичном потоке пока нет — показано предыдущее закрытие',
-    sourceUrl: 'https://www.moex.com/ru/issue/CNYRUB_TOM/CETS',
   };
 }
 
@@ -981,46 +594,19 @@ export default async function handler(req, res) {
   // как очередь по хосту успеет их придержать.
   const marketTasks = [
     ...CBR_CURRENCIES.map((currency) => ({ host: 'www.cbr.ru', run: () => fetchCbrIndicator(currency) })),
-    {
-      host: 'iss.moex.com',
-      diagnosticEndpoint: '/iss/engines/stock/markets/index/securities/IMOEX.json',
-      run: () => fetchMoexIndex('IMOEX', 'IMOEX', 'Индекс МосБиржи'),
-    },
-    {
-      host: 'iss.moex.com',
-      diagnosticEndpoint: '/iss/engines/stock/markets/index/securities/RGBI.json',
-      run: () => fetchMoexIndex('RGBI', 'RGBI', 'Индекс гособлигаций'),
-    },
-    {
-      host: 'iss.moex.com',
-      diagnosticEndpoint: '/iss/engines/currency/markets/selt/securities/CNYRUB_TOM.json',
-      run: () => fetchMoexCny(),
-    },
     { host: 'www.cbr.ru', run: () => fetchCbrKeyRate() },
     { host: 'www.cbr.ru', run: () => fetchRuonia() },
     { host: 'www.cbr.ru', run: () => fetchReserves() },
-    {
-      host: 'iss.moex.com',
-      diagnosticEndpoint: '/iss/engines/stock/zcyc.json',
-      run: () => fetchMoexOfz10y(),
-    },
-    {
-      host: 'iss.moex.com',
-      diagnosticEndpoint: '/iss/engines/currency/markets/selt/securities/GLDRUB_TOM.json',
-      run: () => fetchMoexGold(),
-    },
     { host: 'www.cbr.ru', run: () => fetchInflation() },
   ];
+  // Только Банк России: биржевые ряды Мосбиржи (IMOEX, RGBI, юань, золото,
+  // кривая ОФЗ) убраны 12.2026 — биржа не разрешает использовать свою
+  // информацию вне платного продукта, и некоммерческий статус не исключение.
   const marketLabels = [
     ...CBR_CURRENCIES.map((currency) => currency.name),
-    'IMOEX',
-    'RGBI',
-    'CNY MOEX',
     'Ключевая ставка ЦБ',
     'RUONIA',
     'Международные резервы',
-    'Кривая доходности ОФЗ',
-    'Золото на Мосбирже',
     'Инфляция ЦБ',
   ];
   const rssLabels = RSS_SOURCES.map((source) => source.name);
@@ -1033,10 +619,7 @@ export default async function handler(req, res) {
   const [marketResults, rssResults] = await Promise.all([
     Promise.allSettled(
       marketTasks.map((task) => withinDeadline(
-        runOnMarketHost(task.host, () => {
-          if (task.host === 'iss.moex.com') task.startedAt = Date.now();
-          return task.run();
-        }),
+        runOnMarketHost(task.host, () => task.run()),
         deadline,
       )),
     ),
@@ -1048,20 +631,11 @@ export default async function handler(req, res) {
   ]);
 
   const markets = [];
-  const diagnostics = {};
   marketResults.forEach((result, index) => {
     if (result.status === 'fulfilled') {
       markets.push(result.value);
     } else {
       errors.push(`${marketLabels[index]}: ${result.reason?.message || 'недоступно'}`);
-      const task = marketTasks[index];
-      if (task.host === 'iss.moex.com') {
-        diagnostics[marketLabels[index]] = moexFailureDiagnostics(
-          result.reason,
-          task.diagnosticEndpoint,
-          task.startedAt === undefined ? null : Date.now() - task.startedAt,
-        );
-      }
     }
   });
 
@@ -1101,10 +675,8 @@ export default async function handler(req, res) {
     markets,
     headlines,
     errors,
-    ...(Object.keys(diagnostics).length ? { diagnostics } : {}),
     notes: [
-      'Курсы ЦБ являются официальными дневными значениями, а не биржевыми котировками в реальном времени.',
-      'Значения Мосбиржи получены из публичного ISS и могут быть задержаны; рядом с индикатором показано время источника.',
+      'Курсы ЦБ являются официальными дневными значениями, а не биржевыми котировками в реальном времени. Биржевые данные сайт не использует.',
       'Заголовки российских СМИ показаны со ссылками на первоисточники и не являются ИИ-оценкой Market Pulse.',
     ],
   });

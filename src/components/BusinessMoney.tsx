@@ -138,9 +138,8 @@ function factsFrom(
   const byId = new Map(markets.map((market) => [market.id, market]));
   const usd = byId.get('usd-rub') ?? null;
   // Именно официальный курс ЦБ: он стоит рядом с официальным USD/RUB по той же
-  // дате. Биржевое значение юаня на этой дате могло быть предыдущим закрытием
-  // («сделок сегодня в потоке нет»), и на карточке «курс для расчётов» это
-  // выглядело бы как текущая котировка.
+  // дате. (Раньше здесь выбирался биржевой юань, если он был; биржевые данные
+  // с сайта убраны 12.2026, остаётся только официальный курс.)
   const cny = byId.get('cny-rub-cbr') ?? null;
   const keyRate = byId.get('key-rate') ?? null;
   const ruonia = byId.get('ruonia') ?? null;

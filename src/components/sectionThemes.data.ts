@@ -67,7 +67,7 @@ export const SECTION_THEMES: Record<SectionThemeId, SectionTheme> = {
     label: 'Россия и бизнес',
     navLabel: 'Россия',
     href: '/russia',
-    description: 'ЦБ, Мосбиржа, рубль и последствия для бизнеса',
+    description: 'ЦБ, рубль и последствия для бизнеса',
     icon: Landmark,
     badgeClass: 'border-blue-200 bg-blue-50 text-blue-800',
     cardClass: 'border-blue-200 bg-blue-50/80 hover:border-blue-300 hover:bg-blue-100',

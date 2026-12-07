@@ -27,7 +27,7 @@ await build({ entryPoints: ['src/components/DailyBrief.tsx'], outfile: output.pa
 const Brief = createRequire(import.meta.url)(output.pathname).default;
 const base = [
   { id: 'ruonia', name: 'RUONIA', value: 13.96, unit: '%', asOf: '2026-10-26', provider: 'Банк России', sourceUrl: 'https://www.cbr.ru/' },
-  { id: 'ofz-10y', name: 'ОФЗ 10 лет', value: 16.99, unit: '%', asOf: '2026-10-26', provider: 'Мосбиржа ISS', sourceUrl: 'https://www.moex.com/' },
+  { id: 'key-rate', name: 'Ключевая ставка', value: 16.99, unit: '%', asOf: '2026-10-26', provider: 'Банк России', sourceUrl: 'https://www.cbr.ru/' },
 ];
 const assets = [{ id: 'gold', name: 'Gold', price: '$110.00', change: 1, sparkline: [100, 110], sparkDates: ['2026-10-26', '2026-10-27'], asOf: '2026-10-28T14:00:00Z' }];
 const russia = { markets: base.map((row) => ({ ...row, value: row.id === 'ruonia' ? 14 : 17.07, asOf: '2026-10-27' })), headlines: [] };

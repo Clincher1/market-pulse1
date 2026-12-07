@@ -53,8 +53,8 @@ async function mount({ summary = false, stored = null, blocked = false, fail = f
     disconnect() { resizeListener = null; }
   };
   globalThis.__deskFixture = { assets: rows, fail, calls: 0, russia: [{
-    id: 'imoex', name: 'Индекс Мосбиржи', value: 2500, unit: 'пункты', changePct: -1.25,
-    asOf: '2026-10-27T15:00:00+03:00', previousDate: '2026-10-26', provider: 'Мосбиржа ISS', basis: 'К предыдущему закрытию',
+    id: 'usd-rub', name: 'USD/RUB', value: 80.12, unit: '₽', changePct: -1.25,
+    asOf: '2026-10-27', previousDate: '2026-10-26', provider: 'Банк России', basis: 'Официальный курс',
   }] };
   if (stored !== null) window.localStorage.setItem('market-pulse-favorites-v1', stored);
   if (blocked) Object.defineProperty(window, 'localStorage', { get() { throw new Error('Storage blocked'); } });
@@ -73,7 +73,7 @@ after(async () => { await cleanup(); await rm(directory, { recursive: true, forc
 test('summary shows dated Russian/world facts; favorites toggle, persist, remove and survive remount', async () => {
   await mount({ summary: true });
   assert.match(container.textContent, /Главное за минуту/);
-  assert.match(container.textContent, /Индекс Мосбиржи/);
+  assert.match(container.textContent, /USD\/RUB/);
   assert.match(container.textContent, /−1,25/);
   assert.match(container.textContent, /26\.10\.2026/);
   assert.match(container.textContent, /Мои ориентиры/);

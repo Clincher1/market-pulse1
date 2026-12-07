@@ -111,7 +111,7 @@ export default function AboutProject() {
               </span>
               <h3 className="mt-[var(--space-2)] text-base font-extrabold text-text-primary">Проверяемые ряды</h3>
               <p className="mt-[var(--space-1)] text-sm leading-relaxed text-text-secondary">
-                Курсы, биржевые индексы, ставки и котировки показаны с тем источником и датой,
+                Курсы, ставки и котировки показаны с тем источником и датой,
                 которые пришли в ответе источника.
               </p>
             </div>

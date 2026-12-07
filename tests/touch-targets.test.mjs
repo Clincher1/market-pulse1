@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 test('active page controls do not reintroduce explicit 24–40px minimums',async()=>{
   for(const name of ['Header','Footer','GuideLink','AnalyticsGuide','RussiaHistory','RussiaBusiness',
     'DailyBrief','DailyPassport','MarketHeatmap','KeyAssets','NewsFeed','HowWeKnow',
-    'SystemStatus','SectionFallback','SectionBoundary','OfzCurve']) {
+    'SystemStatus','SectionFallback','SectionBoundary']) {
     const source=await readFile(`src/components/${name}.tsx`,'utf8');
     assert.doesNotMatch(source,/\bmin-h-(?:6|7|8|9|10)\b/,`${name}: independent controls must be at least 44px`);
   }

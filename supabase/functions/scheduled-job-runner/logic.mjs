@@ -134,10 +134,9 @@ export function latestCompletedNySessionDate(now = new Date()) {
   return candidate;
 }
 
-// Schedule approximation for GLDRUB_TOM: this repo records ISS trades near
-// 23:50 MSK but does not load official session segments. Assume Mon-Fri
-// 09:00-23:50 MSK; Russian holidays below are deliberately simplified, not
-// the exchange's full annual transfer calendar.
+// Schedule approximation for the gold cache: it is judged against the Moscow
+// trading day (Mon-Fri 09:00-23:50 MSK). This is a hardcoded calendar, not
+// exchange data; Russian holidays below are deliberately simplified.
 function russianHolidaysForYear(year) {
   const holidays = new Set();
   for (let day = 1; day <= 8; day++) {

@@ -26,9 +26,10 @@ function MinuteSummary({ assets }: { assets: AssetData[] }) {
     }).catch(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
-  // Only price/index percentage changes: never rank a rate or monthly inflation
-  // alongside a daily price movement. Dates remain explicit, not a 'today' claim.
-  const russian = russia.filter((item) => ['imoex', 'rgbi', 'usd-rub'].includes(item.id)
+  // Only official CBR currency rates (USD, EUR, CNY): never rank the key rate
+  // or monthly inflation alongside a daily change. Exchange rows are gone
+  // (12.2026). Dates remain explicit, not a 'today' claim.
+  const russian = russia.filter((item) => ['usd-rub', 'eur-rub', 'cny-rub-cbr'].includes(item.id)
     && Number.isFinite(item.value) && item.value > 0
     && typeof item.changePct === 'number' && Number.isFinite(item.changePct)
     && validDate(item.asOf?.slice(0, 10) ?? '') && validDate(item.previousDate?.slice(0, 10) ?? '')
@@ -41,7 +42,7 @@ function MinuteSummary({ assets }: { assets: AssetData[] }) {
       <div><p className="market-desk__eyebrow">Сначала — суть</p><h2 id={titleId}>Главное за минуту</h2></div>
       <a href="/brief">Полный бриф <ArrowUpRight size={16} aria-hidden="true" /></a>
     </div>
-    <p className="market-desk__muted">В каждом контуре — наибольшее по модулю доступное изменение: в России среди IMOEX, RGBI и USD/RUB, в мире среди пяти ориентиров сайта. Периоды могут различаться — смотрите даты. Это факты, не прогноз.</p>
+    <p className="market-desk__muted">В каждом контуре — наибольшее по модулю доступное изменение: в России среди официальных курсов ЦБ (USD/RUB, EUR/RUB, CNY/RUB), в мире среди ориентиров сайта. Периоды могут различаться — смотрите даты. Это факты, не прогноз.</p>
     <div className="minute-grid">
       <article>
         <p className="market-desk__eyebrow">Российский контур</p>

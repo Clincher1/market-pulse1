@@ -395,7 +395,7 @@ export default function RussiaHistory() {
 
       {loading && (
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-[var(--space-2)] text-xs text-text-secondary">
-          Загружаем историю из Мосбиржи и Банка России. Пока ответа нет — чисел здесь не будет.
+          Загружаем историю из Банка России. Пока ответа нет — чисел здесь не будет.
         </div>
       )}
 
