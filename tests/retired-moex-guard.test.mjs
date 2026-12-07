@@ -69,6 +69,7 @@ const HOST_AND_INSTRUMENT_NEEDLES = ['iss.moex.com', 'www.moex.com', 'fetchMoex'
 
 /** Хост и инструменты разрешены только в выбывших записях реестра (пояснение в заметке). */
 const ALLOWED_HOST_AND_INSTRUMENT = {
+  'src/data/sourceLicenses.json': 'реестр лицензий: строка выбывшего источника — ссылка на уведомление правообладателя; данные не запрашиваются',
   'supabase/functions/_shared/slots.ts': 'выбывшие слоты 11 и 16: в заметке назван инструмент, который больше не запрашивается (CNYRUB_TOM, GLDRUB_TOM)',
 };
 
@@ -112,6 +113,7 @@ test('ряды Мосбиржи названы в коде только как �
       const allowed = ALLOWED_SERIES_LINE.find((entry) => entry.file === rel);
       if (allowed && allowed.test.test(line)) return;
       if (rel === 'src/lib/methodology.json') return; // JSON: строка проверена выше по абзацу целиком
+      if (rel === 'src/data/sourceLicenses.json') return; // реестр лицензий: ряды названы как выбывшие, с причиной и цитатой
       offenders.push(`${rel}:${index + 1}`);
     });
   }

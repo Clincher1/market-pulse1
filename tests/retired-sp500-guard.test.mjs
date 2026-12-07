@@ -52,6 +52,7 @@ const ALLOWED = {
 
 /** Идентификатор актива `sp500` как элемент данных (в кавычках или как ключ объекта). */
 const ALLOWED_ASSET_ID = {
+  'src/data/sourceLicenses.json': 'реестр лицензий: строка выбывшего ряда S&P 500 — причина выбытия и цитата правообладателя',
   'src/data/marketTypes.ts': 'RETIRED_ASSET_IDS: читатели кэша отбрасывают строку выбывшего актива',
   'src/components/MarketMemory.tsx': 'RETIRED_ARCHIVE_ASSETS: записи архива по выбывшему активу не показываются',
   'supabase/functions/_shared/slots.ts': 'слот 2 остаётся в реестре как выбывший; номер не переиспользуется',
@@ -110,6 +111,7 @@ test('видимый текст интерфейса и описания стр�
     lines.forEach((line, index) => {
       if (!/S&P 500|S&amp;P 500/.test(line)) return;
       if (rel === 'src/lib/methodology.json' && line.includes('Индекс S&P 500 не показывается')) return;
+      if (rel === 'src/data/sourceLicenses.json') return; // реестр лицензий: ряд назван выбывшим, цитата запрета — часть публичной страницы
       if (rel.endsWith('.json') || !isCommentLine(line)) offenders.push(`${rel}:${index + 1}`);
     });
   }

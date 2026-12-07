@@ -47,6 +47,7 @@ function isCommentLine(line) {
 /** Где упоминание разрешено и почему. Всё остальное — дефект. */
 const ALLOWED = {
   'BZ=F': {
+    'src/data/sourceLicenses.json': 'реестр лицензий: строка выбывшего источника Yahoo называет убранный фьючерс и причину',
     'src/lib/retiredSeries.mjs': 'константа выбывших тикеров снимка: фильтр читателей',
     'src/lib/methodology.json': 'пункт методики объясняет, что фьючерс показывался и убран',
     'scripts/update-static-snapshot.mjs': 'контракт `replaces`: первая пересборка заменяет пункт BZ=F на спот EIA; описание прежнего состояния экспорта',
@@ -62,15 +63,22 @@ const ALLOWED = {
     'scripts/update-static-snapshot.mjs': 'публикация игнорирует строку выбывшего ряда, которую RPC мог бы ещё отдавать',
     'scripts/pg-gold-switch-check.mjs': 'историческая проверка RPC с теми же инструментами, что были в БД до B3',
   },
-  'finance.yahoo.com': {},
-  'query1.finance.yahoo.com': {},
-  'query2.finance.yahoo.com': {},
+  'finance.yahoo.com': {
+    'src/data/sourceLicenses.json': 'реестр лицензий: адрес бывшего источника записан как выбывший (blocked); сайт его не запрашивает',
+  },
+  'query1.finance.yahoo.com': {
+    'src/data/sourceLicenses.json': 'реестр лицензий: адрес бывшего источника записан как выбывший (blocked); сайт его не запрашивает',
+  },
+  'query2.finance.yahoo.com': {
+    'src/data/sourceLicenses.json': 'реестр лицензий: адрес бывшего источника записан как выбывший (blocked); сайт его не запрашивает',
+  },
   'Brent (фьючерс)': {},
 };
 
 /** Подстроки, регистронезависимо: источники без разрешения на показ. */
 const ALLOWED_SOURCES = {
   yahoo: {
+    'src/data/sourceLicenses.json': 'реестр лицензий: строка выбывшего источника Yahoo — статус blocked и цитата запрета',
     'scripts/update-static-snapshot.mjs': 'идентификаторы выбывших экспортных рядов (sp500_yahoo_gspc, brent_yahoo_bzf)',
     'scripts/pg-gold-switch-check.mjs': 'историческая проверка миграций снимка с Yahoo-рядами',
     'src/lib/methodology.json': 'пункт методики объясняет выбытие фьючерса BZ=F (Yahoo Finance)',
@@ -78,6 +86,7 @@ const ALLOWED_SOURCES = {
     'scripts/check-snapshot-access.mjs': 'строка отчёта проба доступа: выбывшие Yahoo-строки игнорируются',
   },
   stooq: {
+    'src/data/sourceLicenses.json': 'реестр лицензий: строка выбывшего источника Stooq — разрешения на показ нет',
     'src/lib/methodology.json': 'пункт методики называет Stooq запретным резервом',
     'supabase/functions/_shared/slots.ts': 'текст слота 1 объясняет, почему слот выбыл',
     'supabase/functions/_shared/price-sources.ts': 'сообщение onFailure: другой инструмент (фьючерс) не подставляется',
