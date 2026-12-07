@@ -63,14 +63,22 @@ export function eiaConfigured(getEnv: (name: string) => string | undefined): boo
   return Boolean(getEnv('EIA_API_KEY'));
 }
 
-/** Основной адрес: дневной ряд RBRTE.D, последние периоды, новое сверху. */
+/**
+ * Основной адрес: дневной ряд RBRTE.D, последние периоды, новое сверху.
+ *
+ * Имена параметров — ровно те, что принимает EIA v2 (проверено живым отказом
+ * 07.12.2026: `sortColumn`/`sortDirection` API вернул с HTTP 400 «Invalid
+ * parameter», перечислив допустимые: frequency, data, facets, start, end,
+ * sort, offset, length, api_key). Сортировка и состав данных передаются
+ * массивами в скобочной записи, как в документации и в Query Builder EIA.
+ */
 export function eiaDailyUrl(apiKey: string): string {
   const params = new URLSearchParams({
     'facets[series][]': EIA_SERIES_ID,
     frequency: 'daily',
-    data: 'value',
-    sortColumn: 'period',
-    sortDirection: 'desc',
+    'data[0]': 'value',
+    'sort[0][column]': 'period',
+    'sort[0][direction]': 'desc',
     length: String(EIA_REQUEST_LENGTH),
     api_key: apiKey,
   });
@@ -122,9 +130,36 @@ function eiaErrorMessage(payload: unknown): string | null {
 }
 
 /**
+ * Краткое описание формы ответа для текста ошибки «ряд пуст»: имена ключей,
+ * счётчики и типы — никаких значений (ответ EIA повторяет ключ в поле request,
+ * поэтому значения в текст ошибки не попадают никогда).
+ */
+function eiaShape(payload: Record<string, unknown>): string {
+  const parts: string[] = [`keys=${Object.keys(payload).slice(0, 8).join('|')}`];
+  const response = isRecord(payload.response) ? payload.response : null;
+  if (response) {
+    parts.push(`response.data=${Array.isArray(response.data) ? response.data.length : typeof response.data}`);
+    const first = Array.isArray(response.data) ? response.data[0] : undefined;
+    if (isRecord(first)) parts.push(`row0=${Object.keys(first).slice(0, 8).join('|')}`);
+  }
+  if (Array.isArray(payload.series)) {
+    const entry: unknown = payload.series[0];
+    const data = isRecord(entry) ? entry.data : undefined;
+    parts.push(`series=${payload.series.length}`, `series.data=${Array.isArray(data) ? data.length : typeof data}`);
+    const first = Array.isArray(data) ? data[0] : undefined;
+    if (isRecord(first)) parts.push(`point0=${Object.keys(first).slice(0, 8).join('|')}`);
+    else if (Array.isArray(first)) parts.push(`point0=array(${first.length})`);
+    if (isRecord(entry)) parts.push(`series0=${Object.keys(entry).slice(0, 10).join('|')}`);
+  }
+  return parts.join(' ');
+}
+
+/**
  * Разбор дневного ряда. Понимает обе формы ответа EIA v2: маршрут
  * `petroleum/pri/spt/data` (строки с `period` и значением под именем серии) и
- * маршрут `seriesid` (пары `[YYYYMMDD, значение]`).
+ * маршрут `seriesid` (пары `[YYYYMMDD, значение]`; допускаются и те же строки
+ * с `period`, что в основном маршруте, — живая форма seriesid 07.12.2026 не
+ * распознана, поэтому здесь принимаются обе).
  *
  * Отбрасывается молча только мусор внутри ответа: нечисловая цена, дата не
  * формата ISO, чужой `series`. Пустой результат и описание ошибки — исключение:
@@ -151,17 +186,25 @@ export function parseEiaPoints(payload: unknown): EiaPoint[] {
       byDate.set(date, price);
     }
   } else if (Array.isArray(payload.series)) {
-    const series = payload.series.find(
-      (entry) => isRecord(entry) && String(entry.series_id ?? '') === EIA_LEGACY_SERIES_ID,
-    );
-    const data = series && isRecord(series) && Array.isArray(series.data) ? series.data : [];
-    for (const pair of data) {
-      if (!Array.isArray(pair)) continue;
-      const date = normaliseEiaDate(pair[0]);
-      if (!date) continue;
-      const price = finitePrice(pair[1]);
-      if (price === null) continue;
-      byDate.set(date, price);
+    const entries = payload.series.filter(isRecord);
+    // Адрес запроса называет один ряд, поэтому единственный ответ — всегда он,
+    // даже если поле с идентификатором названо иначе, чем в документации.
+    // Несколько рядов без совпавшего идентификатора — не читаем ничего.
+    const series = entries.find((entry) => String(entry.series_id ?? '') === EIA_LEGACY_SERIES_ID) ??
+      (entries.length === 1 ? entries[0] : undefined);
+    const data = series && Array.isArray(series.data) ? series.data : [];
+    for (const row of data) {
+      if (Array.isArray(row)) {
+        const date = normaliseEiaDate(row[0]);
+        const price = finitePrice(row[1]);
+        if (date && price !== null) byDate.set(date, price);
+        continue;
+      }
+      if (!isRecord(row)) continue;
+      if (row.series !== undefined && String(row.series) !== EIA_SERIES_ID) continue;
+      const date = normaliseEiaDate(row.period ?? row.date);
+      const price = finitePrice(row[EIA_SERIES_ID] ?? row.value);
+      if (date && price !== null) byDate.set(date, price);
     }
   } else {
     throw new Error('EIA: в ответе нет ни response.data, ни series');
@@ -171,7 +214,9 @@ export function parseEiaPoints(payload: unknown): EiaPoint[] {
     .map(([date, value]) => ({ date, value }))
     .sort((a, b) => a.date.localeCompare(b.date));
 
-  if (!points.length) throw new Error('EIA: ряд пуст — нет ни одной распознанной даты с ценой');
+  if (!points.length) {
+    throw new Error(`EIA: ряд пуст — нет ни одной распознанной даты с ценой [${eiaShape(payload)}]`);
+  }
 
   for (const point of points) {
     if (point.value < EIA_PRICE_MIN || point.value > EIA_PRICE_MAX) {
