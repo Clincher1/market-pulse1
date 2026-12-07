@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import descriptions from '../src/lib/pageDescriptions.json' with { type: 'json' };
 import methodology from '../src/lib/methodology.json' with { type: 'json' };
 import { formatObservationTimestamp } from '../src/lib/dateDisplay.mjs';
+import { isRetiredSnapshotTicker } from '../src/lib/retiredSeries.mjs';
 
 export const origin = 'https://market-pulse1-eta.vercel.app';
 export const routes = {
@@ -98,18 +99,20 @@ function readSnapshot() {
     || !validDate(snapshot.exportedAt)
     || !snapshot.exportedAt.includes('T')
     || !Array.isArray(snapshot.items)
-    || snapshot.items.length < 3
+    || snapshot.items.length < 2
     || snapshot.items.length > 5
     || !snapshot.items.every(validRow)
     || new Set(snapshot.items.map(row => row.ticker)).size
       !== snapshot.items.length
     || !snapshot.items.every(row => validHistory(row.ticker, row))) {
-    throw new Error('Invalid data/snapshot.json: expected 3–5 complete observations and validated daily histories');
+    throw new Error('Invalid data/snapshot.json: expected 2–5 complete observations and validated daily histories');
   }
-  return snapshot;
+  // Пункт выбывшего ряда (S&P 500) может лежать в файле до первой пересборки
+  // после его удаления: в разметку он не попадает — ни в графики, ни в таблицу.
+  return { ...snapshot, items: snapshot.items.filter(row => !isRetiredSnapshotTicker(row.ticker)) };
 }
 
-const SNAPSHOT_CHART_FILES = { 'BZ=F': 'brent.svg', '^GSPC': 'sp500.svg', XAU: 'gold.svg' };
+const SNAPSHOT_CHART_FILES = { 'BZ=F': 'brent.svg', XAU: 'gold.svg' };
 const snapshotNumberFormat = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const snapshotDateFormat = new Intl.DateTimeFormat('ru-RU', {
   day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Moscow',
@@ -273,7 +276,7 @@ export function staticDocument(route) {
         <section aria-labelledby="initial-sources">
           <h2 id="initial-sources">Откуда берутся данные?</h2>
           <p>Market Pulse показывает рыночные наблюдения по России и миру и исходные заголовки публикаций. Источник и время наблюдения указаны там, где они доступны. Рассчитанные изменения отделены от исходных значений.</p>
-          <p>Источники мирового раздела: <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html">ECB — справочные валютные курсы</a>, <a href="https://finance.yahoo.com/">Yahoo Finance — дневные ряды S&amp;P 500 и фьючерса Brent</a>, <a href="https://gold-api.com/">gold-api.com — спотовое золото XAU/USD</a>. Состав статического снимка указан в его таблице; ECB в него не входит.</p>
+          <p>Источники мирового раздела: <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html">ECB — справочные валютные курсы</a>, <a href="https://finance.yahoo.com/">Yahoo Finance — дневной ряд фьючерса Brent</a>, <a href="https://gold-api.com/">gold-api.com — спотовое золото XAU/USD</a>. Состав статического снимка указан в его таблице; ECB в него не входит.</p>
           <p>Правила чтения значений, расчётов и ограничений описаны в <a href="/guide">методологии</a>. Результаты технических проверок доступны на странице <a href="/status">состояния системы</a>.</p>
         </section>
         <section aria-labelledby="initial-live">

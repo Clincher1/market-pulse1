@@ -67,7 +67,7 @@ function indicatorsWord(count: number): string {
   return 'индикаторов';
 }
 
-/** Пять утренних цен: то, что было в снимке, без пересчёта и досчёта. */
+/** Утренние цены: то, что было в снимке, без пересчёта и досчёта. */
 function MorningAssets({ assets }: { assets: PassportAsset[] }) {
   if (assets.length === 0) {
     return (
@@ -80,7 +80,7 @@ function MorningAssets({ assets }: { assets: PassportAsset[] }) {
   }
 
   return (
-    <div className="mt-[var(--space-2)] grid gap-[var(--space-1)] sm:grid-cols-3 lg:grid-cols-5">
+    <div className="mt-[var(--space-2)] grid gap-[var(--space-1)] sm:grid-cols-3 lg:grid-cols-4">
       {assets.map((asset) => (
         <div
           key={asset.id}

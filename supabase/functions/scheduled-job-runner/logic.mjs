@@ -117,7 +117,13 @@ function localTimeToUtcMs(key, hour, minute, timeZone) {
   return Date.UTC(year, month - 1, day, hour, minute) - offsetMs;
 }
 
-/** Latest completed NYSE session date, accounting for NY-local regular and 13:00 early closes. */
+/**
+ * Latest completed NYSE session date, accounting for NY-local regular and 13:00 early
+ * closes. Единственным потребителем была проверка свежести S&P 500; вместе с ней
+ * ряд выбыл 12.2026, и в продакшен-коде вызовов не осталось. Хелпер оставлен как
+ * готовый календарь NY-сессий (обычные и досрочные закрытия) и удаляется вместе
+ * с ним, если понадобится место: тесты ниже фиксируют его поведение.
+ */
 export function latestCompletedNySessionDate(now = new Date()) {
   const parts = zonedParts(now, 'America/New_York');
   const today = dateKey(parts.year, parts.month, parts.day);
@@ -276,26 +282,7 @@ export function evaluateAsset(assetId, row, now = new Date()) {
     : validatedTimestamp(row.updated_at, `${assetId} updated_at`, nowMs);
   const asOfDate = row.as_of == null || row.as_of === ''
     ? null
-    : observationDate(row.as_of, `${assetId} as_of`, nowMs, assetId === 'sp500');
-
-  if (assetId === 'sp500') {
-    if (price === null || asOfDate === null) {
-      return { status: 'no_data', reason: 'price_or_as_of_missing', price, asOf: asOfDate, updatedAt: row.updated_at ?? null };
-    }
-    const nyParts = zonedParts(now, 'America/New_York');
-    const currentNyDate = dateKey(nyParts.year, nyParts.month, nyParts.day);
-    if (asOfDate > currentNyDate) throw new Error(`Invalid sp500 as_of: ${asOfDate} is later than the current NY date ${currentNyDate}`);
-    const expected = latestCompletedNySessionDate(now);
-    const currentSessionQuote = asOfDate === currentNyDate;
-    return {
-      status: currentSessionQuote || asOfDate === expected ? 'ok' : 'stale',
-      reason: currentSessionQuote || asOfDate === expected ? null : `session_date_${asOfDate}_expected_${expected}`,
-      price,
-      asOf: asOfDate,
-      updatedAt: row.updated_at ?? null,
-      expectedSessionDate: expected,
-    };
-  }
+    : observationDate(row.as_of, `${assetId} as_of`, nowMs, false);
 
   if (!INTRADAY_ASSETS.has(assetId)) throw new Error(`Unsupported monitor asset: ${assetId}`);
   if (price === null || updatedMs === null) {

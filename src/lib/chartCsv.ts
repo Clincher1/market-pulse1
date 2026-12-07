@@ -12,7 +12,7 @@ export interface ChartCsvInput {
 // Separate, fail-closed export boundary: a fetched row alone does not grant
 // permission to export another provider or an internal/restricted archive.
 const PUBLIC_SERIES: Record<string, string> = {
-  'usd-eur': 'eurusd_ecb_daily', sp500: 'sp500_yahoo_gspc',
+  'usd-eur': 'eurusd_ecb_daily',
   brent: 'brent_yahoo_bzf', btc: 'btc_kraken_xbtusd_daily',
   gold: 'gold_api_xau_observed_daily',
 };

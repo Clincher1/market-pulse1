@@ -10,11 +10,11 @@ import { chromium } from '../.local/feature-browser/node_modules/playwright/inde
 import binary from '../.local/feature-browser/node_modules/@sparticuz/chromium/build/index.js';
 const out = '.local/quote-tools-browser';
 await mkdir(out, { recursive: true });
-const ids = ['usd-eur', 'sp500', 'brent', 'gold', 'btc'];
-const names = ['USD/EUR', 'S&P 500', 'Brent (фьючерс)', 'Золото (спот)', 'Bitcoin'];
-const providers = ['ЕЦБ', 'Yahoo Finance', 'Yahoo Finance', 'gold-api.com', 'Kraken'];
-const symbols = ['EURUSD', '^GSPC', 'BZ=F', 'XAU', 'XBTUSD'];
-const instruments = ['eurusd_ecb_daily', 'sp500_yahoo_gspc', 'brent_yahoo_bzf', 'gold_api_xau_observed_daily', 'btc_kraken_xbtusd_daily'];
+const ids = ['usd-eur', 'brent', 'gold', 'btc'];
+const names = ['USD/EUR', 'Brent (фьючерс)', 'Золото (спот)', 'Bitcoin'];
+const providers = ['ЕЦБ', 'Yahoo Finance', 'gold-api.com', 'Kraken'];
+const symbols = ['EURUSD', 'BZ=F', 'XAU', 'XBTUSD'];
+const instruments = ['eurusd_ecb_daily', 'brent_yahoo_bzf', 'gold_api_xau_observed_daily', 'btc_kraken_xbtusd_daily'];
 const historyPoints = Array.from({ length: 121 }, (_, i) => ({ date: new Date(Date.UTC(2026, 5, 1 + i)).toISOString().slice(0, 10), value: 90.123456789 + i }));
 const assets = ids.map((id, i) => ({ id, name: names[i], price: '$210.1234', change: 1, sparkline: historyPoints.map(p => p.value), sparkDates: historyPoints.map(p => p.date), asOf: '2026-09-29T12:34:56Z', sourceLabel: providers[i] }));
 const histories = Object.fromEntries(ids.map((id, i) => [id, { assetId: id, instrumentId: instruments[i], provider: providers[i], providerSymbol: symbols[i], points: historyPoints, unfinishedDayExcluded: true }]));

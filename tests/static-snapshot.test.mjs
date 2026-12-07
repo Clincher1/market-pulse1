@@ -36,7 +36,7 @@ async function renderSnapshotFixture(fixture) {
   const dir = await mkdtemp(join(tmpdir(), 'snapshot-revision-fixture-'));
   try {
     for (const path of ['scripts', 'src/lib', 'data']) await mkdir(join(dir, path), { recursive: true });
-    for (const path of ['scripts/static-document.mjs', 'src/lib/pageDescriptions.json', 'src/lib/methodology.json', 'src/lib/dateDisplay.mjs']) {
+    for (const path of ['scripts/static-document.mjs', 'src/lib/pageDescriptions.json', 'src/lib/methodology.json', 'src/lib/dateDisplay.mjs', 'src/lib/retiredSeries.mjs']) {
       await copyFile(new URL(`../${path}`, import.meta.url), join(dir, path));
     }
     await writeFile(join(dir, 'data/snapshot.json'), JSON.stringify(fixture));
@@ -60,7 +60,7 @@ test('home snapshot preserves all supplied values, dates, units, source links an
   const exportedAt = [...section.querySelectorAll('time')].find(time => time.dateTime === snapshot.exportedAt);
   assert.equal(exportedAt.dateTime, snapshot.exportedAt);
   assert.equal(exportedAt.textContent, formatObservationTimestamp(snapshot.exportedAt));
-  const chartFiles = { 'BZ=F': 'brent.svg', '^GSPC': 'sp500.svg', XAU: 'gold.svg' };
+  const chartFiles = { 'BZ=F': 'brent.svg', XAU: 'gold.svg' };
   const chartedItems = snapshot.items.filter(item =>
     chartFiles[item.ticker] && (snapshot.series[item.ticker]?.length ?? 0) >= 3);
   const charts = [...section.querySelectorAll('.static-snapshot__chart')];
@@ -82,9 +82,12 @@ test('home snapshot preserves all supplied values, dates, units, source links an
   assert.equal(section.querySelectorAll('thead th[scope="col"]').length, 6);
   assert.ok(section.querySelector('caption').textContent.trim());
   const rows = [...section.querySelectorAll('tbody tr')];
-  assert.equal(rows.length, snapshot.items.length);
-  assert.ok(rows.length >= 3 && rows.length <= 5);
-  snapshot.items.forEach((item, index) => {
+  // Пункт выбывшего S&P 500 может лежать в файле до первой пересборки — в таблице его нет.
+  const visibleItems = snapshot.items.filter(item => chartFiles[item.ticker] || item.ticker !== '^GSPC');
+  assert.equal(rows.length, visibleItems.length);
+  assert.equal(section.textContent.includes('S&P 500'), false);
+  assert.ok(rows.length >= 2 && rows.length <= 5);
+  visibleItems.forEach((item, index) => {
     const row = rows[index];
     assert.equal(row.querySelector('th[scope="row"]').textContent, `${item.ticker} — ${item.instrument}`);
     const cells = row.querySelectorAll('td');
@@ -105,8 +108,9 @@ test('home snapshot preserves all supplied values, dates, units, source links an
 test('snapshot table rounds displayed numeric values to two decimals without changing stored source precision', () => {
   const dom = new JSDOM(staticDocument(''));
   const cells = [...dom.window.document.querySelectorAll('[aria-labelledby="static-snapshot-title"] tbody tr td:first-of-type')];
-  assert.equal(cells.length, snapshot.items.length);
-  snapshot.items.forEach((item, index) => assertSnapshotValueCell(cells[index], item));
+  const visibleItems = snapshot.items.filter(item => item.ticker !== '^GSPC');
+  assert.equal(cells.length, visibleItems.length);
+  visibleItems.forEach((item, index) => assertSnapshotValueCell(cells[index], item));
   assert.ok(snapshot.items.every(item => /^\d+\.\d{2,}$/.test(item.value)), 'source strings retain their full decimal precision');
   dom.window.close();
 });
@@ -148,14 +152,14 @@ test('snapshot value cell shows a localized revision label only when the snapsho
   }
 });
 
-test('snapshot export contains 3 independently labelled observations no older than seven days at export', () => {
+test('snapshot export contains independently labelled observations no older than seven days at export', () => {
   const exported = Date.parse(snapshot.exportedAt);
   for (const item of snapshot.items) {
     const age = exported - Date.parse(item.observedAt);
     assert.ok(age >= 0 && age <= 7 * 86400000, `Observation age at export: ${item.ticker}`);
   }
   // Do not re-date daily rows as midnight UTC, or call the gold series an official close.
-  for (const ticker of ['BZ=F', '^GSPC']) assert.match(snapshot.items.find(i => i.ticker === ticker).observedAt, /^\d{4}-\d{2}-\d{2}$/);
+  for (const ticker of ['BZ=F']) assert.match(snapshot.items.find(i => i.ticker === ticker).observedAt, /^\d{4}-\d{2}-\d{2}$/);
   const gold = snapshot.items.find(i => i.ticker === 'XAU');
   assert.match(gold.observedAt, /T.*Z$/);
   assert.match(gold.basis, /не официальный close/);
@@ -166,7 +170,7 @@ test('build fails closed for missing, malformed or invalid snapshot; supplied co
   const dir = await mkdtemp(new URL('.local/snapshot-test-', root));
   try {
     for (const path of ['scripts', 'src/lib', 'data', 'dist', 'public']) await mkdir(`${dir}/${path}`, { recursive: true });
-    for (const path of ['scripts/static-document.mjs', 'scripts/build-pages.mjs', 'src/lib/pageDescriptions.json', 'src/lib/methodology.json', 'src/lib/pageTitles.json', 'src/lib/dateDisplay.mjs', 'public/robots.txt']) {
+    for (const path of ['scripts/static-document.mjs', 'scripts/build-pages.mjs', 'src/lib/pageDescriptions.json', 'src/lib/methodology.json', 'src/lib/pageTitles.json', 'src/lib/dateDisplay.mjs', 'src/lib/retiredSeries.mjs', 'public/robots.txt']) {
       await copyFile(new URL(path, root), `${dir}/${path}`);
     }
     const originalHtml = await readFile(new URL('index.html', root), 'utf8');
@@ -175,7 +179,7 @@ test('build fails closed for missing, malformed or invalid snapshot; supplied co
       ['wrong version', { ...snapshot, schemaVersion: 2 }],
       ['export date without time', { ...snapshot, exportedAt: '2026-11-22' }],
       ['bad export date', { ...snapshot, exportedAt: 'not-a-date' }],
-      ['too few rows', { ...snapshot, items: snapshot.items.slice(0, 2) }],
+      ['too few rows', { ...snapshot, items: snapshot.items.slice(0, 1) }],
       ['too many rows', { ...snapshot, items: [...snapshot.items, ...snapshot.items] }],
       ['duplicate tickers', { ...snapshot, items: [snapshot.items[0], snapshot.items[0], snapshot.items[2]] }],
     ];

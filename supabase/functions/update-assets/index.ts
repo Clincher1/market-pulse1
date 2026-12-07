@@ -48,7 +48,6 @@ import {
 //   validation; a partial failure leaves the failed row untouched instead of
 //   freezing the whole cache.
 // - Instruments are not silently substituted or rescaled:
-//   S&P 500 = index points, daily close (Yahoo Finance ^GSPC);
 //   Brent = front-month futures, daily close (NYMEX BZ=F), подписан как
 //           фьючерс: это не спот EIA, и одно слово «Brent» их не примиряет;
 //   USD/EUR = inverse of the ECB EUR/USD reference rate;
@@ -104,7 +103,6 @@ const EXPECTED_NAMES: Record<string, string> = Object.fromEntries(
 
 const LIMITS: Record<string, { min: number; max: number; maxAbsChangePct: number }> = {
   "usd-eur": { min: 0.2, max: 3, maxAbsChangePct: 10 },
-  sp500: { min: 100, max: 50000, maxAbsChangePct: 20 },
   brent: { min: 1, max: 1000, maxAbsChangePct: 40 },
   gold: { min: 100, max: 50000, maxAbsChangePct: 20 },
   silver: { min: 1, max: 1000, maxAbsChangePct: 40 },
@@ -411,26 +409,6 @@ async function fetchYahooDaily(symbol: string): Promise<{
     quoteTime: series.quoteTime,
     sourceUrl,
   };
-}
-
-async function fetchSp500(updatedAt: string): Promise<AssetResult> {
-  const series = await fetchYahooDaily("^GSPC");
-  return makeAsset({
-    id: "sp500",
-    name: EXPECTED_NAMES.sp500,
-    instrument: "S&P 500 index, daily close (Yahoo Finance ^GSPC)",
-    provider: "Yahoo Finance",
-    points: series.points,
-    asOf: series.asOf,
-    formingBarDate: series.formingBarDate,
-    format: formatIndex,
-    updatedAt,
-    extraMeta: {
-      unit: "index_points",
-      exchange: series.exchange,
-      quote_time: series.quoteTime,
-    },
-  });
 }
 
 async function fetchStooqBrentDaily() {
@@ -1189,7 +1167,6 @@ serveWithErrorReporting("update-assets", async (request) => {
 
     const plans: Array<{ slotId: string; load: (sourceId: string) => Promise<AssetResult> }> = [
       { slotId: "price.usd-eur", load: (sourceId) => fetchUsdEurBySource(sourceId, updatedAt) },
-      { slotId: "price.sp500", load: () => fetchSp500(updatedAt) },
       { slotId: "price.brent", load: (sourceId) => fetchBrent(updatedAt, sourceId, decisions.get("stooq")?.allowed ?? false) },
       {
         slotId: "price.gold",
@@ -1320,7 +1297,7 @@ serveWithErrorReporting("update-assets", async (request) => {
       }, { status: 502 });
     }
 
-    const order = ["usd-eur", "sp500", "brent", "gold", "silver", "platinum", "palladium", "btc"];
+    const order = ["usd-eur", "brent", "gold", "silver", "platinum", "palladium", "btc"];
     results.sort((a, b) => order.indexOf(a.row.id) - order.indexOf(b.row.id));
     const columns = publish ? await supportedColumns() : { asOf: false, sparkDates: false, sourceLabel: false };
     if (publish) {

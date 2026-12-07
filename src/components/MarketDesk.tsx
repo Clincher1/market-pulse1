@@ -69,7 +69,7 @@ function MinuteSummary({ assets }: { assets: AssetData[] }) {
 }
 
 function Comparison({ assets }: { assets: AssetData[] }) {
-  const [selected, setSelected] = useState(['sp500', 'brent', 'btc']);
+  const [selected, setSelected] = useState(['usd-eur', 'brent', 'btc']);
   const chartRef = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(680);
   useEffect(() => {

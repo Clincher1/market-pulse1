@@ -1,6 +1,6 @@
 import type { AssetData } from '../data/marketTypes.ts';
 
-export const DESK_ASSET_IDS = ['usd-eur', 'sp500', 'brent', 'gold', 'btc'] as const;
+export const DESK_ASSET_IDS = ['usd-eur', 'brent', 'gold', 'btc'] as const;
 export const FAVORITES_KEY = 'market-pulse-favorites-v1';
 export { WORLD_ASSET_UNITS as DESK_UNITS } from './marketUnits.ts';
 let deskFormatter: Intl.NumberFormat | undefined;

@@ -68,6 +68,17 @@ export interface NewsItem {
   duplicateSources?: string[];
 }
 
+// --- Выбывшие активы ---
+
+/**
+ * Активы, которые больше не показываются. Писатель цен их не обновляет, но
+ * строка в cached_assets и записи в старых утренних снимках остаются, поэтому
+ * каждый читатель кэша обязан их отбрасывать: иначе устаревшее значение
+ * выглядело бы живой плиткой. S&P 500 выбыл 12.2026 (слот 2) — у владельца
+ * индекса нет разрешения на публичное отображение, законной замены нет.
+ */
+export const RETIRED_ASSET_IDS: readonly string[] = ['sp500'];
+
 // --- Заготовки плиток без чисел ---
 
 /**
@@ -78,7 +89,6 @@ export interface NewsItem {
  */
 export const assetPlaceholders: AssetData[] = [
   { id: 'usd-eur', name: 'USD/EUR', price: '—', change: 0, sparkline: [] },
-  { id: 'sp500', name: 'S&P 500', price: '—', change: 0, sparkline: [] },
   { id: 'brent', name: 'Brent (фьючерс)', price: '—', change: 0, sparkline: [] },
   { id: 'gold', name: 'Gold', price: '—', change: 0, sparkline: [] },
   { id: 'silver', name: 'Silver', price: '—', change: 0, sparkline: [] },

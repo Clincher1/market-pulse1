@@ -57,13 +57,14 @@ function setupHandler(t, { duplicate = false, missingDate = false } = {}) {
   });
   return { writes, fetch, request: new Request('https://example.test/snapshot-morning', { headers: { Authorization: 'Bearer fixture-service' } }) };
 }
-test('full snapshot handler inserts five paired dates without forecasts', async (t) => {
+test('full snapshot handler inserts four paired dates without forecasts and skips the retired S&P 500 row', async (t) => {
   const { writes, request } = setupHandler(t);
   const response = await handler(request);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).inserted, true);
   assert.equal(writes.length, 1);
-  assert.equal(writes[0].assets.length, 5);
+  assert.equal(writes[0].assets.length, 4);
+  assert.equal(writes[0].assets.some((a) => a.id === 'sp500'), false, 'retired S&P 500 cache row is not frozen into the snapshot');
   assert.ok(writes[0].assets.every((a) => a.last === 110 && a.last_date === '2026-11-19'));
   assert.ok(writes[0].assets.every((a) => a.price_label && a.last_label && a.price_label !== a.last_label));
   const brent = writes[0].assets.find((a) => a.id === 'brent');

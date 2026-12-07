@@ -111,7 +111,7 @@ try {
           if (clipped.length) report.findings.push({ type: 'clipped-heatmap-label', width, clipped });
         }
         await page.setViewportSize({ width: 390, height: 900 });
-        for (const id of ['usd-eur', 'sp500', 'brent', 'gold', 'btc']) {
+        for (const id of ['usd-eur', 'brent', 'gold', 'btc']) {
           await page.locator(`#heat-tile-${id}`).click();
           await page.getByRole('region', { name: /^Подробно об активе / }).waitFor();
           for (const url of await page.locator('a[href]').evaluateAll(nodes => nodes.map(n => n.href))) addLink(url, `/world:expanded-${id}`);
@@ -162,7 +162,7 @@ await source('ECB official USD per EUR', 'https://www.ecb.europa.eu/stats/eurofx
   const a = assets.find(a => a.id === 'usd-eur');
   return a.spark_dates.map((date, i) => compare('USD/EUR inverse ECB', date, a.sparkline[i], points.get(date), 1e-8));
 });
-for (const [id, symbol] of [['brent', 'BZ=F'], ['sp500', '^GSPC']]) {
+for (const [id, symbol] of [['brent', 'BZ=F']]) {
   await source(`Yahoo original ${symbol}`, `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=3mo&interval=1d`, text => {
     const result = JSON.parse(text).chart.result[0];
     const points = new Map(result.timestamp.map((t, i) => [iso(t * 1000), result.indicators.quote[0].close[i]]));

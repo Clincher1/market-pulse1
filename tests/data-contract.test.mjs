@@ -21,10 +21,13 @@ import {
 
 const DAY = 24 * 60;
 
-test('контракт: восемь опубликованных рядов, ключи уникальны', () => {
+test('контракт: семь опубликованных рядов, ключи уникальны; выбывший S&P 500 не описан', () => {
   const ids = ASSET_CONTRACTS.map((contract) => contract.id);
   assert.equal(new Set(ids).size, ids.length);
-  assert.deepEqual(ids.sort(), ['brent', 'btc', 'gold', 'palladium', 'platinum', 'silver', 'sp500', 'usd-eur']);
+  assert.deepEqual(ids.sort(), ['brent', 'btc', 'gold', 'palladium', 'platinum', 'silver', 'usd-eur']);
+  // S&P 500 убран 12.2026: у владельца индекса нет разрешения на публичное
+  // отображение, законной замены нет. Контракта нет — писатель не запрашивает.
+  assert.equal(contractFor('sp500'), null);
 });
 
 test('контракт: подписи различают инструменты, а не повторяют сорт', () => {
@@ -56,13 +59,12 @@ test('контракт: у каждого ряда есть адрес, смыс
 });
 
 test('контракт: официальный интерфейс назван официальным, остальное — честно', () => {
-  // Полностью официальных бесплатных интерфейсов на Brent и S&P 500 нет:
-  // NYMEX и S&P лицензируют данные. Если однажды кто-то «улучшит» тир,
-  // тест спросит, где документированный адрес.
+  // Полностью официальных бесплатных интерфейсов на Brent нет: NYMEX
+  // лицензирует данные. Если однажды кто-то «улучшит» тир, тест спросит,
+  // где документированный адрес.
   assert.equal(contractFor('usd-eur')?.tier, 'first-party');
   assert.equal(contractFor('btc')?.tier, 'first-party');
   assert.equal(contractFor('brent')?.tier, 'undocumented-api');
-  assert.equal(contractFor('sp500')?.tier, 'undocumented-api');
   for (const contract of ASSET_CONTRACTS) {
     if (contract.tier === 'first-party') {
       assert.ok(
@@ -92,12 +94,12 @@ test('возраст наблюдения: нет даты — нет возра
 
 test('свежесть: дата-only Yahoo/ECB считается от закрытия или публикации, а не от полуночи UTC', () => {
   const now = new Date('2026-11-16T11:37:00Z');
-  // PostgREST сериализует date-only в timestamptz как полночь UTC. Для S&P
-  // это не время закрытия: 13 ноября рынок закрылся в 16:00 EST = 21:00 UTC.
-  const sp500 = freshnessVerdict({ id: 'sp500', as_of: '2026-11-13T00:00:00+00:00' }, now);
-  assert.equal(sp500.ageMinutes, 62 * 60 + 37);
-  assert.equal(sp500.allowedMinutes, 72 * 60);
-  assert.equal(sp500.ok, true);
+  // PostgREST сериализует date-only в timestamptz как полночь UTC. Для Brent
+  // это не время закрытия: 13 ноября фьючерс закрылся в 17:00 EST = 22:00 UTC.
+  const brent = freshnessVerdict({ id: 'brent', as_of: '2026-11-13T00:00:00+00:00' }, now);
+  assert.equal(brent.ageMinutes, 61 * 60 + 37);
+  assert.equal(brent.allowedMinutes, 72 * 60);
+  assert.equal(brent.ok, true);
 
   // ECB XML несёт только дату курса; около 16:00 во Франкфурте 13 ноября
   // было 15:00 UTC. Сырая date-only строка и её DB round-trip равнозначны.
@@ -117,22 +119,23 @@ test('свежесть: дата-only Yahoo/ECB считается от закр
   // Никакого общего сдвига для всех рядов: без времени в контракте дата и
   // обычные timestamp по-прежнему разбираются как раньше.
   assert.equal(asOfAgeMinutes('2026-11-13', now), 83 * 60 + 37);
-  // Brent’s daily-series date is interpreted at the NY session close (17:00 EST).
-  assert.equal(freshnessVerdict({ id: 'brent', as_of: '2026-11-13' }, now).ageMinutes, 61 * 60 + 37);
+  // Сырая date-only строка и её DB round-trip равнозначны и для Brent.
+  assert.equal(freshnessVerdict({ id: 'brent', as_of: '2026-11-13' }, now).ageMinutes, brent.ageMinutes);
+  // Строка с временем — уже не date-only: переинтерпретации нет.
   assert.equal(
-    freshnessVerdict({ id: 'sp500', as_of: '2026-11-13T00:01:00Z' }, now).ageMinutes,
+    freshnessVerdict({ id: 'brent', as_of: '2026-11-13T00:01:00Z' }, now).ageMinutes,
     83 * 60 + 36,
   );
 });
 
 test('свежесть: date-only не маскирует реальную задержку после прежних 72 часов', () => {
-  const sp500 = freshnessVerdict(
-    { id: 'sp500', as_of: '2026-11-13T00:00:00+00:00' },
-    new Date('2026-11-16T21:01:00Z'),
+  const brent = freshnessVerdict(
+    { id: 'brent', as_of: '2026-11-13T00:00:00+00:00' },
+    new Date('2026-11-16T22:01:00Z'),
   );
-  assert.equal(sp500.ageMinutes, 72 * 60 + 1);
-  assert.equal(sp500.allowedMinutes, 72 * 60);
-  assert.equal(sp500.ok, false);
+  assert.equal(brent.ageMinutes, 72 * 60 + 1);
+  assert.equal(brent.allowedMinutes, 72 * 60);
+  assert.equal(brent.ok, false);
 
   const ecb = freshnessVerdict(
     { id: 'usd-eur', as_of: '2026-11-13T00:00:00+00:00' },
@@ -144,15 +147,15 @@ test('свежесть: date-only не маскирует реальную за�
 });
 
 test('свежесть: осенний перевод часов даёт 73 реальных часа и остаётся за строгим лимитом 72', () => {
-  // США переводят часы после пятничного закрытия: 16:00 EDT в пятницу
-  // 30 октября — 16:00 EST в понедельник 2 ноября, но в UTC это 73 часа.
-  const sp500 = freshnessVerdict(
-    { id: 'sp500', as_of: '2026-10-30' },
-    new Date('2026-11-02T21:00:00Z'),
+  // США переводят часы после пятничного закрытия: 17:00 EDT в пятницу
+  // 30 октября — 17:00 EST в понедельник 2 ноября, но в UTC это 73 часа.
+  const brent = freshnessVerdict(
+    { id: 'brent', as_of: '2026-10-30' },
+    new Date('2026-11-02T22:00:00Z'),
   );
-  assert.equal(sp500.ageMinutes, 73 * 60);
-  assert.equal(sp500.allowedMinutes, 72 * 60);
-  assert.equal(sp500.ok, false);
+  assert.equal(brent.ageMinutes, 73 * 60);
+  assert.equal(brent.allowedMinutes, 72 * 60);
+  assert.equal(brent.ok, false);
 
   // В Европе переход раньше: дата курса 23 октября 16:00 CEST →
   // понедельник 26 октября 16:00 CET также занимает 73 часа UTC.
@@ -166,14 +169,14 @@ test('свежесть: осенний перевод часов даёт 73 р�
 });
 
 test('свежесть: весенний перевод часов сокращает пятницу–понедельник до 71 реального часа', () => {
-  // США переводят часы в воскресенье: пятница 16:00 EST → понедельник 16:00 EDT.
-  const sp500 = freshnessVerdict(
-    { id: 'sp500', as_of: '2026-03-06' },
-    new Date('2026-03-09T20:00:00Z'),
+  // США переводят часы в воскресенье: пятница 17:00 EST → понедельник 17:00 EDT.
+  const brent = freshnessVerdict(
+    { id: 'brent', as_of: '2026-03-06' },
+    new Date('2026-03-09T21:00:00Z'),
   );
-  assert.equal(sp500.ageMinutes, 71 * 60);
-  assert.equal(sp500.allowedMinutes, 72 * 60);
-  assert.equal(sp500.ok, true);
+  assert.equal(brent.ageMinutes, 71 * 60);
+  assert.equal(brent.allowedMinutes, 72 * 60);
+  assert.equal(brent.ok, true);
 
   // В Европе переход тоже происходит в воскресенье: 16:00 CET в пятницу
   // 27 марта → 16:00 CEST в понедельник 30 марта.
@@ -188,13 +191,13 @@ test('свежесть: весенний перевод часов сокращ�
 
 test('свежесть: время даты-only учитывает летнее и зимнее время источника', () => {
   assert.equal(
-    freshnessVerdict({ id: 'sp500', as_of: '2026-07-03' }, new Date('2026-07-03T20:00:00Z')).ageMinutes,
+    freshnessVerdict({ id: 'brent', as_of: '2026-07-03' }, new Date('2026-07-03T21:00:00Z')).ageMinutes,
     0,
-  ); // Нью-Йорк: 16:00 EDT = 20:00 UTC.
+  ); // Нью-Йорк: 17:00 EDT = 21:00 UTC.
   assert.equal(
-    freshnessVerdict({ id: 'sp500', as_of: '2026-01-02' }, new Date('2026-01-02T21:00:00Z')).ageMinutes,
+    freshnessVerdict({ id: 'brent', as_of: '2026-01-02' }, new Date('2026-01-02T22:00:00Z')).ageMinutes,
     0,
-  ); // Нью-Йорк: 16:00 EST = 21:00 UTC.
+  ); // Нью-Йорк: 17:00 EST = 22:00 UTC.
   assert.equal(
     freshnessVerdict({ id: 'usd-eur', as_of: '2026-07-03' }, new Date('2026-07-03T14:00:00Z')).ageMinutes,
     0,
@@ -313,8 +316,8 @@ test('рынок: календарь отличает выходные от от
   assert.equal(isTradingOpen(brent, new Date('2026-11-08T23:00:00Z')), true);
   // Понедельник — торги.
   assert.equal(isTradingOpen(brent, new Date('2026-11-09T09:00:00Z')), true);
-  // У индекса и курса ЕЦБ календаря нет: цена не претендует на «сейчас».
-  assert.equal(isTradingOpen(contractFor('sp500'), new Date('2026-11-09T09:00:00Z')), false);
+  // У курса ЕЦБ календаря нет: цена не претендует на «сейчас».
+  assert.equal(isTradingOpen(contractFor('usd-eur'), new Date('2026-11-09T09:00:00Z')), false);
 });
 
 test('задержка: на открытом рынке одиннадцать часов — дефект', () => {
@@ -337,11 +340,9 @@ test('задержка: дневная дата Brent сверяется с по
 test('задержка: свежая котировка проходит, ряд без «сейчас» не проверяется', () => {
   const now = new Date('2026-11-11T06:50:00Z');
   assert.equal(quoteLagVerdict({ id: 'gold', as_of: '2026-11-11T06:40:00Z' }, now).ok, true);
-  const sp500 = quoteLagVerdict({ id: 'sp500', as_of: '2026-11-10T00:00:00Z' }, now);
-  assert.equal(sp500.applicable, false);
-  assert.match(sp500.note, /не претендует на текущую/);
   const fx = quoteLagVerdict({ id: 'usd-eur', as_of: '2026-11-10T00:00:00Z' }, now);
   assert.equal(fx.applicable, false);
+  assert.match(fx.note, /не претендует на текущую/);
 });
 
 test('задержка: Brent проверяется по дате завершённой дневной сессии, Gold остаётся живой котировкой', () => {
@@ -413,7 +414,6 @@ test('задержка: Brent проверяется по дате заверш�
   assert.equal(gold?.quoteLagMinutes, 180);
   assert.equal(btc?.quoteLagMode, 'timestamp');
   assert.equal(btc?.quoteLagMinutes, 120);
-  assert.equal(contractFor('sp500')?.quoteLagMode, null);
   assert.equal(contractFor('usd-eur')?.quoteLagMode, null);
 });
 
@@ -465,7 +465,6 @@ test('подписи: часы печатаются с десятичной за
 test('контракт: у каждого ряда назван ряд, который видит человек', () => {
   const expected = {
     brent: ['brent_yahoo_bzf', 'usd_per_barrel'],
-    sp500: ['sp500_yahoo_gspc', 'index_points'],
     'usd-eur': ['eurusd_ecb_daily', 'usd_per_eur'],
     btc: ['btc_kraken_xbtusd_daily', 'usd_per_btc'],
     // Золото — единственный актив с двумя путями источника (03.12.2026):

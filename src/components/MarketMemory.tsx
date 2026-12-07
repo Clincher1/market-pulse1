@@ -15,8 +15,12 @@ import {
 
 const EMPTY_FORECASTS: MemoryForecast[] = [];
 
+// Ключи активов, записи которых не показываются. S&P 500 выбыл 12.2026 (слот 2):
+// ценовой ряд и его производные не имеют разрешения на публичное отображение.
+// Сами записи в базе остаются — архив не переписывается.
+const RETIRED_ARCHIVE_ASSETS = new Set(['sp500']);
+
 const ASSET_META: Record<string, { label: string; source: string }> = {
-  sp500: { label: 'S&P 500', source: 'FRED SP500, дневной индекс (архивный ряд)'  },
   Brent: { label: 'Brent', source: 'FRED DCOILBRENTEU, спот Brent (архивный ряд)'  },
   gold: { label: 'Gold index', source: 'Nasdaq gold index: доходность, не USD/oz' },
   btc: { label: 'BTC', source: 'FRED/Coinbase, дневной ряд' },
@@ -177,7 +181,7 @@ export default function MarketMemory() {
     };
   }, [load]);
 
-  const forecasts = data?.forecasts ?? EMPTY_FORECASTS;
+  const forecasts = (data?.forecasts ?? EMPTY_FORECASTS).filter((forecast) => !RETIRED_ARCHIVE_ASSETS.has(forecast.assetKey));
   const unavailable = forecasts.filter((forecast) => forecast.outcomeStatus === 'insufficient_price_data').length;
   const overdue = useMemo(
     () => forecasts.filter((forecast) => horizonOutlook(forecast).state === 'overdue').length,
@@ -301,7 +305,7 @@ export default function MarketMemory() {
               {unavailable > 0 && (
                 <p className="mb-[var(--space-2)] rounded-xl border border-slate-200 bg-bg-primary/55 px-[var(--space-2)] py-[var(--space-2)] text-xs leading-relaxed text-text-secondary">
                   У {unavailable} из {forecasts.length} загруженных записей не хватает последующих наблюдений
-                  исходного инструмента. Срок уже прошёл, но подмена старого ряда FRED Brent или S&amp;P 500
+                  исходного инструмента. Срок уже прошёл, но подмена старого ряда FRED Brent
                   другим источником исказила бы результат. Новые прогнозы не запускаются;
                   исходные прогнозы сохранены, доступные исходы досчитаны по тем же рядам.
                 </p>

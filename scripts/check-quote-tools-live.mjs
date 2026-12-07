@@ -36,7 +36,7 @@ try {
       await page.goto(origin + '/world', { waitUntil: 'networkidle', timeout: 60000 });
       const entryBundle = await page.locator('script[type="module"][src]').first().getAttribute('src');
       assert.ok(entryBundle.includes('index-COHLqNDo.js'), `Unexpected publication: ${entryBundle}`);
-      for (const id of ['usd-eur', 'sp500', 'brent', 'gold', 'btc']) {
+      for (const id of ['usd-eur', 'brent', 'gold', 'btc']) {
         const tile = page.locator(`#heat-tile-${id}`);
         await tile.scrollIntoViewIfNeeded();
         await tile.click();

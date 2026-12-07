@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { buildStaticCharts, renderSparkline } from '../scripts/build-static-market-charts.mjs';
 
 const source = JSON.parse(await readFile(new URL('../data/snapshot.json', import.meta.url), 'utf8'));
-const chartFileByTicker = { 'BZ=F': 'brent.svg', '^GSPC': 'sp500.svg', XAU: 'gold.svg' };
+const chartFileByTicker = { 'BZ=F': 'brent.svg', XAU: 'gold.svg' };
 const chartFilesFor = snapshot => snapshot.items
   .filter(item => chartFileByTicker[item.ticker] && snapshot.series[item.ticker]?.length >= 3)
   .map(item => chartFileByTicker[item.ticker]).sort();
@@ -112,7 +112,7 @@ test('chart generator rejects missing or altered latest observations instead of 
   try {
     const snapshotPath = join(dir, 'snapshot.json');
     const invalid = structuredClone(source);
-    invalid.series['^GSPC'].at(-1).value = '1';
+    invalid.series['BZ=F'].at(-1).value = '1';
     await writeFile(snapshotPath, JSON.stringify(invalid));
     await assert.rejects(buildStaticCharts({ snapshotPath, outputDir: join(dir, 'charts') }), /endpoint differs/);
   } finally {

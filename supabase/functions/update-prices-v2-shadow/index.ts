@@ -25,13 +25,12 @@ let activeMaxRowsPerInstrument = DEFAULT_MAX_ROWS_PER_INSTRUMENT;
 
 type AnyRecord = Record<string, unknown>;
 
-// S&P 500 и Brent с 01.11.2026 берутся из публичного чарта Yahoo: у FRED
+// Brent с 01.11.2026 берётся из публичного чарта Yahoo: у FRED
 // программный доступ требует зарегистрированного ключа, и его CSV отвечал 404
-// всплесками (07:00-07:05 UTC, «Error - St. Louis Fed»). Ряды помечены новыми
+// всплесками (07:00-07:05 UTC, «Error - St. Louis Fed»). Ряд помечен новым
 // instrument_id, потому что провайдер и инструмент другие: спот EIA и фьючерс
 // NYMEX — не одно и то же число.
 const YAHOO_INSTRUMENTS = [
-  { instrumentId: "sp500_yahoo_gspc", assetKey: "sp500", symbol: "^GSPC" },
   { instrumentId: "brent_yahoo_bzf", assetKey: "Brent", symbol: "BZ=F" },
 ] as const;
 
@@ -349,7 +348,7 @@ function revisionValue(row: PriceSnapshotRow): number | null {
 
 async function compareAgainstAcceptedRows(rows: PriceSnapshotRow[]) {
   const protectedRows = rows.filter((row) =>
-    ["brent_yahoo_bzf", "sp500_yahoo_gspc"].includes(String(row.instrument_id ?? "")) &&
+    String(row.instrument_id ?? "") === "brent_yahoo_bzf" &&
     typeof row.observation_date === "string"
   );
   const utcToday = new Date().toISOString().slice(0, 10); // Supabase Edge runtime clock.

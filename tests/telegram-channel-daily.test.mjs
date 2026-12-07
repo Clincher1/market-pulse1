@@ -60,11 +60,11 @@ test('authorized daily cron verifies bot rights and publishes the daily digest o
   const postLines = calls[2].body.text.split('\n');
   assert.equal(postLines[0], '📊 Дайджест Market Pulse');
   assert.match(calls[2].body.text, /Brent/);
-  assert.match(calls[2].body.text, /S&P 500/);
+  assert.doesNotMatch(calls[2].body.text, /S&P 500/, 'retired S&P 500 is not posted');
   assert.match(calls[2].body.text, /Золото XAU\/USD/);
   const snapshot = JSON.parse(fs.readFileSync(new URL('../data/snapshot.json', import.meta.url), 'utf8'));
   const normalizeSpaces = value => value.replace(/[\u00a0\u202f]/g, ' ');
-  for (const [ticker, label] of [['BZ=F', 'Brent'], ['^GSPC', 'S&P 500'], ['XAU', 'Золото XAU/USD']]) {
+  for (const [ticker, label] of [['BZ=F', 'Brent'], ['XAU', 'Золото XAU/USD']]) {
     const value = Number(snapshot.items.find(item => item.ticker === ticker).value);
     const formatted = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
     assert.ok(normalizeSpaces(calls[2].body.text).includes(`${label}: ${normalizeSpaces(formatted)}`));
@@ -72,10 +72,9 @@ test('authorized daily cron verifies bot rights and publishes the daily digest o
   assert.match(calls[2].body.text, /https:\/\/market-pulse1-eta\.vercel\.app\//);
   assert.match(calls[2].body.text, /Не является инвестиционной рекомендацией/);
   const brentIndex = postLines.findIndex((line) => line.includes('Brent:'));
-  const sp500Index = postLines.findIndex((line) => line.includes('S&P 500:'));
   const goldIndex = postLines.findIndex((line) => line.includes('Золото XAU/USD:'));
   const siteIndex = postLines.findIndex((line) => line === 'https://market-pulse1-eta.vercel.app/');
-  assert.ok(brentIndex > 0 && sp500Index > brentIndex && goldIndex > sp500Index && siteIndex > goldIndex);
+  assert.ok(brentIndex > 0 && goldIndex > brentIndex && siteIndex > goldIndex);
   assert.doesNotMatch(JSON.stringify(res.body), /digest-token-never-return-this/);
   assert.equal(res.headers['Cache-Control'], 'no-store, no-cache, max-age=0');
   assert.equal(res.headers['Referrer-Policy'], 'no-referrer');

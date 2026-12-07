@@ -8,7 +8,6 @@ const DAY = 86400000;
 const PROJECT_URL = 'https://hekzplfftannlzwvgwwm.supabase.co';
 const historyContracts = [
   { id: 'brent_yahoo_bzf', ticker: 'BZ=F' },
-  { id: 'sp500_yahoo_gspc', ticker: '^GSPC' },
   { id: 'gold_api_xau_observed_daily', ticker: 'XAU' },
 ];
 // Золото живёт на одном из известных рядов провайдера: реестр выбирает ряд как
@@ -38,10 +37,6 @@ const contracts = [
     instrument: 'Brent, фьючерс ближайшего месяца NYMEX', displayUnit: 'USD за баррель',
     basis: 'Дневное наблюдение Yahoo Finance BZ=F, дата торговой сессии без времени; текущий незакрытый день исключён. Не спотовая цена Brent.',
     sourceUrl: 'https://query1.finance.yahoo.com/v8/finance/chart/BZ%3DF?range=1y&interval=1d' },
-  { id: 'sp500_yahoo_gspc', symbol: '^GSPC', provider: 'Yahoo Finance',
-    instrumentType: 'cash_index', unit: 'index_points',
-    instrument: 'Индекс S&P 500', displayUnit: 'пункты индекса',
-    sourceUrl: 'https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=1y&interval=1d' },
   { id: 'gold_api_xau_observed_daily', symbol: 'XAU', provider: 'gold-api.com',
     instrumentType: 'commodity_spot', unit: 'usd_per_troy_ounce',
     instrument: 'Золото, спот XAU/USD', displayUnit: 'USD за тройскую унцию',
@@ -70,13 +65,23 @@ export function buildSnapshot(payload, previous, now = new Date()) {
   const exportedTime = Date.parse(payload.exportedAt);
   requireThat(Number.isFinite(now.getTime()) && Math.abs(exportedTime - now.getTime()) <= 300000,
     'Database export timestamp differs from runner clock by over five minutes');
+  // Предыдущий снимок может содержать ещё и выбывший пункт S&P 500 (до первой
+  // пересборки после его удаления): лишний пункт не мешает, недостающий — мешает.
   requireThat(previous?.schemaVersion === 1 && Array.isArray(previous.items)
-    && previous.items.length === 3, 'Existing snapshot contract is invalid');
+    && previous.items.length >= contracts.length, 'Existing snapshot contract is invalid');
   requireThat(timestamp(previous.exportedAt) && Date.parse(previous.exportedAt) <= exportedTime,
     'Export would move the snapshot backwards');
-  requireThat(Array.isArray(payload.rows) && payload.rows.length === 3
-    && new Set(payload.rows.map(row => row?.id)).size === 3,
-  'Export must contain exactly three unique instruments');
+  // Публичный RPC продолжает экспортировать и выбывший ряд S&P 500, пока его
+  // адрес не убран из самой функции (это миграция). Такую строку игнорируем;
+  // любую другую лишнюю — отвергаем, недостающую — тоже.
+  const retiredExportInstruments = new Set(['sp500_yahoo_gspc']);
+  const instrumentIds = contract => (contract.series ? Object.keys(contract.series) : [contract.id]);
+  const knownInstruments = new Set(contracts.flatMap(instrumentIds));
+  requireThat(Array.isArray(payload.rows)
+    && new Set(payload.rows.map(row => row?.id)).size === payload.rows.length
+    && payload.rows.every(row => knownInstruments.has(row?.id) || retiredExportInstruments.has(row?.id))
+    && contracts.every(contract => payload.rows.some(row => instrumentIds(contract).includes(row?.id))),
+  'Export must contain every contract instrument and no unknown instruments');
   const exportDay = payload.exportedAt.slice(0, 10);
   const instrumentFailures = [];
   const items = contracts.map(contract => {
@@ -100,7 +105,7 @@ export function buildSnapshot(payload, previous, now = new Date()) {
       requireThat(calendar(row.observationDate), `${label}: invalid observation calendar date`);
       const age = (Date.parse(exportDay) - Date.parse(row.observationDate)) / DAY;
       requireThat(age >= 0 && age <= 7, `${label}: observation is future-dated or older than seven UTC calendar days`);
-      if (contract.id === 'brent_yahoo_bzf' || contract.id === 'sp500_yahoo_gspc') {
+      if (contract.id === 'brent_yahoo_bzf') {
         requireThat(row.observationDate < exportDay,
           `${label}: current daily bar is incomplete and must not enter the static snapshot`);
       }
@@ -124,7 +129,7 @@ export function buildSnapshot(payload, previous, now = new Date()) {
       const observationDate = label === 'XAU' ? row.priceTimestamp : row.observationDate;
       let value = row.value;
       let revision = null;
-      const sameClosedSession = ['brent_yahoo_bzf', 'sp500_yahoo_gspc'].includes(contract.id)
+      const sameClosedSession = contract.id === 'brent_yahoo_bzf'
         && old.observedAt === observationDate;
       if (sameClosedSession && Number(old.value) !== Number(row.value)) {
         const comparison = compareDailyCloseRevision({
@@ -282,12 +287,12 @@ export async function fetchSnapshotHistory({ url, key, fetchImpl, snapshot, gold
 
 export async function fetchSnapshotRevisions({ url, key, fetchImpl, snapshot }) {
   const observations = snapshot.items
-    .filter(item => item.ticker === 'BZ=F' || item.ticker === '^GSPC')
+    .filter(item => item.ticker === 'BZ=F')
     .map(item => item.observedAt.slice(0, 10));
   if (!observations.length) return [];
   const query = new URLSearchParams({
     select: 'instrument,observation_date,original_value,revised_value,delta_pct,first_seen_at,revision_seen_at,source,status,note',
-    instrument: 'in.(brent_yahoo_bzf,sp500_yahoo_gspc)',
+    instrument: 'eq.brent_yahoo_bzf',
     observation_date: `gte.${observations.sort()[0]}`,
     order: 'revision_seen_at.desc',
     limit: '100',
@@ -303,7 +308,7 @@ export async function fetchSnapshotRevisions({ url, key, fetchImpl, snapshot }) 
   }
   const rows = await readJsonResponse(response, 'Price revision annotations query');
   requireThat(Array.isArray(rows) && rows.every(row =>
-    ['brent_yahoo_bzf', 'sp500_yahoo_gspc'].includes(row?.instrument)
+    row?.instrument === 'brent_yahoo_bzf'
     && calendar(row?.observation_date)
     && ['accepted', 'pending review'].includes(row?.status)),
   'Price revision query returned invalid annotations');

@@ -64,46 +64,28 @@ test('timestamps up to ten minutes ahead tolerate clock skew; farther future val
     /Future gold as_of date/,
     'date-only observations do not get timestamp clock-skew tolerance',
   );
-  const intradaySp500 = evaluateAsset('sp500', {
-    price: 6800,
-    updated_at: '2026-11-25T18:00:00.000Z',
-    as_of: '2026-11-25T18:05:00.000Z',
-  }, now);
-  assert.equal(intradaySp500.status, 'ok', 'today’s NY session date is valid while the session is in progress');
+  // S&P 500 (session-date validation branch) is no longer monitored: the asset
+  // was retired in 12.2026 and its row is left in the cache with an old price.
   assert.throws(
-    () => evaluateAsset('sp500', {
-      price: 6800,
-      updated_at: '2026-11-25T18:00:00.000Z',
-      as_of: '2026-11-26',
-    }, now),
-    /Invalid sp500 as_of: 2026-11-26 is later than the current NY date 2026-11-25/,
-    'dates strictly after the current NY calendar date remain invalid',
+    () => evaluateAsset('sp500', { price: 6800, updated_at: '2026-11-25T18:00:00.000Z', as_of: '2026-11-25' }, now),
+    /Unsupported monitor asset: sp500/,
+    'a retired asset is never evaluated, so a stale cache row cannot look fresh',
   );
 });
 
-test('S&P 500 freshness follows the latest completed New York session', () => {
+test('latest completed New York session follows the 16:00 close', () => {
+  // The only production consumer was the S&P 500 freshness verdict, retired with
+  // the asset (12.2026). No production caller is left: the helper is kept as the
+  // NY session calendar and these tests pin its behaviour, so removing it later
+  // cannot silently change what counts as a completed NY session.
   assert.equal(latestCompletedNySessionDate(new Date('2026-11-25T20:59:00Z')), '2026-11-24');
   assert.equal(latestCompletedNySessionDate(new Date('2026-11-25T21:01:00Z')), '2026-11-25');
   assert.equal(latestCompletedNySessionDate(new Date('2026-11-26T18:00:00Z')), '2026-11-25');
-  const stale = evaluateAsset('sp500', {
-    price: 6800,
-    as_of: '2026-11-23',
-    updated_at: '2026-11-25T17:00:00Z',
-  }, new Date('2026-11-25T22:00:00.000Z'));
-  assert.equal(stale.status, 'stale');
-  assert.equal(stale.expectedSessionDate, '2026-11-25');
 });
 
-test('Thanksgiving and the 2026 post-holiday early close select only real S&P sessions', () => {
+test('Thanksgiving and the 2026 post-holiday early close select only real NY sessions', () => {
   const beforeEarlyClose = new Date('2026-11-27T06:28:00.000Z'); // 01:28 EST; Thanksgiving was closed
   assert.equal(latestCompletedNySessionDate(beforeEarlyClose), '2026-11-25');
-  const thanksgivingData = evaluateAsset('sp500', {
-    price: 6800,
-    as_of: '2026-11-25',
-    updated_at: '2026-11-27T06:00:00.000Z',
-  }, beforeEarlyClose);
-  assert.equal(thanksgivingData.status, 'ok');
-  assert.equal(thanksgivingData.expectedSessionDate, '2026-11-25');
 
   assert.equal(latestCompletedNySessionDate(new Date('2026-11-27T17:59:00.000Z')), '2026-11-25',
     'the shortened Friday session is still in progress before 13:00 EST');
@@ -421,14 +403,15 @@ test('digest gate uses Moscow time and date, retries pending same-day rows, and 
     cachedAssetRowsOverride = [
       { id: 'brent', price: '70.25', updated_at: new NativeDate(nowMs - 30 * 60 * 1000).toISOString(), as_of: '2026-11-26' },
       { id: 'gold', price: '4000', updated_at: new NativeDate(nowMs - 30 * 60 * 1000).toISOString(), as_of: '2026-11-26' },
-      { id: 'sp500', price: '6800', updated_at: new NativeDate(nowMs - 30 * 60 * 1000).toISOString(), as_of: '2026-11-27' },
+      { id: 'brent', price: '70.25', updated_at: new NativeDate(nowMs - 30 * 60 * 1000).toISOString(), as_of: '2026-11-27' },
     ];
+    cachedAssetRowsOverride[0] = { id: 'gold', price: '4000', updated_at: new NativeDate(nowMs - 30 * 60 * 1000).toISOString(), as_of: '2026-11-26' };
     const invalidTimestampResponse = await handler(request());
     assert.equal(invalidTimestampResponse.status, 503);
-    assert.match((await invalidTimestampResponse.json()).error, /Invalid sp500 as_of/);
+    assert.match((await invalidTimestampResponse.json()).error, /Future brent as_of/);
     assert.equal(telegramMessages.length, 3, 'timestamp validation failure must not send an alert or digest');
     assert.equal(digestAttempts[5].outcome, 'skipped', 'asset validation failures count as skipped digest attempts');
-    assert.match(digestAttempts[5].reason, /http_503: Invalid sp500 as_of/);
+    assert.match(digestAttempts[5].reason, /http_503: Future brent as_of/);
     assert.equal(healthcheckPings.length, 5, 'invalid source data returns 503 and does not add a success or /fail ping');
 
     failCachedAssets = true;

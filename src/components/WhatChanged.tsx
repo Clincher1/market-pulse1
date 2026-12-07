@@ -35,7 +35,6 @@ const DIGITS_BY_SERIES: Record<string, number> = {
 /** Мировые котировки: 30 последних закрытий с датами наблюдения. */
 const WORLD_DIGITS: Record<string, number> = {
   brent: 2,
-  sp500: 2,
   gold: 2,
   btc: 0,
   'usd-eur': 4,

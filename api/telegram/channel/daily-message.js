@@ -7,12 +7,11 @@ const MAX_AGE_MS = 72 * 60 * 60 * 1000;
 function figureLines(now = new Date()) {
   const labels = {
     'BZ=F': ['Brent', 'USD/барр.'],
-    '^GSPC': ['S&P 500', 'пункта'],
     XAU: ['Золото XAU/USD', 'USD/тр. унцию'],
   };
   const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
   const lines = [];
-  for (const ticker of ['BZ=F', '^GSPC', 'XAU']) {
+  for (const ticker of ['BZ=F', 'XAU']) {
     const item = items.find((candidate) => candidate?.ticker === ticker);
     if (!item || typeof item.value !== 'string' || !item.observedAt) continue;
     const observedAt = new Date(item.observedAt.length === 10

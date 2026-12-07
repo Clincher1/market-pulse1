@@ -8,6 +8,13 @@ import { buildSnapshot, updateSnapshot } from '../scripts/update-static-snapshot
 const previous = JSON.parse(await readFile(new URL('../data/snapshot.json', import.meta.url), 'utf8'));
 // Fixed fixture clocks, not a live-data/freshness assertion about the checked-in file.
 previous.exportedAt = '2026-11-22T06:25:25.816306Z';
+// S&P 500 выбыл 12.2026 (слот 2). В файле его пункт может лежать до первой
+// пересборки, а публичный RPC по-прежнему отдаёт выбывшую строку (пока его
+// адрес не убран из функции миграцией). Предыдущий снимок в тестах содержит
+// только действующие инструменты; выбывшая строка экспорта остаётся в payload()
+// — сборщик обязан её игнорировать, а не публиковать.
+previous.items = previous.items.filter(item => item.ticker !== '^GSPC');
+delete previous.series['^GSPC'];
 // Фикстуры детерминированы: золотой ряд в data/snapshot.json следует за
 // is_primary (рабочий поток пишет файл уже с новым рядом), поэтому источники
 // закреплены константами и не читаются из живого файла.
@@ -20,6 +27,8 @@ for (const item of previous.items) item.source = FIXTURE_SOURCES[item.ticker];
 const exportedAt = '2026-11-22T07:15:49.790667Z';
 const now = new Date('2026-11-22T07:15:50Z');
 function payload() {
+  // Ответ публичного RPC: действующие brent и gold плюс выбывшая строка S&P 500,
+  // которая из функции пока не убрана (см. комментарий к previous).
   return { exportedAt, rows: [
     { id: 'brent_yahoo_bzf', symbol: 'BZ=F', provider: 'Yahoo Finance',
       instrumentType: 'commodity_future', unit: 'usd_per_barrel', currency: 'USD', frequency: 'daily',
@@ -60,8 +69,8 @@ test('static export publishes other instruments but retains the accepted value f
   assert.equal(result.items[0].value, '100.0000000000');
   assert.equal(result.items[0].revision.status, 'pending review');
   assert.equal(result.items[0].revision.revisedValue, '103.0000000000');
-  assert.equal(result.items[1].value, '6910.3901367188');
-  assert.equal(result.items[2].value, '3539.0000000000');
+  assert.equal(result.items[1].value, '3539.0000000000');
+  assert.deepEqual(result.items.map(item => item.ticker), ['BZ=F', 'XAU']);
 });
 
 test('static export renders an existing Supabase revision annotation even when canonical value is retained', () => {
@@ -115,8 +124,8 @@ test('exports exact numeric strings, date-only Yahoo sessions, gold time and unc
   const result = build(data);
   assert.equal(result.schemaVersion, 1);
   assert.equal(result.exportedAt, exportedAt);
-  assert.deepEqual(result.items.map(row => row.value), ['89.9499969482', '6910.3901367188', '3539.0000000000']);
-  assert.deepEqual(result.items.map(row => row.observedAt), ['2026-11-20', '2026-11-20', '2026-11-22T07:09:39.000000Z']);
+  assert.deepEqual(result.items.map(row => row.value), ['89.9499969482', '3539.0000000000']);
+  assert.deepEqual(result.items.map(row => row.observedAt), ['2026-11-20', '2026-11-22T07:09:39.000000Z']);
   result.items.forEach((row, index) => {
     for (const field of ['ticker', 'instrument', 'unit', 'source']) {
       assert.deepEqual(row[field], previous.items[index][field]);
@@ -141,7 +150,6 @@ const invalidCases = [
   ['future export clock', d => d.exportedAt = '2026-11-22T08:15:49Z'],
   ['old export clock', d => d.exportedAt = '2026-11-22T06:15:49Z'],
   ['forming Brent day', d => d.rows.find(row => row.id === 'brent_yahoo_bzf').observationDate = '2026-11-22'],
-  ['forming S&P day', d => d.rows.find(row => row.id === 'sp500_yahoo_gspc').observationDate = '2026-11-22'],
 ];
 for (const field of ['symbol', 'provider', 'instrumentType', 'unit', 'currency', 'frequency', 'sourceUrl']) {
   invalidCases.push([`wrong ${field}`, d => d.rows[0][field] = 'incorrect']);
@@ -169,12 +177,25 @@ for (const [name, mutate] of invalidCases) {
   });
 }
 
+test('retired S&P export row is ignored: not published and not validated as a live instrument', () => {
+  // Строка выбывшего ряда приходит из RPC, но в снимок не попадает; правила
+  // действующих рядов (формирующийся бар, возраст семь дней) к ней не применяются.
+  const data = payload();
+  const retired = data.rows.find(row => row.id === 'sp500_yahoo_gspc');
+  retired.observationDate = '2026-10-01';
+  retired.value = 'not-a-number';
+  const result = build(data);
+  assert.deepEqual(result.items.map(item => item.ticker), ['BZ=F', 'XAU']);
+  assert.equal(JSON.stringify(result).includes('^GSPC'), false);
+});
+
 test('seven UTC calendar days inclusive for each instrument; eighth day rejected', () => {
   const data = payload();
   for (const row of data.rows) row.observationDate = '2026-11-15';
   data.rows[2].priceTimestamp = '2026-11-15T00:00:00.000000Z';
-  assert.equal(build(data).items.length, 3);
-  data.rows[1].observationDate = '2026-11-14';
+  assert.equal(build(data).items.length, 2);
+  data.rows[2].observationDate = '2026-11-14';
+  data.rows[2].priceTimestamp = '2026-11-14T00:00:00.000000Z';
   assert.throws(() => build(data), /seven UTC calendar days/);
 });
 
@@ -210,11 +231,6 @@ const historyFixtures = {
     { instrument_id: 'brent_yahoo_bzf', observation_date: '2026-11-19', price: '91.9800033569' },
     { instrument_id: 'brent_yahoo_bzf', observation_date: '2026-11-18', price: '91.9499969482' },
   ],
-  sp500_yahoo_gspc: [
-    { instrument_id: 'sp500_yahoo_gspc', observation_date: '2026-11-20', price: '6910.3901367188' },
-    { instrument_id: 'sp500_yahoo_gspc', observation_date: '2026-11-19', price: '7175.8300781250' },
-    { instrument_id: 'sp500_yahoo_gspc', observation_date: '2026-11-18', price: '7323.6298828125' },
-  ],
   gold_api_xau_observed_daily: [
     { instrument_id: 'gold_api_xau_observed_daily', observation_date: '2026-11-22', price: '3539.0000000000' },
     { instrument_id: 'gold_api_xau_observed_daily', observation_date: '2026-11-21', price: '3529.0000000000' },
@@ -248,10 +264,10 @@ test('revision-view failure does not block snapshot publication and leaves an ex
       return jsonResponse(historyFixtures[query.get('instrument_id')?.slice(3)]);
     } });
     const saved = JSON.parse(await readFile(file, 'utf8'));
-    assert.equal(calls, 5);
+    assert.equal(calls, 4);
     assert.equal(saved.revisionAnnotationsAvailable, false);
     assert.equal(result.revisionAnnotationsAvailable, false);
-    assert.equal(saved.items.length, 3);
+    assert.equal(saved.items.length, 2);
   });
 });
 
@@ -261,7 +277,7 @@ test('atomic success fetches the validated snapshot and 7-row histories with pub
     const saved = JSON.parse(await readFile(file, 'utf8'));
     assert.deepEqual(saved, result);
     assert.deepEqual(saved.items, build(payload()).items);
-    assert.deepEqual(Object.keys(saved.series), ['BZ=F', '^GSPC', 'XAU']);
+    assert.deepEqual(Object.keys(saved.series), ['BZ=F', 'XAU']);
     assert.deepEqual(saved.series['BZ=F'].map(point => point.observedAt), ['2026-11-18', '2026-11-19', '2026-11-20']);
     assert.equal(saved.series['BZ=F'].at(-1).value, '89.9499969482');
     assert.equal(saved.series.XAU.at(-1).value, '3539.0000000000');
@@ -331,13 +347,12 @@ test('history export keeps only genuine observations in the seven-calendar-day w
   const responses = [
     [...historyFixtures.brent_yahoo_bzf,
       { instrument_id: 'brent_yahoo_bzf', observation_date: '2026-11-15', price: '88.1000000000' }],
-    historyFixtures.sp500_yahoo_gspc,
     historyFixtures.gold_api_xau_observed_daily,
   ];
   let request = 0;
   const series = await fetchSnapshotHistory({ url: config.url, key: config.key, snapshot: latest,
     fetchImpl: async () => jsonResponse(responses[request++]) });
-  assert.equal(request, 3);
+  assert.equal(request, 2);
   for (const points of Object.values(series)) {
     assert.ok(points.every(point => point.observedAt >= '2026-11-16' && point.observedAt <= '2026-11-22'));
   }
@@ -401,7 +416,8 @@ test('workflow gates main commits on candidate checks, permits only snapshot, ne
   for (const command of ['npm ci', 'npm test', 'npm run typecheck', 'npm run lint', 'npm run build', 'deno@2 check']) {
     assert.ok(workflow.indexOf(command) < workflow.indexOf('git commit -m'));
   }
-  assert.match(workflow, /public\/snapshot-charts\/brent\.svg\|public\/snapshot-charts\/sp500\.svg\|public\/snapshot-charts\/gold\.svg/);
+  assert.match(workflow, /public\/snapshot-charts\/brent\.svg\|public\/snapshot-charts\/gold\.svg/);
+  assert.doesNotMatch(workflow, /sp500/);
   assert.match(workflow, /git add -A -- data\/snapshot\.json public\/snapshot-charts\/brent\.svg/);
   assert.match(workflow, /node scripts\/build-static-market-charts\.mjs/);
   assert.match(workflow, /git rev-parse FETCH_HEAD/);
@@ -426,7 +442,7 @@ function switchedGoldPayload() {
 
 test('gold follows the registry primary series and tolerates a known series switch', () => {
   const snapshot = build(switchedGoldPayload());
-  const gold = snapshot.items[2];
+  const gold = snapshot.items[1];
   assert.equal(gold.ticker, 'XAU');
   assert.equal(gold.instrument, 'Золото, спот XAU/USD');
   assert.equal(gold.unit, 'USD за тройскую унцию');
@@ -438,11 +454,13 @@ test('gold follows the registry primary series and tolerates a known series swit
 test('gold accepts both known GoldPrice source URLs and rejects an unknown gold series', () => {
   const bars = switchedGoldPayload();
   bars.rows[2].sourceUrl = 'https://api.goldprice.dev/v1/bars?symbol=XAU-USD-SPOT&interval=1d';
-  assert.equal(build(bars).items[2].source.url,
+  assert.equal(build(bars).items[1].source.url,
     'https://api.goldprice.dev/v1/bars?symbol=XAU-USD-SPOT&interval=1d');
   const unknown = switchedGoldPayload();
   unknown.rows[2].id = 'gold_other_provider_daily';
-  assert.throws(() => build(unknown), /XAU: instrument metadata mismatch/);
+  // Неизвестный идентификатор ряда отвергается на уровне экспорта целиком;
+  // выбывшим исключением является только S&P 500.
+  assert.throws(() => build(unknown), /no unknown instruments/);
 });
 
 test('history follows the registry gold instrument id after a series switch', async () => {

@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const chartSpecs = [
   { ticker: 'BZ=F', file: 'brent.svg' },
-  { ticker: '^GSPC', file: 'sp500.svg' },
   { ticker: 'XAU', file: 'gold.svg' },
 ];
 const numberFormat = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

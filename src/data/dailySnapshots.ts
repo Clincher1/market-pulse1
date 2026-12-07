@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { RETIRED_ASSET_IDS } from './marketTypes';
 
 export interface SnapshotAsset {
   id: string;
@@ -60,7 +61,7 @@ function stringOrNull(value: unknown): string | null {
 
 function normalizeAssets(value: unknown): SnapshotAsset[] {
   if (!Array.isArray(value)) return [];
-  return value.filter(isRecord).map((row) => ({
+  return value.filter(isRecord).filter((row) => !RETIRED_ASSET_IDS.includes(String(row.id ?? ''))).map((row) => ({
     id: String(row.id ?? ''),
     name: String(row.name ?? ''),
     price: String(row.price ?? ''),
