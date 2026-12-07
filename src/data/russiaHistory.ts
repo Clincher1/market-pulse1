@@ -26,7 +26,15 @@ export interface RussiaHistory {
 }
 
 /**
- * История рядов собирается на сервере из первоисточников (Мосбиржа ISS, ЦБ).
+ * Ряды истории Мосбиржи (IMOEX, RGBI) убраны 12.2026: биржа не разрешает
+ * использовать свою информацию вне платного продукта. Сервер их больше не
+ * отдаёт, но закэшированный CDN-ответ (s-maxage=1800) может их ещё нести
+ * сразу после публикации — такие ряды не показываются.
+ */
+export const WITHDRAWN_HISTORY_SERIES_IDS: ReadonlySet<string> = new Set(['imoex', 'rgbi']);
+
+/**
+ * История рядов собирается на сервере из первоисточников (Банк России).
  * Браузер не ходит к ним напрямую: у ЦБ нет CORS, а ответ должен быть один.
  */
 export async function fetchRussiaHistory(): Promise<RussiaHistory> {
@@ -43,7 +51,9 @@ export async function fetchRussiaHistory(): Promise<RussiaHistory> {
     return {
       generatedAt: payload.generatedAt ?? '',
       window: payload.window ?? { from: '', till: '', days: 0 },
-      series: Array.isArray(payload.series) ? payload.series : [],
+      series: Array.isArray(payload.series)
+        ? payload.series.filter((item) => !WITHDRAWN_HISTORY_SERIES_IDS.has(item.id))
+        : [],
       errors: Array.isArray(payload.errors) ? payload.errors : [],
       notes: Array.isArray(payload.notes) ? payload.notes : [],
     };

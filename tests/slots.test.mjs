@@ -50,7 +50,7 @@ test('слот 2 (S&P 500) выбыл: номер занят, источнико
   assert.deepEqual(slot.sources, []);
   assert.equal(validateChoice(slot, 'yahoo').ok, false);
   assert.deepEqual(effectiveSources(slot, [{ slot_id: 'price.sp500', source_id: 'yahoo', priority: 0, enabled: true }]), []);
-  assert.deepEqual(SLOTS.filter((item) => item.retired).map((item) => item.number), [2]);
+  assert.deepEqual(SLOTS.filter((item) => item.retired).map((item) => item.number), [2, 9, 10, 11, 15, 16, 18, 19]);
 });
 
 test('id слотов уникальны и находятся по номеру и по ключу', () => {
@@ -135,14 +135,25 @@ test('чужой источник в предпочтениях не ломае�
 });
 
 test('источник знает, какие слоты от него зависят', () => {
-  // Отказ Мосбиржи роняет и плитки, и историю — это должно быть видно одним
-  // вызовом, а не выясняться по одному слоту.
-  assert.deepEqual(
-    slotsForSource('moex').map((slot) => slot.number),
-    [9, 10, 11, 15, 16, 18, 19],
-  );
-  assert.deepEqual(slotsForSource('yahoo').map((slot) => slot.number), [1]);
+  // Мосбиржа: данные убраны 12.2026 (ответ биржи — только платный продукт).
+  // Ни один слот, даже выбывший, больше не ссылается на источник `moex`, и в
+  // действующем списке источников его нет — иначе «отказ Мосбиржи» по-прежнему
+  // считался бы причиной простоя.
+  assert.deepEqual(slotsForSource('moex'), []);
+  assert.ok(!sourcesInUse().includes('moex'));
   assert.ok(sourcesInUse().includes('cbr'));
+  assert.deepEqual(slotsForSource('yahoo').map((slot) => slot.number), [1]);
+});
+
+test('выбывшие слоты Мосбиржи (9, 10, 11, 15, 16, 18, 19): номер занят, источников нет, выбрать ничего нельзя', () => {
+  for (const number of [9, 10, 11, 15, 16, 18, 19]) {
+    const slot = slotByNumber(number);
+    assert.ok(slot, `слот ${number} есть в реестре`);
+    assert.equal(slot.retired, true, `слот ${number} выбыл`);
+    assert.deepEqual(slot.sources, [], `слот ${number}: источников нет`);
+    assert.deepEqual(slot.columns, [], `слот ${number}: колонок нет`);
+    assert.equal(validateChoice(slot, 'moex').ok, false, `слот ${number}: выбрать moex нельзя`);
+  }
 });
 
 test('согласованность реестра с базой: расхождение называется, а не скрывается', () => {

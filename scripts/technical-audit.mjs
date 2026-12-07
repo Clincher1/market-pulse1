@@ -60,8 +60,9 @@ await check('Russian values vs their history', async () => {
     }
     const sameDay = series.points.find(p => p.date === market.asOf.slice(0, 10));
     const entry = { id: series.id, points: series.points.length, current: market.value, asOf: market.asOf };
-    // An intraday quote is not a close. Check exact dates for daily official series only.
-    if (sameDay && !['imoex', 'rgbi'].includes(series.id)) {
+    // All remaining series are official daily values (CBR): check exact dates.
+    // Intraday exchange quotes are gone together with their source (12.2026).
+    if (sameDay) {
       assert.ok(Math.abs(sameDay.value - market.value) < 0.00001, `${series.id}: official daily value differs`);
       entry.sameDateValueAgrees = true;
     }

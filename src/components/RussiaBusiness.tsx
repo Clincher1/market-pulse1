@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import GuideLink from './GuideLink';
 import MoneySpreads from './MoneySpreads';
-import OfzCurve from './OfzCurve';
 import RussiaHistory from './RussiaHistory';
 import { SectionThemeBadge } from './sectionThemes';
 import FreshnessDot from './FreshnessDot';
@@ -29,19 +28,22 @@ import {
 
 // Эти индикаторы показываются отдельными группами, чтобы не смешивать валюты,
 // стоимость денег и недельный ряд международных резервов.
-const MONEY_INDICATOR_IDS = ['key-rate', 'ruonia', 'ofz-10y', 'inflation'];
+const MONEY_INDICATOR_IDS = ['key-rate', 'ruonia', 'inflation'];
 const RESERVE_INDICATOR_IDS = ['reserves'];
+// Биржевые ряды Мосбиржи: в текущем ответе их нет, но старый закэшированный
+// ответ CDN может их ещё нести — такие плитки не рисуются.
+const WITHDRAWN_INDICATOR_IDS = new Set(['imoex', 'rgbi', 'cny-rub-moex', 'ofz-10y', 'gold-moex']);
 
+// Всё, что страница обещает показать, — данные Банка России. Биржевые ряды
+// Мосбиржи (IMOEX, RGBI, юань, золото, кривая ОФЗ) убраны 12.2026: биржа не
+// разрешает использовать свою информацию вне платного продукта.
 const EXPECTED_INDICATOR_NAMES: Record<string, string> = {
   'usd-rub': 'USD/RUB',
   'eur-rub': 'EUR/RUB',
-  imoex: 'IMOEX',
-  rgbi: 'RGBI',
+  'cny-rub-cbr': 'CNY/RUB',
   'key-rate': 'ключевая ставка',
   reserves: 'международные резервы',
   ruonia: 'RUONIA',
-  'ofz-10y': 'доходность ОФЗ',
-  'gold-moex': 'золото на Мосбирже',
   inflation: 'инфляция',
 };
 
@@ -90,7 +92,7 @@ function formatAsOf(indicator: RussiaMarketIndicator): string {
     }).format(new Date(`${indicator.asOf}T12:00:00+03:00`));
   }
   if (indicator.asOf.includes('T')) return formatObservationTimestamp(indicator.asOf);
-  return indicator.provider.includes('Мосбиржа') ? `${indicator.asOf} МСК` : indicator.asOf;
+  return indicator.asOf;
 }
 
 function formatMoscowDateTime(value: string | undefined): string {
@@ -102,11 +104,6 @@ function MarketTile({ indicator }: { indicator: RussiaMarketIndicator }) {
   // поэтому для них показывается разница в процентных пунктах с датой
   // предыдущего опубликованного значения.
   const change = indicator.changePct ?? indicator.changeAbs ?? 0;
-  const isIndex = indicator.id === 'imoex' || indicator.id === 'rgbi';
-  // У золота база та же, что у индексов, — закрытие предыдущей сессии Мосбиржи,
-  // и её дату тоже нужно печатать рядом: субботняя сделка иначе читалась бы
-  // как движение за сутки.
-  const hasCloseBase = isIndex || indicator.id === 'gold-moex';
   const changeClass = change > 0
     ? 'text-positive'
     : change < 0
@@ -142,14 +139,6 @@ function MarketTile({ indicator }: { indicator: RussiaMarketIndicator }) {
           >
             <Icon className="h-3.5 w-3.5" />
             {formatPercent(indicator.changePct)}
-            {/* У индексов база — закрытие предыдущей сессии, и её дата
-                печатается рядом: без неё «+0,16 %» у субботней сессии
-                читалось бы как движение за сутки с нуля. */}
-            {hasCloseBase && indicator.previousDate && (
-              <span className="text-[11px] font-semibold text-text-secondary">
-                к {formatShortDate(indicator.previousDate)}
-              </span>
-            )}
           </span>
         ) : indicator.changeAbs !== null && indicator.changeAbs !== undefined ? (
           <span
@@ -258,32 +247,17 @@ export default function RussiaBusiness() {
 
   const indicators = useMemo(() => {
     const byId = new Map(insights.markets.map((indicator) => [indicator.id, indicator]));
-    const ordered = [
-      'usd-rub',
-      'eur-rub',
-      'cny-rub-moex',
-      'imoex',
-      'rgbi',
-      // Золото в рублях за грамм: биржевая сделка Мосбиржи, не мировой спот.
-      'gold-moex',
-      // Стоимость денег: ключевая ставка ЦБ и точка кривой ОФЗ. Обе строки
-      // приходят из тех же публичных источников, что и остальные числа.
-      'key-rate',
-      'ruonia',
-      'ofz-10y',
-    ]
+    const ordered = ['usd-rub', 'eur-rub', 'cny-rub-cbr']
       .map((id) => byId.get(id))
       .filter((indicator): indicator is RussiaMarketIndicator => Boolean(indicator));
-    if (!byId.has('cny-rub-moex') && byId.has('cny-rub-cbr')) {
-      ordered.splice(2, 0, byId.get('cny-rub-cbr')!);
-    }
     // Порядок задан списком, но прятать незнакомый id нельзя: сервер добавил
     // RUONIA, а страница полгода показывала «плитки нет», хотя строка в ответе
-    // была. Всё, что пришло и не попало в список, показываем в конце. Курс ЦБ
-    // на юань — не дубль: он нужен только когда биржевого юаня нет.
+    // была. Всё, что пришло и не попало в список, показываем в конце — кроме
+    // биржевых рядов, которые сайт больше не показывает, даже если старый
+    // закэшированный ответ их ещё содержит.
     const shown = new Set(ordered.map((indicator) => indicator.id));
     for (const indicator of insights.markets) {
-      if (shown.has(indicator.id) || indicator.id === 'cny-rub-cbr') continue;
+      if (shown.has(indicator.id) || WITHDRAWN_INDICATOR_IDS.has(indicator.id)) continue;
       shown.add(indicator.id);
       ordered.push(indicator);
     }
@@ -307,17 +281,11 @@ export default function RussiaBusiness() {
     () => indicators.find((indicator) => indicator.id === 'reserves') ?? null,
     [indicators],
   );
-  const ofzIndicator = useMemo(
-    () => indicators.find((indicator) => indicator.id === 'ofz-10y') ?? null,
-    [indicators],
-  );
   const missingIndicators = useMemo(() => {
     const present = new Set(indicators.map((indicator) => indicator.id));
-    const hasCny = present.has('cny-rub-moex') || present.has('cny-rub-cbr');
     return Object.entries(EXPECTED_INDICATOR_NAMES)
       .filter(([id]) => !present.has(id))
-      .map(([, name]) => name)
-      .filter((name) => !(name === 'CNY/RUB' && hasCny));
+      .map(([, name]) => name);
   }, [indicators]);
 
   const indicatorById = useMemo(
@@ -336,7 +304,6 @@ export default function RussiaBusiness() {
       const day = indicator.asOf ? indicator.asOf.slice(0, 10).split('-').reverse().join('.') : 'дата не указана';
       return { value: indicator.value, asOf: `${prefix}${day}` };
     };
-    const ofz = indicatorById.get('ofz-10y');
     // Инфляция — месячный ряд: её дата в ответе это конец месяца, но читателю
     // нужно «за сентябрь 2026», иначе «30.09.2026» выглядит как дневное число.
     const inflation = indicatorById.get('inflation');
@@ -347,11 +314,6 @@ export default function RussiaBusiness() {
         inflation && Number.isFinite(inflation.value)
           ? { value: inflation.value, asOf: inflationMonth ?? 'месяц не указан' }
           : null,
-      ofz10y: withDate(ofz),
-      curve: ofz?.curve ?? null,
-      curveAsOf: ofz?.curveAsOf
-        ? ofz.curveAsOf.slice(0, 10).split('-').reverse().join('.')
-        : null,
     });
   }, [indicatorById]);
 
@@ -380,8 +342,8 @@ export default function RussiaBusiness() {
                 Пульс российского бизнеса
               </h2>
               <p className="mt-[var(--space-1)] max-w-3xl text-sm leading-relaxed text-text-secondary sm:text-base">
-                Проверяемые курсы и биржевые значения с источниками и датами; отдельно — исходные
-                заголовки российских деловых лент со ссылками. Заголовки не используются для оценки
+                Проверяемые официальные курсы и данные Банка России с источниками и датами; отдельно — исходные
+                заголовки российских деловых лент со ссылками. Биржевые котировки сайт не показывает. Заголовки не используются для оценки
                 важности, тональности или предполагаемого влияния на цены.
               </p>
             </div>
@@ -392,7 +354,7 @@ export default function RussiaBusiness() {
             <div className="mb-[var(--space-2)] flex flex-wrap items-center gap-[var(--space-1)]">
               <div className="flex items-center gap-[var(--space-1)] text-sm font-extrabold uppercase tracking-[0.12em] text-blue-800">
                 <Banknote className="h-4 w-4" />
-                Российские рынки и официальные курсы
+                Официальные курсы и данные Банка России
               </div>
               <span className="ml-auto rounded-full border border-blue-300/25 bg-blue-400/10 px-[var(--space-1)] py-[var(--space-1)] text-[11px] font-extrabold uppercase tracking-[0.12em] text-blue-800">
                 Российский контур
@@ -406,7 +368,7 @@ export default function RussiaBusiness() {
               </div>
             ) : indicators.length > 0 ? (
               <>
-                <div className="grid grid-cols-2 gap-[var(--space-2)] md:grid-cols-3 xl:grid-cols-5">
+                <div className="grid grid-cols-2 gap-[var(--space-2)] md:grid-cols-3">
                   {mainIndicators.map((indicator) => (
                     <MarketTile key={indicator.id} indicator={indicator} />
                   ))}
@@ -425,15 +387,14 @@ export default function RussiaBusiness() {
                 {moneyIndicators.length > 0 && (
                   <>
                     <div className="mt-[var(--space-3)] mb-[var(--space-1)] text-[11px] font-extrabold uppercase tracking-[0.12em] text-text-secondary">
-                      Стоимость денег — ставка ЦБ, RUONIA, инфляция и кривая ОФЗ
+                      Стоимость денег — ставка ЦБ, RUONIA и инфляция
                     </div>
-                    <div className="grid grid-cols-1 gap-[var(--space-2)] sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="grid grid-cols-1 gap-[var(--space-2)] sm:grid-cols-2 lg:grid-cols-3">
                       {moneyIndicators.map((indicator) => (
                         <MarketTile key={indicator.id} indicator={indicator} />
                       ))}
                     </div>
                     <MoneySpreads spreads={moneySpreads} />
-                    {ofzIndicator && <OfzCurve indicator={ofzIndicator} />}
                   </>
                 )}
                 {reserveIndicator && (
@@ -471,7 +432,7 @@ export default function RussiaBusiness() {
             ) : (
               <div className="flex items-start gap-[var(--space-2)] rounded-2xl border border-amber-400/25 bg-amber-400/10 p-[var(--space-2)] text-sm text-amber-900">
                 <AlertTriangle className="mt-[var(--space-1)] h-5 w-5 shrink-0" />
-                Российские источники временно недоступны. Сайт не подставляет выдуманные значения вместо курсов и индексов.
+                Российские источники временно недоступны. Сайт не подставляет выдуманные значения вместо официальных курсов и данных ЦБ.
               </div>
             )}
           </div>

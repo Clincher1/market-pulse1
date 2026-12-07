@@ -240,13 +240,8 @@ export async function buildBriefCard() {
     const indicatorById = new Map(
         russiaMarkets.map((indicator) => [stringValue(indicator.id), indicator]),
     );
-    const russiaCandidateIds = [
-        'usd-rub',
-        'eur-rub',
-        indicatorById.has('cny-rub-moex') ? 'cny-rub-moex' : 'cny-rub-cbr',
-        'imoex',
-        'rgbi',
-    ];
+    // Только официальные курсы ЦБ: биржевые ряды Мосбиржи убраны 12.2026.
+    const russiaCandidateIds = ['usd-rub', 'eur-rub', 'cny-rub-cbr'];
     const russiaCandidates = russiaCandidateIds
         .map((id) => indicatorById.get(id))
         .filter((indicator) => Boolean(indicator))

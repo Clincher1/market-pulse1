@@ -2,17 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  extractCurve,
-  moexAsOf,
   officialRateAsOfLabel,
   parseKeyRateXml,
-  pickOfz10y,
-  pickPreviousClose,
 } from '../api/russia-insights.js';
 import {
   buildKeyRateSteps,
   parseCbrDynamicXml,
-  parseIssHistory,
 } from '../api/russia-history.js';
 import { parseReservesXml } from '../api/_shared/cbrReserves.js';
 import { parseRuoniaXml } from '../api/_shared/cbrRuonia.js';
@@ -20,49 +15,19 @@ import { parseRuoniaXml } from '../api/_shared/cbrRuonia.js';
 /**
  * Разборщики первоисточников — единственное место, где сайт может молча
  * начать врать: если формат ответа поменяется, числа не станут «примерно
- * такими же», они станут другими. Три реальные ошибки уже были пойманы
- * именно здесь (блок ZCYC, срок в годах, пустая ячейка как 0), поэтому
- * проверки живут в репозитории, а не в чьей-то памяти.
+ * такими же», они станут другими. Реальные ошибки уже были пойманы именно
+ * здесь (пустая ячейка как 0, срок в годах), поэтому проверки живут в
+ * репозитории, а не в чьей-то памяти.
+ *
+ * Проверки разбора ISS Мосбиржи (история индексов, блок ZCYC кривой ОФЗ,
+ * TRADEDATE/SYSTIME) убраны 12.2026 вместе с самими разборщиками: данные
+ * биржи сайт больше не запрашивает.
  */
-
-test('MOEX asOf prefers TRADEDATE and only falls back to SYSTIME', () => {
-  assert.equal(moexAsOf({ TRADEDATE: '2026-11-23', SYSTIME: '2026-11-23 07:00:04', UPDATETIME: '07:00:04' }), '2026-11-23');
-  assert.equal(moexAsOf({ TRADEDATE: '', SYSTIME: '2026-11-23 07:00:04', UPDATETIME: '07:00:04' }), '2026-11-23 07:00:04');
-  assert.equal(moexAsOf({ UPDATETIME: '07:00:04' }), '07:00:04');
-});
 
 test('future-dated CBR official rate is labeled as effective from that day', () => {
   assert.equal(officialRateAsOfLabel('2026-11-24', '2026-11-23'), 'Курс, действующий с 24.11');
   assert.equal(officialRateAsOfLabel('2026-11-23', '2026-11-23'), 'Официальный курс на 23.11');
   assert.equal(officialRateAsOfLabel('not-a-date', '2026-11-23'), null);
-});
-
-test('ISS history: колонки по имени, мусор отбрасывается', () => {
-  const payload = {
-    history: {
-      columns: ['BOARDID', 'SECID', 'TRADEDATE', 'CLOSE', 'OPEN'],
-      data: [
-        ['SNDX', 'RGBI', '2026-10-28', 112.53, 112.45],
-        ['SNDX', 'RGBI', '2026-10-27', 112.45, 111.98],
-        ['SNDX', 'RGBI', '2026-10-26', 0, 111.88],
-        ['SNDX', 'RGBI', '', 111.7, 111.7],
-        ['SNDX', 'RGBI', '2026-10-23', null, 112],
-      ],
-    },
-    'history.cursor': { columns: ['INDEX', 'TOTAL', 'PAGESIZE'], data: [[0, 7, 100]] },
-  };
-
-  const { points, total } = parseIssHistory(payload);
-  assert.deepEqual(points, [
-    { date: '2026-10-27', value: 112.45 },
-    { date: '2026-10-28', value: 112.53 },
-  ]);
-  assert.equal(total, 7);
-});
-
-test('ISS history: нет блока — это ошибка, а не пустой график', () => {
-  assert.throws(() => parseIssHistory({ zcyc: {} }), /блок history/);
-  assert.throws(() => parseIssHistory({ history: { columns: ['TRADEDATE'], data: [] } }), /CLOSE/);
 });
 
 test('ЦБ XML_dynamic: запятые, номинал 10, пустые значения', () => {
@@ -112,33 +77,6 @@ test('ключевая ставка: точки изменения дают ту
   assert.equal(buildKeyRateSteps([], '2026-07-29').length, 0);
 });
 
-test('кривая ОФЗ: блок yearyields, срок в годах, дубли и пустые ячейки', () => {
-  const payload = {
-    yearyields: {
-      columns: ['tradedate', 'tradetime', 'period', 'value'],
-      data: [
-        ['2026-10-29', '14:21:16', 0.25, 13.14],
-        ['2026-10-29', '14:21:16', 10, 16.3869],
-        ['2026-10-29', '14:21:16', 10, 16.44],
-        ['2026-10-29', '14:21:16', 20, 16.53],
-        ['2026-10-29', '14:21:16', 0, 99],
-        ['2026-10-29', '14:21:16', 3, null],
-      ],
-    },
-  };
-
-  const curve = extractCurve(payload);
-  assert.deepEqual(
-    curve.map((point) => point.period),
-    [0.25, 10, 20],
-  );
-  assert.equal(curve[1].value, 16.44);
-  // Плитка и график обязаны показывать одно и то же значение на 10 лет.
-  assert.equal(pickOfz10y(payload).value, 16.44);
-  assert.deepEqual(extractCurve({ zcyc: {} }), []);
-  assert.throws(() => pickOfz10y({ zcyc: {} }), /В кривой доходности нет периодов/);
-});
-
 test('RUONIA: форма ответа ЦБ (ro/D0/ruo/vol), мусор отбрасывается', () => {
   // Ответ снят с живого вызова RuoniaXML 29.10.2026; значения сверены
   // с публичной таблицей ЦБ: 28.10 — 14,09 % и 992,86 млрд руб.
@@ -185,58 +123,4 @@ test('международные резервы: недельный ряд mmrf7
   assert.equal(records[0].value, 732.1);
   assert.equal(records.at(-1).value, 729.6);
   assert.deepEqual(parseReservesXml('<mmrf7d></mmrf7d>'), []);
-});
-
-test('ISS history: закрытие предыдущей сессии — база для изменения индекса', () => {
-  // Ответ снят с живого ISS 31.10.2026: строки текущей сессии в истории ещё
-  // нет, а 30.10 закрытие было 2509,26 против 2496,26 днём раньше.
-  const payload = {
-    history: {
-      columns: ['SECID', 'TRADEDATE', 'CLOSE', 'OPEN'],
-      data: [
-        ['IMOEX', '2026-10-29', 2496.26, 2525.2],
-        ['IMOEX', '2026-10-30', 2509.26, 2498.28],
-        ['IMOEX', '', 2500, 2500],
-        ['IMOEX', '2026-10-28', 0, 2528.54],
-      ],
-    },
-  };
-  assert.deepEqual(pickPreviousClose(payload, '2026-10-31'), {
-    date: '2026-10-30',
-    close: 2509.26,
-  });
-});
-
-test('ISS history: сегодняшняя (незакрытая) сессия базой не считается', () => {
-  const payload = {
-    history: {
-      columns: ['TRADEDATE', 'CLOSE'],
-      data: [
-        ['2026-10-29', 2496.26],
-        ['2026-10-30', 2509.26],
-        ['2026-10-31', 2513.26],
-      ],
-    },
-  };
-  assert.deepEqual(pickPreviousClose(payload, '2026-10-31'), {
-    date: '2026-10-30',
-    close: 2509.26,
-  });
-});
-
-test('ISS history: нет данных — null, а не ноль и не догадка', () => {
-  assert.equal(pickPreviousClose({}, '2026-10-31'), null);
-  assert.equal(pickPreviousClose({ history: { columns: ['X'], data: [] } }, '2026-10-31'), null);
-  assert.equal(
-    pickPreviousClose({ history: { columns: ['TRADEDATE'], data: [['2026-10-30']] } }, '2026-10-31'),
-    null,
-  );
-  // Все наблюдения из будущего относительно сегодня — базы нет.
-  assert.equal(
-    pickPreviousClose(
-      { history: { columns: ['TRADEDATE', 'CLOSE'], data: [['2026-10-31', 2513.26]] } },
-      '2026-10-31',
-    ),
-    null,
-  );
 });

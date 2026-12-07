@@ -211,29 +211,6 @@ for (const [id, method, rowTag, valueTag] of [['ruonia','RuoniaXML','ro','ruo'],
     return compare(id, m.asOf.slice(0,10), m.value, original?.value, 0.00001);
   }, { method: 'POST', headers: { 'content-type': 'text/xml; charset=utf-8', soapaction: `http://web.cbr.ru/${method}` }, body });
 }
-// No false comparison of a live intraday MOEX quote to a previous daily close.
-for (const [id, secid, market] of [['imoex','IMOEX','stock/markets/index'], ['rgbi','RGBI','stock/markets/index'], ['gold-moex','GLDRUB_TOM','currency/markets/selt'], ['cny-rub-moex','CNYRUB_TOM','currency/markets/selt']]) {
-  const m = russia.markets.find(m => m.id === id);
-  if (!m) continue;
-  await source(`MOEX original ${secid} (observation may advance)`, `https://iss.moex.com/iss/engines/${market}/securities/${secid}.json?iss.meta=off`, text => {
-    const payload = JSON.parse(text), block = payload.marketdata;
-    const records = block.data.map(row => Object.fromEntries(block.columns.map((c,i) => [c,row[i]])));
-    return { site: m.value, siteAsOf: m.asOf, originalMarketdata: records, note: 'Observation times can differ; no automatic equality assertion on live quotes.' };
-  });
-}
-await source('MOEX original yield curve', 'https://iss.moex.com/iss/engines/stock/zcyc.json?iss.meta=off', text => {
-  const payload = JSON.parse(text), block = payload.yearyields;
-  const rows = block.data.map(row => Object.fromEntries(block.columns.map((c,i) => [c,row[i]])));
-  const market = russia.markets.find(m => m.id === 'ofz-10y');
-  const comparisons = [];
-  for (const point of market?.curve || []) {
-    const original = rows.find(row => row.period === point.period && `${row.tradedate} ${row.tradetime}` === market.curveAsOf);
-    // The public ISS observation may advance between independent requests.
-    if (original) comparisons.push(compare(`OFZ curve ${point.period} years`, market.curveAsOf, point.value, original.value, 0.00501));
-  }
-  return { site: market, original: rows, comparisons, note: 'Compare only identical observation instants; site rounds yields to two decimal places.' };
-});
-
 // Independent DOM extraction of the already configured official HTML table.
 // Do not pass a binary XLSX export to the application's HTML parser.
 await source('CBR original monthly inflation table', 'https://www.cbr.ru/hd_base/infl/', text => {
