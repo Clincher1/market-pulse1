@@ -1,35 +1,25 @@
 {
   "schemaVersion": 1,
-  "exportedAt": "2026-12-07T17:00:21.493011Z",
+  "exportedAt": "2026-12-07T17:30:20.046987Z",
   "items": [
     {
-      "ticker": "BZ=F",
-      "instrument": "Brent, фьючерс ближайшего месяца NYMEX",
-      "value": "91.6299972534",
+      "ticker": "RBRTE.D",
+      "instrument": "Brent, спот (EIA)",
+      "value": "98.2800000000",
       "unit": "USD за баррель",
-      "observedAt": "2026-12-04",
-      "revision": {
-        "status": "accepted",
-        "originalValue": "91.2600021362",
-        "revisedValue": "91.6299972534",
-        "deltaPct": 0.40542966,
-        "source": "Yahoo Finance",
-        "firstSeenAt": "2026-12-04T05:20:06.893501+00:00",
-        "revisionSeenAt": "2026-12-05T05:20:06.459407+00:00",
-        "note": "Closed daily close changed by 0.4054%; update accepted under the 2% threshold."
-      },
-      "basis": "Дневное наблюдение Yahoo Finance BZ=F, дата торговой сессии без времени; текущий незакрытый день исключён. Не спотовая цена Brent.",
+      "observedAt": "2026-12-01",
+      "basis": "Дневное наблюдение U.S. EIA, серия RBRTE.D (Europe Brent Spot Price FOB): дата дня наблюдения без времени; издатель публикует точку с отставанием около недели, поэтому дата наблюдения раньше даты снимка. Это спот, а не фьючерс: цена отличается от фьючерса BZ=F. Source: U.S. Energy Information Administration.",
       "source": {
-        "name": "Yahoo Finance",
-        "url": "https://query1.finance.yahoo.com/v8/finance/chart/BZ%3DF?range=1y&interval=1d"
+        "name": "U.S. EIA",
+        "url": "https://www.eia.gov/dnav/pet/hist/RBRTED.htm"
       }
     },
     {
       "ticker": "XAU",
       "instrument": "Золото, спот XAU/USD",
-      "value": "3758.5400000000",
+      "value": "3760.8700000000",
       "unit": "USD за тройскую унцию",
-      "observedAt": "2026-12-07T16:35:00.591000Z",
+      "observedAt": "2026-12-07T17:10:00.611000Z",
       "basis": "Датированное наблюдение GoldPrice.dev: закрытые дневные бары плюс последняя котировка завершённых UTC-суток, не официальный close; задержка Free-тарифа 15 минут.",
       "source": {
         "name": "goldprice.dev",
@@ -38,22 +28,74 @@
     }
   ],
   "series": {
-    "BZ=F": [
+    "RBRTE.D": [
+      {
+        "observedAt": "2026-11-09",
+        "value": "91.03"
+      },
+      {
+        "observedAt": "2026-11-10",
+        "value": "90.16"
+      },
+      {
+        "observedAt": "2026-11-11",
+        "value": "92.14"
+      },
+      {
+        "observedAt": "2026-11-12",
+        "value": "95.42"
+      },
+      {
+        "observedAt": "2026-11-13",
+        "value": "95.17"
+      },
+      {
+        "observedAt": "2026-11-16",
+        "value": "92.9"
+      },
+      {
+        "observedAt": "2026-11-17",
+        "value": "92.94"
+      },
+      {
+        "observedAt": "2026-11-18",
+        "value": "92.88"
+      },
+      {
+        "observedAt": "2026-11-19",
+        "value": "95.17"
+      },
+      {
+        "observedAt": "2026-11-20",
+        "value": "92.76"
+      },
+      {
+        "observedAt": "2026-11-23",
+        "value": "91.2"
+      },
+      {
+        "observedAt": "2026-11-24",
+        "value": "91.8"
+      },
+      {
+        "observedAt": "2026-11-25",
+        "value": "96.11"
+      },
+      {
+        "observedAt": "2026-11-26",
+        "value": "98.14"
+      },
+      {
+        "observedAt": "2026-11-27",
+        "value": "99.91"
+      },
+      {
+        "observedAt": "2026-11-30",
+        "value": "99.13"
+      },
       {
         "observedAt": "2026-12-01",
-        "value": "91.6699981689"
-      },
-      {
-        "observedAt": "2026-12-02",
-        "value": "92.2699966431"
-      },
-      {
-        "observedAt": "2026-12-03",
-        "value": "92.9400024414"
-      },
-      {
-        "observedAt": "2026-12-04",
-        "value": "91.6299972534"
+        "value": "98.2800000000"
       }
     ],
     "XAU": [
@@ -79,9 +121,9 @@
       },
       {
         "observedAt": "2026-12-07",
-        "value": "3758.5400000000"
+        "value": "3760.8700000000"
       }
     ]
   },
-  "lastSuccessfulHeartbeatAt": "2026-12-07T17:00:23.553Z"
+  "lastSuccessfulHeartbeatAt": "2026-12-07T17:30:22.553Z"
 }
