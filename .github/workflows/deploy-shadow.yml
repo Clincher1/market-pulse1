@@ -26,15 +26,18 @@ jobs:
       - name: Install Supabase CLI
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # Та же pinned-версия, что и в основном деплое (deploy-functions.yml):
+          # «latest» 07.12.2026 уронил шаг деплоя за секунды, логи из песочницы
+          # недоступны; подтверждение (--yes) главный деплой уже передаёт.
+          version: 3.1.0
 
       - name: Deploy guarded V2 shadow writers
         run: |
-          supabase functions deploy ingest-news-v2-shadow --project-ref "$SUPABASE_PROJECT_REF"
-          supabase functions deploy cluster-news-v2-shadow --project-ref "$SUPABASE_PROJECT_REF"
-          supabase functions deploy classify-events-v2-shadow --project-ref "$SUPABASE_PROJECT_REF"
-          supabase functions deploy update-prices-v2-shadow --project-ref "$SUPABASE_PROJECT_REF"
-          supabase functions deploy evaluate-event-impacts-v2-shadow --project-ref "$SUPABASE_PROJECT_REF"
-          supabase functions deploy write-forecasts-v2-shadow --project-ref "$SUPABASE_PROJECT_REF"
-          supabase functions deploy evaluate-forecasts-v2-shadow --project-ref "$SUPABASE_PROJECT_REF"
-          supabase functions deploy run-shadow-pipeline --project-ref "$SUPABASE_PROJECT_REF"
+          supabase functions deploy ingest-news-v2-shadow --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy cluster-news-v2-shadow --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy classify-events-v2-shadow --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy update-prices-v2-shadow --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy evaluate-event-impacts-v2-shadow --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy write-forecasts-v2-shadow --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy evaluate-forecasts-v2-shadow --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy run-shadow-pipeline --project-ref "$SUPABASE_PROJECT_REF" --yes
