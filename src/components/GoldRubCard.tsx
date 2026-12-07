@@ -8,7 +8,9 @@ import type { GoldRubFact } from '@/lib/goldRub';
  * котировка: формула и даты обоих слагаемых напечатаны рядом, любое число
  * можно пересчитать на бумаге.
  */
-export default function GoldRubCard({ fact }: { fact: GoldRubFact }) {
+export default function GoldRubCard({ fact, goldSource = null }: { fact: GoldRubFact; goldSource?: string | null }) {
+  // Условие Free-тарифа GoldPrice.dev: видимая ссылка-кредит рядом с ценой.
+  const goldpriceCredit = /goldprice/i.test(goldSource ?? '');
   return (
     <div
       className="mt-[var(--space-2)] rounded-2xl border border-slate-200 bg-white/90 p-[var(--space-2)] shadow-sm"
@@ -27,7 +29,11 @@ export default function GoldRubCard({ fact }: { fact: GoldRubFact }) {
         <div className="text-xs leading-relaxed text-text-secondary">
           <div className="tabular-nums">{fact.formula}</div>
           <div className="mt-[var(--space-1)]">
-            {fact.basis}. Мировая спотовая цена в долларах пересчитана в рубли по
+            {fact.basis}. Мировая спотовая цена в долларах{goldpriceCredit ? (
+              <>
+                {' '}(<a href="https://goldprice.dev/" target="_blank" rel="noreferrer noopener" data-testid="goldprice-attribution">GoldPrice.dev</a>)
+              </>
+            ) : null} пересчитана в рубли по
             официальному курсу; в банке или ювелирном магазине грамм стоит дороже на
             премию и НДС, и сайт эту разницу не оценивает.
           </div>
