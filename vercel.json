@@ -8,6 +8,7 @@
   ],
   "functions": {
     "api/gold-api.js": { "maxDuration": 10 },
+    "api/cost-of-money.js": { "maxDuration": 20 },
     "api/brief-image.js": {
       "includeFiles": "api/assets/**",
       "maxDuration": 30
