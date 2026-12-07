@@ -10,6 +10,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
+import GoldRubCard from './GoldRubCard';
 import GuideLink from './GuideLink';
 import MoneySpreads from './MoneySpreads';
 import RussiaHistory from './RussiaHistory';
@@ -19,6 +20,8 @@ import { formatPercent as formatPercentShared } from '@/lib/percent';
 import { startPolling } from '@/lib/polling';
 import { buildMoneySpreads } from '@/lib/spreads';
 import { formatObservationTimestamp } from '@/lib/dateDisplay.mjs';
+import { buildGoldRub, pickGoldObservation } from '@/lib/goldRub';
+import { useLiveAssets } from '@/hooks/useLiveAssets';
 import {
   fetchRussiaInsights,
   RussiaHeadline,
@@ -294,6 +297,26 @@ export default function RussiaBusiness() {
   );
 
   /**
+   * Золото в рублях за грамм — расчёт сайта из двух разрешённых рядов: мировой
+   * спот XAU/USD (мировой блок, тот же общий кэш, что и у «Денег бизнеса») и
+   * официальный курс доллара ЦБ из плитки выше. Резервная заглушка мирового
+   * блока («—») числом не считается, без дат — строка не строится.
+   */
+  const { assets, fallbackAssetIds } = useLiveAssets();
+  const goldRub = useMemo(() => {
+    const usd = indicatorById.get('usd-rub');
+    if (!usd || !Number.isFinite(usd.value) || fallbackAssetIds.includes('gold')) return null;
+    const gold = assets.find((item) => item.id === 'gold');
+    if (!gold || gold.price === '—') return null;
+    return buildGoldRub({
+      gold: pickGoldObservation(gold, usd.asOf),
+      goldSource: gold.sourceLabel ?? null,
+      usdRub: usd.value,
+      usdRubDate: usd.asOf?.slice(0, 10),
+    });
+  }, [assets, fallbackAssetIds, indicatorById]);
+
+  /**
    * Производные факты по ставкам. Считаются только из опубликованных значений
    * и только когда есть все слагаемые: половинчатая разность выглядела бы как
    * настоящий результат.
@@ -384,6 +407,7 @@ export default function RussiaBusiness() {
                     </span>
                   </div>
                 )}
+                {goldRub && <GoldRubCard fact={goldRub} />}
                 {moneyIndicators.length > 0 && (
                   <>
                     <div className="mt-[var(--space-3)] mb-[var(--space-1)] text-[11px] font-extrabold uppercase tracking-[0.12em] text-text-secondary">
