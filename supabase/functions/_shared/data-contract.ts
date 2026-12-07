@@ -54,10 +54,12 @@ export interface DateOnlyAsOfTime {
  *                      ключ-«крошку» или ответить 429 без предупреждения;
  *   commercial-api   — коммерческий API с ключом и лимитом (Twelve Data).
  *
- * Полностью официальных бесплатных интерфейсов на фьючерс Brent и индекс
- * S&P 500 не существует: NYMEX и S&P лицензируют данные. Поэтому такие ряды
- * живут на `undocumented-api`, и это записано явно — чтобы не выяснять это
- * заново при следующем аудите.
+ * Полностью официальных бесплатных интерфейсов на фьючерс Brent не
+ * существует: NYMEX лицензирует данные. Поэтому такой ряд живёт на
+ * `undocumented-api`, и это записано явно — чтобы не выяснять это заново при
+ * следующем аудите. Индекс S&P 500 (тоже `undocumented-api`) с сайта убран
+ * 12.2026: держатель данных не даёт разрешения на публичное отображение,
+ * контракт и запись писателя для него удалены, слот 2 выбыл.
  */
 export type SourceTier = 'first-party' | 'undocumented-api' | 'commercial-api';
 
@@ -161,36 +163,6 @@ export const ASSET_CONTRACTS: AssetContract[] = [
     quoteLagMinutes: 180,
     trading: { closeDay: 5, closeHourUtc: 21, openDay: 0, openHourUtc: 22 },
     crossCheck: null,
-  },
-  {
-    id: 'sp500',
-    label: 'S&P 500',
-    instrument: 'Индекс S&P 500, пункты, дневное закрытие (^GSPC)',
-    provider: 'Yahoo Finance',
-    tier: 'undocumented-api',
-    endpoint: 'https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=3mo&interval=1d',
-    asOfKind: 'close-date',
-    cadenceMinutes: 5,
-    maxAsOfAgeMinutes: 3 * DAY,
-    // Yahoo отдаёт закрытие только датой. 16:00 на бирже Нью-Йорка —
-    // фактическая точка закрытия; зона учитывает EST/EDT без фиксированного
-    // UTC-смещения.
-    dateOnlyAsOfTime: { timeZone: 'America/New_York', hour: 16, minute: 0 },
-    historyInstrumentId: 'sp500_yahoo_gspc',
-    displayUnit: 'index_points',
-    rationale: 'индекс лицензирован S&P; бесплатный документированный интерфейс отсутствует, выходные — до трёх суток',
-    // Плитка показывает закрытие, а не «сейчас»: задержку цены тут проверять
-    // не к чему — иначе проверка красная каждую ночь по построению.
-    quoteLagMode: null,
-    quoteLagMinutes: null,
-    trading: null,
-    crossCheck: {
-      provider: 'FRED (Federal Reserve Bank of St. Louis), SP500',
-      endpoint: 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=SP500',
-      // Сверка ловит подмену инструмента и сдвиг ряда, а не расхождение
-      // округления: официальный ряд приходит с задержкой публикации.
-      tolerancePct: 1,
-    },
   },
   {
     id: 'usd-eur',
@@ -572,7 +544,7 @@ function latestCompletedBrentSessionDate(now: Date): string {
  * Это отдельная проверка от `freshnessVerdict`: она применяет явную политику
  * контракта — сессионную дату для date-only дневного Brent или минутный
  * допуск для настоящей timestamp-котировки (180 мин у Brent/Gold, 120 у BTC).
- * У S&P 500 и ECB внутридневной котировки нет, поэтому проверка неприменима.
+ * У ECB внутридневной котировки нет, поэтому проверка неприменима.
  */
 export function quoteLagVerdict(
   row: { id: string; as_of?: string | null; spark_dates?: unknown },

@@ -118,7 +118,7 @@ jobs:
           fi
           while IFS= read -r path; do
             case "$path" in
-              data/snapshot.json|public/snapshot-charts/brent.svg|public/snapshot-charts/sp500.svg|public/snapshot-charts/gold.svg) ;;
+              data/snapshot.json|public/snapshot-charts/brent.svg|public/snapshot-charts/gold.svg) ;;
               *)
                 echo '::error::Changed-file guard failed: unexpected tracked path. No commit or push.'
                 echo 'FAILED: unexpected tracked path; no commit or push.' >> "$GITHUB_STEP_SUMMARY"
@@ -172,7 +172,7 @@ jobs:
           fi
           while IFS= read -r path; do
             case "$path" in
-              data/snapshot.json|public/snapshot-charts/brent.svg|public/snapshot-charts/sp500.svg|public/snapshot-charts/gold.svg) ;;
+              data/snapshot.json|public/snapshot-charts/brent.svg|public/snapshot-charts/gold.svg) ;;
               *)
                 echo '::error::Pre-commit changed-file guard failed. No commit or push.'
                 echo 'FAILED: unexpected pre-commit path guard; no commit or push.' >> "$GITHUB_STEP_SUMMARY"
@@ -182,11 +182,11 @@ jobs:
           done <<< "$changed_files"
           git config user.name 'Clincher1'
           git config user.email '88886535+Clincher1@users.noreply.github.com'
-          git add -A -- data/snapshot.json public/snapshot-charts/brent.svg public/snapshot-charts/sp500.svg public/snapshot-charts/gold.svg
+          git add -A -- data/snapshot.json public/snapshot-charts/brent.svg public/snapshot-charts/gold.svg
           staged_files="$(git diff --cached --name-only | LC_ALL=C sort)"
           while IFS= read -r path; do
             case "$path" in
-              data/snapshot.json|public/snapshot-charts/brent.svg|public/snapshot-charts/sp500.svg|public/snapshot-charts/gold.svg) ;;
+              data/snapshot.json|public/snapshot-charts/brent.svg|public/snapshot-charts/gold.svg) ;;
               *)
                 echo '::error::Staged-file guard failed: unexpected staged path.'
                 echo 'FAILED: staged-file guard; no commit or push.' >> "$GITHUB_STEP_SUMMARY"

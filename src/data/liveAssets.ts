@@ -1,8 +1,8 @@
 import { mapAssetCacheRow, type AssetCacheRow } from './assetCacheRow';
-import { AssetData } from './marketTypes';
+import { AssetData, RETIRED_ASSET_IDS } from './marketTypes';
 import { supabase } from '@/lib/supabase';
 
-const ASSET_ORDER = ['usd-eur', 'sp500', 'brent', 'gold', 'silver', 'platinum', 'palladium', 'btc'];
+const ASSET_ORDER = ['usd-eur', 'brent', 'gold', 'silver', 'platinum', 'palladium', 'btc'];
 
 /**
  * Загружает активы из кэша Supabase (таблица cached_assets).
@@ -75,7 +75,8 @@ export async function fetchLiveAssets(options: { force?: boolean } = {}): Promis
       .filter((row): row is AssetCacheRow => Boolean(row));
 
     // Активы, которых нет в ASSET_ORDER, не теряем — добавляем в конец.
-    const extras = rows.filter((row) => !ASSET_ORDER.includes(row.id));
+    // Кроме выбывших: их строка остаётся в кэше с прежней ценой навсегда.
+    const extras = rows.filter((row) => !ASSET_ORDER.includes(row.id) && !RETIRED_ASSET_IDS.includes(row.id));
 
     const mapped = [...sorted, ...extras].map(mapAssetCacheRow);
     // Пустой ответ не запоминаем: иначе одна неудача на 15 секунд выглядела бы

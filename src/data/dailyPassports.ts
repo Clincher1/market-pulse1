@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { RETIRED_ASSET_IDS } from './marketTypes';
 import type { DailySnapshot } from './dailySnapshots';
 import { auditPassportGold, type GoldClose } from '@/lib/passportGold';
 import { fetchAssetPriceHistory } from '@/data/assetPriceHistory';
@@ -87,6 +88,7 @@ export function normalizeDay(row: Record<string, unknown>, goldHistory: GoldClos
     const id = typeof asset.id === 'string' ? asset.id : '';
     const name = typeof asset.name === 'string' ? asset.name : '';
     if (!id || !name) continue;
+    if (RETIRED_ASSET_IDS.includes(id)) continue;
     const goldAudit = id === 'gold' ? auditPassportGold(asset, goldHistory) : null;
     snapshotAssets.push({
       id,

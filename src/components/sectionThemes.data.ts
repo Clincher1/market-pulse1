@@ -82,7 +82,7 @@ export const SECTION_THEMES: Record<SectionThemeId, SectionTheme> = {
     label: 'Глобальная экономика',
     navLabel: 'Мир',
     href: '/world',
-    description: 'S&P 500, нефть, золото и BTC с датами наблюдений',
+    description: 'Нефть, золото, металлы и BTC с датами наблюдений',
     icon: Globe,
     badgeClass: 'border-cyan-200 bg-cyan-50 text-cyan-800',
     cardClass: 'border-cyan-200 bg-cyan-50/80 hover:border-cyan-300 hover:bg-cyan-100',

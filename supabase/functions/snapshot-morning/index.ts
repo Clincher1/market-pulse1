@@ -14,6 +14,11 @@ const RUSSIA_URL = "https://market-pulse1-eta.vercel.app/api/russia-insights";
 
 type AnyRecord = Record<string, unknown>;
 
+// Активы утреннего снимка. S&P 500 в снимок не входит: слот выбыл 12.2026,
+// а его строка в cached_assets остаётся лежать с прежней ценой — скопировать
+// её в новый снимок значило бы выдать устаревшее значение за утреннее.
+const SNAPSHOT_ASSET_IDS: readonly string[] = ["usd-eur", "brent", "gold", "btc"];
+
 function serviceKey(): string {
   const key = Deno.env.get("SERVICE_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!key) throw new Error("Missing SERVICE_KEY/SUPABASE_SERVICE_ROLE_KEY secret");
@@ -182,7 +187,7 @@ serveWithErrorReporting("snapshot-morning", async (req) => {
     // записи в кэш. Снимок хранит оба: иначе паспорт дня приписывает пятничному
     // закрытию субботнюю дату, потому что субботний писатель ничего нового не
     // получил, а «сильнейшее движение» осталось прежним.
-    const assets = assetRows.map((row) => ({
+    const assets = assetRows.filter((row) => SNAPSHOT_ASSET_IDS.includes(String(row.id ?? ""))).map((row) => ({
       id: String(row.id ?? ""),
       name: String(row.name ?? ""),
       price: String(row.price ?? ""),
@@ -195,7 +200,7 @@ serveWithErrorReporting("snapshot-morning", async (req) => {
     }));
 
     // A first insertion is immutable: never freeze a partial/undated cache.
-    for (const id of ["usd-eur", "sp500", "brent", "gold", "btc"]) {
+    for (const id of SNAPSHOT_ASSET_IDS) {
       const matches = assets.filter((asset) => asset.id === id);
       const asset = matches[0];
       if (matches.length !== 1 || !asset.last || !asset.last_date || !asset.price ||

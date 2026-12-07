@@ -1,10 +1,9 @@
 export const PRICE_REVISION_THRESHOLD_PCT = 2;
 
-// Only fully closed index/futures daily bars are immutable history. Crypto
+// Only fully closed futures daily bars are immutable history. Crypto
 // candles can still be forming, while XAU rows are spot observations, not closes.
 const CLOSED_DAILY_INSTRUMENTS = new Set([
   'brent_yahoo_bzf',
-  'sp500_yahoo_gspc',
 ]);
 
 function decimal10(value) {

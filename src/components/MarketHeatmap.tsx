@@ -33,7 +33,6 @@ import {
  */
 const SATURATION_CAPS: Record<string, number> = {
   "usd-eur": 0.8,
-  sp500: 2,
   gold: 2.5,
   silver: 4,
   platinum: 3,
@@ -252,12 +251,6 @@ const ASSET_SOURCE_META: Record<string, AssetSourceMeta> = {
     url: "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
     note: "Дневные референсные курсы ЕЦБ.",
   },
-  sp500: {
-    provider: "Yahoo Finance",
-    series: "^GSPC — индекс S&P 500, дневное закрытие",
-    url: "https://finance.yahoo.com/quote/%5EGSPC",
-    note: "Закрытие дня по индексу S&P 500. Последнее значение — закрытие последней завершённой сессии, поэтому может отставать от календарной даты на день-два.",
-  },
   brent: {
     provider: "Yahoo Finance",
     series: "BZ=F — фьючерс Brent, $/баррель",
@@ -428,7 +421,7 @@ function HeatTile({
   ) === "stale";
   const provider = asset.sourceLabel || ASSET_SOURCE_META[asset.id]?.provider || '';
   const goldpriceAttribution = asset.id === 'gold' && provider.includes('GoldPrice.dev');
-  const isYahooDaily = (asset.id === 'sp500' || asset.id === 'brent') && /yahoo finance/i.test(provider);
+  const isYahooDaily = asset.id === 'brent' && /yahoo finance/i.test(provider);
   const yahooLag = isYahooDaily ? observationLagLabel(asset.asOf) : '';
   const tooltip =
     `${asset.name}: ${formatPriceText(asset.price)}` +

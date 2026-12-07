@@ -1,11 +1,14 @@
 import snapshot from '../../data/snapshot.json';
 import { formatObservationTimestamp } from '@/lib/dateDisplay.mjs';
+import { isRetiredSnapshotTicker } from '@/lib/retiredSeries.mjs';
 
 const chartFiles: Record<string, string> = {
   'BZ=F': 'brent.svg',
-  '^GSPC': 'sp500.svg',
   XAU: 'gold.svg',
 };
+// Пункт выбывшего ряда (S&P 500, слот 2) может лежать в снимке до первой
+// пересборки: ни в графики, ни в таблицу он не попадает.
+const visibleItems = snapshot.items.filter(item => !isRetiredSnapshotTicker(item.ticker));
 const valueFormat = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dateFormat = new Intl.DateTimeFormat('ru-RU', {
   day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Moscow',
@@ -28,7 +31,7 @@ export default function StaticMarketSnapshot() {
       <p className="static-snapshot__updated">Снимок выгружен: <time dateTime={snapshot.exportedAt}>{formatObservationTimestamp(snapshot.exportedAt)}</time></p>
     </div>
     <div className="static-snapshot__charts" aria-label="Динамика последних дневных наблюдений">
-      {snapshot.items.map(item => {
+      {visibleItems.map(item => {
         const revision = (item as typeof item & { revision?: { status?: string } }).revision;
         const revisionLabel = revision
           ? `Значение за дату пересмотрено источником${revision.status === 'pending review' ? ' · ожидает проверки' : ''}`
@@ -73,7 +76,7 @@ export default function StaticMarketSnapshot() {
           <th scope="col">Источник</th>
           <th scope="col">Основание значения</th>
         </tr></thead>
-        <tbody>{snapshot.items.map(item => {
+        <tbody>{visibleItems.map(item => {
           const revision = (item as typeof item & { revision?: { status?: string } }).revision;
           const revisionLabel = revision
             ? `Значение за дату пересмотрено источником${revision.status === 'pending review' ? ' · ожидает проверки' : ''}`

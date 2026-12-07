@@ -939,7 +939,7 @@ serveWithErrorReporting("selfcheck", async (req: Request) => {
         };
       }
       return {
-        ok: skipped.length === 0 && ['brent', 'sp500', 'usd-eur', 'gold', 'btc'].every((id) => verdicts.some((item) => item.id === id)),
+        ok: skipped.length === 0 && ['brent', 'usd-eur', 'gold', 'btc'].every((id) => verdicts.some((item) => item.id === id)),
         detail: `сходится у ${checked} из ${verdicts.length} рядов${accumulating.length ? '; gold: новый ряд накапливается, процент отсутствует (первые 72 часа)' : ''}${
           skipped.length ? `; база не проверена: ${skipped.join(', ')}` : ''
         }`,
@@ -1286,7 +1286,7 @@ serveWithErrorReporting("selfcheck", async (req: Request) => {
         restJson(`asset_instruments_v2?select=created_at&id=eq.${GOLD_OBSERVED_INSTRUMENT}`),
       ]) as [AnyRecord[], AnyRecord[]];
       const accumulating = !latest.has('gold') && goldAccumulating(goldCache[0] ?? {}, String(goldRegistry[0]?.created_at ?? ''), new Date().toISOString());
-      const expected = ['usd-eur', 'sp500', 'brent', 'gold', 'btc'];
+      const expected = ['usd-eur', 'brent', 'gold', 'btc'];
       const today = Date.now();
       const stale = expected.filter((id) => {
         if (id === 'gold' && accumulating) return false;

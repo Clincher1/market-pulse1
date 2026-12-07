@@ -64,16 +64,16 @@ export const PRICE_SOURCES: PriceSourceSpec[] = [
     id: 'yahoo',
     host: 'query1.finance.yahoo.com (резерв query2)',
     tier: 'undocumented-api',
-    assets: ['brent', 'sp500'],
+    assets: ['brent'],
     endpoint: 'v8/finance/chart/{symbol}',
-    // Два ряда по 4 запроса в час = 192 в сутки; 300 — потолок с запасом на
+    // Один ряд по 4 запроса в час = 96 в сутки; 300 — потолок с запасом на
     // повтор после отказа, чтобы при сбое расписания не уйти в сотни.
     dailyBudget: 300,
     minIntervalMinutes: 10,
     pauseAfterFailures: 3,
     pauseMinutes: 45,
-    onFailure: 'Brent и S&P 500 остаются с прежней ценой и честной датой наблюдения; проверка asset_quote_lag называет ряд и отставание',
-    fallback: 'второй хост query2.finance.yahoo.com; независимая сверка — FRED (только при наличии ключа)',
+    onFailure: 'Brent остаётся с прежней ценой и честной датой наблюдения; проверка asset_quote_lag называет ряд и отставание',
+    fallback: 'второй хост query2.finance.yahoo.com',
   },
   {
     id: 'stooq',

@@ -11,11 +11,10 @@ import {
 } from "./logic.mjs";
 import { freshnessVerdict } from "../_shared/data-contract.ts";
 
-const ASSET_IDS = ["brent", "sp500", "gold"] as const;
+const ASSET_IDS = ["brent", "gold"] as const;
 const ALERT_DEDUPLICATION_MS = 15 * 60 * 1000;
 const MESSAGE_TYPE: Record<(typeof ASSET_IDS)[number], string> = {
   brent: "brent_stale",
-  sp500: "sp500_stale",
   gold: "gold_stale",
 };
 
@@ -166,18 +165,15 @@ function formattedChange(change: number | null): string | null {
 }
 
 function freshnessText(verdicts: Record<AssetId, Verdict>): string {
-  const labels: Record<AssetId, string> = { brent: "Brent", sp500: "S&P 500", gold: "золото" };
+  const labels: Record<AssetId, string> = { brent: "Brent", gold: "золото" };
   const bad = ASSET_IDS.filter((id) => verdicts[id].status !== "ok");
   if (bad.length === 0) return "Данные: все свежие.";
   return `Данные: ${bad.map((id) => `${labels[id]} — ${verdicts[id].status === "stale" ? "устарели" : "нет данных"}`).join("; ")}.`;
 }
 
 function alertMessage(assetId: AssetId, verdict: Verdict): string {
-  const name: Record<AssetId, string> = { brent: "Brent", sp500: "S&P 500", gold: "Золото" };
+  const name: Record<AssetId, string> = { brent: "Brent", gold: "Золото" };
   if (verdict.status === "no_data") return `⚠️ ${name[assetId]}: нет пригодных данных в кэше.`;
-  if (assetId === "sp500") {
-    return `⚠️ S&P 500: последнее закрытие ${formattedDate(verdict.asOf)}; ожидалось ${formattedDate(verdict.expectedSessionDate)}.`;
-  }
   return `⚠️ ${name[assetId]}: кэш не обновлялся ${verdict.ageMinutes ?? "?"} мин.; порог 120 мин.`;
 }
 
@@ -273,7 +269,6 @@ function digestText(
   const lines = [
     `📊 Market Pulse — ${formattedDate(today)}`,
     `• Brent: ${formattedPrice(rows.brent)}${formattedChange(changes.brent) ? ` (${formattedChange(changes.brent)})` : ""}`,
-    `• S&P 500: ${formattedPrice(rows.sp500)}${formattedChange(changes.sp500) ? ` (${formattedChange(changes.sp500)})` : ""} (закрытие ${formattedDate(verdicts.sp500.asOf)})`,
     `• Золото: ${formattedPrice(rows.gold)}${formattedChange(changes.gold) ? ` (${formattedChange(changes.gold)})` : ""}`,
     freshnessText(verdicts),
     ...(weekendReminder ? [weekendReminder] : []),
@@ -401,7 +396,7 @@ Deno.serve(async (req) => {
     const nowMs = now.getTime();
     const configuredDigestHourMsk = digestHourMsk();
     const assets = await restJson(
-      "cached_assets?select=id,price,updated_at,as_of&id=in.(brent,sp500,gold)",
+      "cached_assets?select=id,price,updated_at,as_of&id=in.(brent,gold)",
     ) as CachedAsset[];
     const rows = Object.fromEntries(ASSET_IDS.map((id) => [id, assets.find((asset) => asset.id === id)])) as Record<AssetId, CachedAsset | undefined>;
 
