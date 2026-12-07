@@ -188,6 +188,33 @@ export const ASSET_CONTRACTS: AssetContract[] = [
     crossCheck: null,
   },
   {
+    id: 'brent-spot-eia',
+    label: 'Brent, спот (EIA)',
+    instrument: 'Europe Brent Spot Price FOB, дневной ряд U.S. EIA RBRTE.D, доллары за баррель',
+    provider: 'U.S. EIA',
+    tier: 'first-party',
+    endpoint:
+      'https://api.eia.gov/v2/petroleum/pri/spt/data/?facets[series][]=RBRTE.D&frequency=daily&data=value&sortColumn=period&sortDirection=desc&length=120',
+    asOfKind: 'official-rate',
+    // Дневной ряд: издатель обновляет его раз в сутки, чаще спрашивать незачем.
+    cadenceMinutes: 6 * 60,
+    // EIA публикует дневную цену с отставанием от самой даты наблюдения.
+    // Десять суток вмещают неделю публикации плюс выходные. Порог намеренно
+    // свободный: точная величина отставания подтверждается первым живым
+    // наблюдением (scripts/check-eia-live.mjs), после чего его следует сузить.
+    maxAsOfAgeMinutes: 10 * DAY,
+    // Ряд несёт только дату наблюдения. Полночь UTC — формат хранения, а не
+    // момент события: событие и есть этот день.
+    dateOnlyAsOfTime: { timeZone: 'UTC', hour: 0, minute: 0 },
+    historyInstrumentId: 'eia_brent_rbrte_d',
+    displayUnit: 'usd_per_barrel',
+    rationale: 'официальный дневной спот Brent (public domain, обязательная атрибуция EIA); издатель публикует день с отставанием, поэтому порог — десять суток',
+    quoteLagMode: null,
+    quoteLagMinutes: null,
+    trading: null,
+    crossCheck: null,
+  },
+  {
     id: 'btc',
     label: 'BTC',
     instrument: 'Биткоин к доллару, спот Kraken XBT/USD: цена — тикер (последняя сделка), история — суточные свечи',

@@ -35,6 +35,9 @@ export interface AssetPriceHistory {
 const HISTORY_INSTRUMENT_BY_ASSET: Record<string, string> = {
   'usd-eur': 'eurusd_ecb_daily',
   brent: 'brent_yahoo_bzf',
+  // Спот Brent от U.S. EIA (слот 37) — отдельный ряд и отдельный инструмент:
+  // с фьючерсом BZ=F он не смешивается ни в одной линии.
+  'brent-spot-eia': 'eia_brent_rbrte_d',
   gold: 'gold_api_xau_observed_daily',
   silver: 'gold_api_xag_observed_daily',
   platinum: 'gold_api_xpt_observed_daily',

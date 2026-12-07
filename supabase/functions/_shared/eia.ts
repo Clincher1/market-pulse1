@@ -1,0 +1,229 @@
+/**
+ * U.S. EIA — Europe Brent Spot Price FOB, дневной ряд `RBRTE.D`.
+ *
+ * Зачем этот модуль. Фьючерс BZ=F (слот 1) живёт на недокументированном
+ * интерфейсе Yahoo: реестр лицензий (#235, §9) закрывает его как BLOCKED —
+ * разрешения на публичное отображение у владельца нет. Спот Brent при этом
+ * публикует государственное ведомство США: данные EIA относятся к public
+ * domain, обязательным условием является видимая атрибуция
+ * «Source: U.S. Energy Information Administration». Отсюда и слот 37: отдельная
+ * величина «Brent, спот — EIA», а не замена фьючерса.
+ *
+ * Почему отдельный `asset_key` и отдельный `instrument_id`. Спот и фьючерс —
+ * разные инструменты с разной датой и разным смыслом наблюдения. Смешивать их
+ * в один ряд значило бы подменить инструмент молча, поэтому ряд EIA живёт под
+ * своим ключом `brent-spot-eia` и никогда не склеивается с `brent_yahoo_bzf`.
+ *
+ * Ключ существует только как секрет окружения (`Deno.env.get('EIA_API_KEY')`)
+ * и попадает исключительно в строку запроса. Модуль не хранит ключ как
+ * значение: его передаёт вызывающий код. В сообщениях об ошибках ключ
+ * вырезается — иначе первый же отказ API унёс бы секрет в логи функции.
+ *
+ * Контракт ответа (документация EIA v2 API, сверено 07.12.2026):
+ *   GET /v2/petroleum/pri/spt/data/?facets[series][]=RBRTE.D&frequency=daily
+ *       &data=value&sortColumn=period&sortDirection=desc&length=120&api_key=…
+ *   → { response: { total, dateFormat, frequency, data: [ { period:'YYYY-MM-DD',
+ *        series:'RBRTE.D', 'RBRTE.D':'78.23', … } ] }, request, apiVersion }
+ *   GET /v2/seriesid/PET.RBRTE.D?api_key=…
+ *   → { series: [ { series_id:'PET.RBRTE.D', name, units, f:'D',
+ *        data: [ ['20240102', 78.23], … ] } ], request, apiVersion }
+ *   Ошибка: { error:'…', code:'…' } либо HTTP-статус с тем же объектом.
+ *
+ * Модуль без Deno и без сети: разбор ответа проверяют обычные тесты
+ * (`tests/eia.test.mjs`), а не живой запрос — живая проверка требует ключа и
+ * выполняется отдельно (`scripts/check-eia-live.mjs`).
+ */
+
+export const EIA_SOURCE_ID = 'eia';
+export const EIA_SERIES_ID = 'RBRTE.D';
+export const EIA_LEGACY_SERIES_ID = 'PET.RBRTE.D';
+export const EIA_INSTRUMENT = 'eia_brent_rbrte_d';
+export const EIA_LABEL = 'U.S. EIA · Europe Brent Spot Price FOB (RBRTE.D), дневной';
+export const EIA_HOME_URL = 'https://www.eia.gov/';
+/** Обязательная атрибуция: EIA требует её при любом публичном использовании. */
+export const EIA_ATTRIBUTION = 'Source: U.S. Energy Information Administration';
+export const EIA_DAILY_PATH = 'https://api.eia.gov/v2/petroleum/pri/spt/data/';
+export const EIA_SERIESID_PATH = `https://api.eia.gov/v2/seriesid/${EIA_LEGACY_SERIES_ID}`;
+
+/**
+ * Сколько последних периодов просим за один вызов: покрывает квартал, даёт
+ * запас на пропущенные запуски и оставляет ответ маленьким (сотня строк).
+ */
+export const EIA_REQUEST_LENGTH = 120;
+
+/** Правдоподобие цены спота Brent, USD за баррель. Совпадает с LIMITS писателя. */
+export const EIA_PRICE_MIN = 1;
+export const EIA_PRICE_MAX = 1000;
+
+export type EiaPoint = { date: string; value: number };
+export type EiaFetcher = (url: string, headers?: Record<string, string>) => Promise<unknown>;
+
+/** Ключ настроен только как секрет окружения; значение никогда не возвращается. */
+export function eiaConfigured(getEnv: (name: string) => string | undefined): boolean {
+  return Boolean(getEnv('EIA_API_KEY'));
+}
+
+/** Основной адрес: дневной ряд RBRTE.D, последние периоды, новое сверху. */
+export function eiaDailyUrl(apiKey: string): string {
+  const params = new URLSearchParams({
+    'facets[series][]': EIA_SERIES_ID,
+    frequency: 'daily',
+    data: 'value',
+    sortColumn: 'period',
+    sortDirection: 'desc',
+    length: String(EIA_REQUEST_LENGTH),
+    api_key: apiKey,
+  });
+  return `${EIA_DAILY_PATH}?${params}`;
+}
+
+/** Резервный адрес: тот же ряд через прежний маршрут seriesid. */
+export function eiaSeriesIdUrl(apiKey: string): string {
+  return `${EIA_SERIESID_PATH}?${new URLSearchParams({ api_key: apiKey })}`;
+}
+
+function validIsoDate(iso: string): boolean {
+  const ms = Date.parse(`${iso}T00:00:00Z`);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === iso;
+}
+
+/** `2024-01-02` или `20240102` → `2024-01-02`; иначе `null`. */
+export function normaliseEiaDate(raw: unknown): string | null {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return validIsoDate(text) ? text : null;
+  if (/^\d{8}$/.test(text)) {
+    const iso = `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`;
+    return validIsoDate(iso) ? iso : null;
+  }
+  return null;
+}
+
+function finitePrice(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string') return null;
+  const text = value.replace(/[$,\s]/g, '');
+  if (!text) return null;
+  const parsed = Number(text);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Текст ошибки EIA, если ответ описан как ошибка; иначе `null`. */
+function eiaErrorMessage(payload: unknown): string | null {
+  if (!isRecord(payload)) return null;
+  const direct = payload.error ?? (isRecord(payload.response) ? payload.response.error : undefined);
+  if (direct === undefined || direct === null) return null;
+  const text = typeof direct === 'string' ? direct : JSON.stringify(direct);
+  const code = payload.code ?? (isRecord(payload.response) ? payload.response.code : undefined);
+  return code === undefined ? `EIA: ${text}` : `EIA: ${text} (код ${String(code)})`;
+}
+
+/**
+ * Разбор дневного ряда. Понимает обе формы ответа EIA v2: маршрут
+ * `petroleum/pri/spt/data` (строки с `period` и значением под именем серии) и
+ * маршрут `seriesid` (пары `[YYYYMMDD, значение]`).
+ *
+ * Отбрасывается молча только мусор внутри ответа: нечисловая цена, дата не
+ * формата ISO, чужой `series`. Пустой результат и описание ошибки — исключение:
+ * «нет данных» обязано выглядеть как отказ ряда, а не как ноль или прежняя цена.
+ */
+export function parseEiaPoints(payload: unknown): EiaPoint[] {
+  const message = eiaErrorMessage(payload);
+  if (message) throw new Error(message);
+  if (!isRecord(payload)) throw new Error('EIA: ответ не является объектом');
+
+  const byDate = new Map<string, number>();
+  const rows = isRecord(payload.response) && Array.isArray(payload.response.data)
+    ? payload.response.data
+    : null;
+
+  if (rows) {
+    for (const raw of rows) {
+      if (!isRecord(raw)) continue;
+      if (raw.series !== undefined && String(raw.series) !== EIA_SERIES_ID) continue;
+      const date = normaliseEiaDate(raw.period);
+      if (!date) continue;
+      const price = finitePrice(raw[EIA_SERIES_ID] ?? raw.value);
+      if (price === null) continue;
+      byDate.set(date, price);
+    }
+  } else if (Array.isArray(payload.series)) {
+    const series = payload.series.find(
+      (entry) => isRecord(entry) && String(entry.series_id ?? '') === EIA_LEGACY_SERIES_ID,
+    );
+    const data = series && isRecord(series) && Array.isArray(series.data) ? series.data : [];
+    for (const pair of data) {
+      if (!Array.isArray(pair)) continue;
+      const date = normaliseEiaDate(pair[0]);
+      if (!date) continue;
+      const price = finitePrice(pair[1]);
+      if (price === null) continue;
+      byDate.set(date, price);
+    }
+  } else {
+    throw new Error('EIA: в ответе нет ни response.data, ни series');
+  }
+
+  const points = [...byDate]
+    .map(([date, value]) => ({ date, value }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  if (!points.length) throw new Error('EIA: ряд пуст — нет ни одной распознанной даты с ценой');
+
+  for (const point of points) {
+    if (point.value < EIA_PRICE_MIN || point.value > EIA_PRICE_MAX) {
+      throw new Error(
+        `EIA: цена ${point.value} за ${point.date} вне правдоподобного диапазона ` +
+          `${EIA_PRICE_MIN}..${EIA_PRICE_MAX} USD/баррель`,
+      );
+    }
+  }
+  return points;
+}
+
+/** Последняя точка ряда — та, что публикуется на плитке. */
+export function latestEiaPoint(points: EiaPoint[]): EiaPoint | null {
+  return points.length ? points[points.length - 1] : null;
+}
+
+function redact(text: string, apiKey: string): string {
+  return text.split(apiKey).join('<KEY>').replace(/api_key=[^&\s"']+/gi, 'api_key=<KEY>');
+}
+
+/**
+ * Запрос ряда: сначала основной маршрут, при его отказе — резервный.
+ * Оба отказа — исключение с текстом без ключа. Молчаливой подмены другим
+ * источником (тем более фьючерсом BZ=F) здесь нет и быть не может: у слота 37
+ * один источник, и его отказ означает «ряд не обновился», а не «возьмём другое
+ * число».
+ */
+export async function fetchEiaPoints(
+  fetcher: EiaFetcher,
+  apiKey: string,
+  fetchedAt: string,
+): Promise<EiaPoint[]> {
+  if (!apiKey) throw new Error('EIA: не задан EIA_API_KEY — ряд не запрашивается');
+  const attempts: Array<[string, string]> = [
+    ['petroleum/pri/spt/data', eiaDailyUrl(apiKey)],
+    ['seriesid', eiaSeriesIdUrl(apiKey)],
+  ];
+  const failures: string[] = [];
+  for (const [route, url] of attempts) {
+    try {
+      const payload = await fetcher(url);
+      const points = parseEiaPoints(payload);
+      const today = fetchedAt.slice(0, 10);
+      const future = points.filter((point) => point.date > today);
+      if (future.length) {
+        throw new Error(`EIA: ${future.length} дат позже текущей (${future[0].date})`);
+      }
+      return points;
+    } catch (error) {
+      failures.push(`${route}: ${redact(error instanceof Error ? error.message : String(error), apiKey)}`);
+    }
+  }
+  throw new Error(`EIA: оба маршрута отказали — ${failures.join('; ')}`);
+}
