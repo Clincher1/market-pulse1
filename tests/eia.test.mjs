@@ -72,11 +72,21 @@ test('адреса запросов: фасет серии, дневная ча�
   assert.equal(url.origin + url.pathname, 'https://api.eia.gov/v2/petroleum/pri/spt/data/');
   assert.equal(url.searchParams.get('facets[series][]'), 'RBRTE.D');
   assert.equal(url.searchParams.get('frequency'), 'daily');
-  assert.equal(url.searchParams.get('data'), 'value');
-  assert.equal(url.searchParams.get('sortColumn'), 'period');
-  assert.equal(url.searchParams.get('sortDirection'), 'desc');
+  assert.equal(url.searchParams.get('data[0]'), 'value');
+  assert.equal(url.searchParams.get('sort[0][column]'), 'period');
+  assert.equal(url.searchParams.get('sort[0][direction]'), 'desc');
   assert.equal(url.searchParams.get('length'), String(EIA_REQUEST_LENGTH));
   assert.equal(url.searchParams.get('api_key'), KEY);
+  // 07.12.2026 живой API вернул HTTP 400 на этих именах: их быть не должно.
+  // Допустимые имена параметров перечислены в тексте того отказа.
+  for (const name of [...url.searchParams.keys()]) {
+    assert.ok(
+      ['frequency', 'data', 'facets', 'start', 'end', 'sort', 'offset', 'length', 'api_key']
+        .includes(name.replace(/\[.*$/, '')),
+      `недопустимое имя параметра EIA: ${name}`,
+    );
+    assert.ok(!/^(sortColumn|sortDirection|data)$/.test(name), `имя из отказавшего запроса: ${name}`);
+  }
 
   const fallback = new URL(eiaSeriesIdUrl(KEY));
   assert.equal(fallback.origin + fallback.pathname, 'https://api.eia.gov/v2/seriesid/PET.RBRTE.D');
@@ -110,6 +120,49 @@ test('разбор маршрута seriesid: пары YYYYMMDD и число, �
   ]);
 });
 
+test('разбор маршрута seriesid: строки с period и единственный ряд без series_id', () => {
+  // Живой seriesid 07.12.2026 не распознался как пары — принимаем и форму
+  // основного маршрута, и ответ без поля-идентификатора (адрес называет ряд).
+  const rows = {
+    series: [
+      {
+        name: 'Europe Brent Spot Price FOB, Daily',
+        data: [
+          { period: '2026-12-04', value: '74.31' },
+          { period: '2026-12-03', value: '73.88' },
+          { period: 'bad', value: '1.00' },
+          { period: '2026-12-01', value: 'n/a' },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(parseEiaPoints(rows), [
+    { date: '2026-12-03', value: 73.88 },
+    { date: '2026-12-04', value: 74.31 },
+  ]);
+  // Несколько рядов без совпавшего идентификатора — не читаем ничего.
+  const foreign = { series: [{ data: [['20261204', 70]] }, { data: [['20261204', 71]] }] };
+  assert.throws(() => parseEiaPoints(foreign), /EIA: ряд пуст .*series=2/);
+  // Чужой series внутри строк и мусор отбрасываются так же, как в основном маршруте.
+  const mixed = {
+    series: [
+      {
+        series_id: 'PET.RBRTE.D',
+        data: [
+          { period: '2026-12-04', series: 'RWTC.D', value: '71.00' },
+          { period: '2026-12-04', series: 'RBRTE.D', value: '74.31' },
+          ['20261203', 73.88],
+          'garbage',
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(parseEiaPoints(mixed), [
+    { date: '2026-12-03', value: 73.88 },
+    { date: '2026-12-04', value: 74.31 },
+  ]);
+});
+
 test('чужой series и мусорные строки отбрасываются, дубли схлопываются в последнюю', () => {
   const payload = {
     response: {
@@ -133,6 +186,14 @@ test('ошибка API — исключение с кодом, а не пуст�
 
 test('пустой или неузнаваемый ответ — исключение: «нет данных» не ноль и не прежняя цена', () => {
   assert.throws(() => parseEiaPoints({ response: { total: 0, data: [] } }), /EIA: ряд пуст/);
+  // В тексте — форма ответа (имена ключей и счётчики), чтобы следующий отказ
+  // можно было понять без живого запроса; значений в тексте нет.
+  const empty = { response: { total: 0, data: [] }, request: { redirect: 'https://api.eia.gov/?api_key=SECRET' } };
+  assert.throws(
+    () => parseEiaPoints(empty),
+    /EIA: ряд пуст — нет ни одной распознанной даты с ценой \[keys=response\|request response\.data=0\]/,
+  );
+  assert.throws(() => parseEiaPoints(empty), (error) => !String(error.message).includes('SECRET'));
   assert.throws(() => parseEiaPoints({}), /EIA: в ответе нет ни response\.data, ни series/);
   assert.throws(() => parseEiaPoints(null), /EIA: ответ не является объектом/);
   assert.throws(() => parseEiaPoints('oops'), /EIA: ответ не является объектом/);
