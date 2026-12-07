@@ -31,6 +31,11 @@ be stale.
 - No cookies or client-side analytics. Do not add new persistent browser identifiers.
 - External sources must have timeouts and must not block unrelated responses. HTML scraping
   requires explicit owner consent; prefer a documented/public feed or API.
+- Before adding or changing a data source, read `Источники API/` (Russian catalog of the API
+  sites we may and may not use) and the registry `src/data/sourceLicenses.json`. A source
+  without a license row there — and without a row in the catalog — fails
+  `tests/source-licenses.test.mjs` and `tests/api-sources-catalog.test.mjs`. Quote the
+  rightsholder's text verbatim; a paraphrase is not a basis.
 - Source selection is manual and may change only when an actually equivalent replacement
   exists. Do not silently substitute a different instrument, venue, unit or cadence.
 - All charts use the shared standards and state their cadence. Do not interpolate or
