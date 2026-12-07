@@ -54,12 +54,27 @@ test('Brent uses Stooq only after Yahoo fails and tags the selected source as fa
 test('static snapshot records Stooq as an explicit fallback source for Brent', async () => {
   const previous = JSON.parse(await readFile(new URL('../data/snapshot.json', import.meta.url), 'utf8'));
   const now = new Date(previous.exportedAt);
-  const yahooClose = Number(previous.items[0].value);
+  // Пункты берутся по тикеру, а не по позиции: с 12.2026 выбывший S&P 500
+  // (слот 2) в снимок не попадает, и items[1] — уже золото, а items[2] — пусто.
+  const byTicker = (ticker) => {
+    const item = previous.items.find((entry) => entry.ticker === ticker);
+    assert.ok(item, `в снимке нет пункта ${ticker}`);
+    return item;
+  };
+  const brent = byTicker('BZ=F');
+  const gold = byTicker('XAU');
+  const yahooClose = Number(brent.value);
   const fallbackPriceWithinOnePercent = (yahooClose * 1.005).toFixed(10);
+  // Строка выбывшего ряда остаётся в фикстуре намеренно: публичный RPC
+  // export_static_snapshot_v2() по-прежнему её отдаёт (функцию меняет только
+  // миграция), и проверка обязана показывать, что сборщик такую строку
+  // игнорирует, а не падает. Значения — последнее опубликованное наблюдение
+  // ряда (прод, 07.12.2026: 7 297 пунктов, дата сессии 04.12.2026).
+  const retiredSp500 = { value: '7297.00', observationDate: '2026-12-04' };
   const rows = [
-    { id: 'brent_yahoo_bzf', symbol: 'BZ=F', provider: 'Yahoo Finance', instrumentType: 'commodity_future', unit: 'usd_per_barrel', currency: 'USD', frequency: 'daily', value: fallbackPriceWithinOnePercent, observationDate: previous.items[0].observedAt, priceTimestamp: null, sourceUrl: stooqBrentDailyUrl('2026-01-01', previous.exportedAt.slice(0, 10)) },
-    { id: 'sp500_yahoo_gspc', symbol: '^GSPC', provider: 'Yahoo Finance', instrumentType: 'cash_index', unit: 'index_points', currency: 'USD', frequency: 'daily', value: previous.items[1].value, observationDate: previous.items[1].observedAt, priceTimestamp: null, sourceUrl: 'https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=1y&interval=1d' },
-    { id: 'gold_api_xau_observed_daily', symbol: 'XAU', provider: 'gold-api.com', instrumentType: 'commodity_spot', unit: 'usd_per_troy_ounce', currency: 'USD', frequency: 'daily', value: previous.items[2].value, observationDate: previous.items[2].observedAt.slice(0, 10), priceTimestamp: previous.items[2].observedAt, sourceUrl: 'https://api.gold-api.com/price/XAU' },
+    { id: 'brent_yahoo_bzf', symbol: 'BZ=F', provider: 'Yahoo Finance', instrumentType: 'commodity_future', unit: 'usd_per_barrel', currency: 'USD', frequency: 'daily', value: fallbackPriceWithinOnePercent, observationDate: brent.observedAt, priceTimestamp: null, sourceUrl: stooqBrentDailyUrl('2026-01-01', previous.exportedAt.slice(0, 10)) },
+    { id: 'sp500_yahoo_gspc', symbol: '^GSPC', provider: 'Yahoo Finance', instrumentType: 'cash_index', unit: 'index_points', currency: 'USD', frequency: 'daily', value: retiredSp500.value, observationDate: retiredSp500.observationDate, priceTimestamp: null, sourceUrl: 'https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=1y&interval=1d' },
+    { id: 'gold_api_xau_observed_daily', symbol: 'XAU', provider: 'gold-api.com', instrumentType: 'commodity_spot', unit: 'usd_per_troy_ounce', currency: 'USD', frequency: 'daily', value: gold.value, observationDate: gold.observedAt.slice(0, 10), priceTimestamp: gold.observedAt, sourceUrl: 'https://api.gold-api.com/price/XAU' },
   ];
   const snapshot = buildSnapshot({ exportedAt: previous.exportedAt, rows }, previous, now);
   assert.equal(snapshot.items[0].source.name, 'Stooq (fallback)');
