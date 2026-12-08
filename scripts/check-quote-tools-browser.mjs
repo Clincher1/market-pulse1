@@ -10,11 +10,11 @@ import { chromium } from '../.local/feature-browser/node_modules/playwright/inde
 import binary from '../.local/feature-browser/node_modules/@sparticuz/chromium/build/index.js';
 const out = '.local/quote-tools-browser';
 await mkdir(out, { recursive: true });
-const ids = ['usd-eur', 'sp500', 'brent', 'gold', 'btc'];
-const names = ['USD/EUR', 'S&P 500', 'Brent (фьючерс)', 'Золото (спот)', 'Bitcoin'];
-const providers = ['ЕЦБ', 'Yahoo Finance', 'Yahoo Finance', 'gold-api.com', 'Kraken'];
-const symbols = ['EURUSD', '^GSPC', 'BZ=F', 'XAU', 'XBTUSD'];
-const instruments = ['eurusd_ecb_daily', 'sp500_yahoo_gspc', 'brent_yahoo_bzf', 'gold_api_xau_observed_daily', 'btc_kraken_xbtusd_daily'];
+const ids = ['usd-eur', 'brent-spot-eia', 'gold', 'btc'];
+const names = ['USD/EUR', 'Brent, спот (EIA)', 'Золото (спот)', 'Bitcoin'];
+const providers = ['ЕЦБ', 'U.S. Energy Information Administration', 'gold-api.com', 'Kraken'];
+const symbols = ['EURUSD', 'RBRTE.D', 'XAU', 'XBTUSD'];
+const instruments = ['eurusd_ecb_daily', 'eia_brent_rbrte_d', 'gold_api_xau_observed_daily', 'btc_kraken_xbtusd_daily'];
 const historyPoints = Array.from({ length: 121 }, (_, i) => ({ date: new Date(Date.UTC(2026, 5, 1 + i)).toISOString().slice(0, 10), value: 90.123456789 + i }));
 const assets = ids.map((id, i) => ({ id, name: names[i], price: '$210.1234', change: 1, sparkline: historyPoints.map(p => p.value), sparkDates: historyPoints.map(p => p.date), asOf: '2026-09-29T12:34:56Z', sourceLabel: providers[i] }));
 const histories = Object.fromEntries(ids.map((id, i) => [id, { assetId: id, instrumentId: instruments[i], provider: providers[i], providerSymbol: symbols[i], points: historyPoints, unfinishedDayExcluded: true }]));
@@ -71,7 +71,7 @@ try {
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Horizontal overflow');
           report.cases.push({ round, width, id, days, points: expected.length, clipboard: 'pass', csv: 'pass', overflow: false });
         }
-        if (id === 'brent' && round === 'A') await panel.screenshot({ path: `${out}/panel-${width}.png` });
+        if (id === 'brent-spot-eia' && round === 'A') await panel.screenshot({ path: `${out}/panel-${width}.png` });
       }
       // Test the browser-denial UI separately from the working native clipboard.
       await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new DOMException('Denied', 'NotAllowedError'); } }, configurable: true }));

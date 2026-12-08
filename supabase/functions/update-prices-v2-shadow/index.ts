@@ -1,8 +1,6 @@
 // Stage 3 shadow price snapshots.
 import { serveWithErrorReporting } from "../_shared/observability.ts";
-import { parseYahooDaily } from "../_shared/yahoo-chart.ts";
 import { compareDailyCloseRevision } from "../_shared/price-revisions.mjs";
-import { parseStooqDaily, stooqBrentDailyUrl } from "../_shared/stooq-daily.mjs";
 //
 // Writes numeric, provider-labelled observations to asset_price_snapshots_v2.
 // It does not touch cached_assets and does not publish forecasts/outcomes.
@@ -24,16 +22,6 @@ let activeLookbackDays = DEFAULT_LOOKBACK_DAYS;
 let activeMaxRowsPerInstrument = DEFAULT_MAX_ROWS_PER_INSTRUMENT;
 
 type AnyRecord = Record<string, unknown>;
-
-// S&P 500 и Brent с 01.11.2026 берутся из публичного чарта Yahoo: у FRED
-// программный доступ требует зарегистрированного ключа, и его CSV отвечал 404
-// всплесками (07:00-07:05 UTC, «Error - St. Louis Fed»). Ряды помечены новыми
-// instrument_id, потому что провайдер и инструмент другие: спот EIA и фьючерс
-// NYMEX — не одно и то же число.
-const YAHOO_INSTRUMENTS = [
-  { instrumentId: "sp500_yahoo_gspc", assetKey: "sp500", symbol: "^GSPC" },
-  { instrumentId: "brent_yahoo_bzf", assetKey: "Brent", symbol: "BZ=F" },
-] as const;
 
 const FRED_INSTRUMENTS = [
   { instrumentId: "eurusd_fred_dexuseu", assetKey: "eurusd", series: "DEXUSEU" },
@@ -178,78 +166,6 @@ async function fetchFred(instrumentId: string, assetKey: string, series: string)
   return dailyRows(instrumentId, assetKey, observations, url, { provider: "FRED", series });
 }
 
-/**
- * Дневные закрытия из публичного чарта Yahoo. Ключа нет, даты источник отдаёт
- * вместе со значениями; год глубины нужен, чтобы публичная панель не теряла
- * 180-дневный диапазон.
- */
-async function fetchStooqBrent(instrumentId: string, assetKey: string) {
-  const end = new Date();
-  const start = new Date(end.getTime() - activeLookbackDays * 86400000);
-  const day = (date: Date) => date.toISOString().slice(0, 10);
-  const url = stooqBrentDailyUrl(day(start), day(end));
-  const utcToday = new Date().toISOString().slice(0, 10);
-  const points = parseStooqDaily(await fetchText(url)).filter((point) => point.date < utcToday);
-  if (points.length < 2) throw new Error("Stooq returned fewer than two closed Brent daily bars");
-  return dailyRows(
-    instrumentId,
-    assetKey,
-    points,
-    url,
-    { provider: "Stooq", symbol: "QA.F", exchange: "NYMEX", source_role: "fallback" },
-    HISTORY_BACKFILL_ROWS,
-  );
-}
-
-async function fetchYahooDaily(symbol: string) {
-  const hosts = ["query1.finance.yahoo.com", "query2.finance.yahoo.com"];
-  let lastError: Error | null = null;
-  for (const host of hosts) {
-    const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=1y&interval=1d`;
-    try {
-      const series = parseYahooDaily(JSON.parse(await fetchText(url)) as unknown);
-      return { series, url };
-    } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
-    }
-  }
-  throw lastError ?? new Error(`Yahoo ${symbol} returned no response`);
-}
-
-async function fetchYahoo(instrumentId: string, assetKey: string, symbol: string) {
-  try {
-    const { series, url } = await fetchYahooDaily(symbol);
-    return dailyRows(
-      instrumentId,
-      assetKey,
-      series.points.map((point) => ({
-        date: point.date,
-        value: point.value,
-        open: point.open,
-        high: point.high,
-        low: point.low,
-      })),
-      url,
-      {
-        provider: "Yahoo Finance",
-        symbol: series.symbol ?? symbol,
-        exchange: series.exchange,
-        exchange_name: series.exchangeName,
-        instrument_type: series.instrumentType,
-        quote_time: series.quoteTime,
-        regular_market_price: series.regularMarketPrice,
-        contract_symbol: series.contractSymbol,
-        expire_date: series.expireDate,
-      },
-      HISTORY_BACKFILL_ROWS,
-    );
-  } catch (error) {
-    if (instrumentId !== "brent_yahoo_bzf") throw error;
-    console.warn(`Yahoo BZ=F unavailable on both hosts; trying same-contract Stooq QA.F fallback: ${error instanceof Error ? error.message.slice(0, 180) : "request failed"}`);
-    return fetchStooqBrent(instrumentId, assetKey);
-  }
-}
-
 async function fetchEcb() {
   // The 90-day ECB file cannot support the Stage 6 180-day panel range.
   // The full official history uses the same Cube structure; dailyRows keeps
@@ -348,10 +264,10 @@ function revisionValue(row: PriceSnapshotRow): number | null {
 }
 
 async function compareAgainstAcceptedRows(rows: PriceSnapshotRow[]) {
-  const protectedRows = rows.filter((row) =>
-    ["brent_yahoo_bzf", "sp500_yahoo_gspc"].includes(String(row.instrument_id ?? "")) &&
-    typeof row.observation_date === "string"
-  );
+  // Защита закрытых дневных точек от молчаливого пересмотра действует только
+  // для инструментов из CLOSED_DAILY_INSTRUMENTS (_shared/price-revisions.mjs);
+  // остальные ряды compareDailyCloseRevision пропускает без сравнения.
+  const protectedRows = rows.filter((row) => typeof row.observation_date === "string");
   const utcToday = new Date().toISOString().slice(0, 10); // Supabase Edge runtime clock.
   const historical = protectedRows.filter((row) => String(row.observation_date) < utcToday);
   if (!historical.length) {
@@ -526,10 +442,6 @@ serveWithErrorReporting("update-prices-v2-shadow", async (request) => {
     runId = created[0]?.id ?? null;
 
     const tasks: Array<{ instrumentId: string; load: () => Promise<AnyRecord[]> }> = [
-      ...YAHOO_INSTRUMENTS.map((item) => ({
-        instrumentId: item.instrumentId,
-        load: () => fetchYahoo(item.instrumentId, item.assetKey, item.symbol),
-      })),
       ...FRED_INSTRUMENTS.map((item) => ({
         instrumentId: item.instrumentId,
         load: () => fetchFred(item.instrumentId, item.assetKey, item.series),

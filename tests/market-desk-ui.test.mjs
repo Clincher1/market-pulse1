@@ -27,8 +27,8 @@ await build({
 const require = createRequire(import.meta.url);
 const MarketDesk = require(output.pathname).default;
 const dates = ['2026-10-23', '2026-10-26', '2026-10-27'];
-const assets = ['usd-eur', 'sp500', 'brent', 'gold', 'btc'].map((id, index) => ({
-  id, name: id === 'brent' ? 'Brent (фьючерс)' : id,
+const assets = ['usd-eur', 'brent-spot-eia', 'gold', 'btc'].map((id, index) => ({
+  id, name: id === 'brent-spot-eia' ? 'Brent, спот (EIA)' : id,
   price: '$120', change: 999, sparkline: [100, 110, 120 + index], sparkDates: dates,
   sourceLabel: 'Fixture provider', asOf: '2026-10-27',
 }));
@@ -53,8 +53,8 @@ async function mount({ summary = false, stored = null, blocked = false, fail = f
     disconnect() { resizeListener = null; }
   };
   globalThis.__deskFixture = { assets: rows, fail, calls: 0, russia: [{
-    id: 'imoex', name: 'Индекс Мосбиржи', value: 2500, unit: 'пункты', changePct: -1.25,
-    asOf: '2026-10-27T15:00:00+03:00', previousDate: '2026-10-26', provider: 'Мосбиржа ISS', basis: 'К предыдущему закрытию',
+    id: 'usd-rub', name: 'USD/RUB', value: 80.12, unit: '₽', changePct: -1.25,
+    asOf: '2026-10-27', previousDate: '2026-10-26', provider: 'Банк России', basis: 'Официальный курс',
   }] };
   if (stored !== null) window.localStorage.setItem('market-pulse-favorites-v1', stored);
   if (blocked) Object.defineProperty(window, 'localStorage', { get() { throw new Error('Storage blocked'); } });
@@ -73,7 +73,7 @@ after(async () => { await cleanup(); await rm(directory, { recursive: true, forc
 test('summary shows dated Russian/world facts; favorites toggle, persist, remove and survive remount', async () => {
   await mount({ summary: true });
   assert.match(container.textContent, /Главное за минуту/);
-  assert.match(container.textContent, /Индекс Мосбиржи/);
+  assert.match(container.textContent, /USD\/RUB/);
   assert.match(container.textContent, /−1,25/);
   assert.match(container.textContent, /26\.10\.2026/);
   assert.match(container.textContent, /Мои ориентиры/);
@@ -121,7 +121,7 @@ test('network failure shows no fabricated quotes; retry restores comparison and 
   assert.match(container.textContent, /Котировки не обновились/);
   assert.match(container.querySelector('.desk-price').textContent, /—/);
   assert.equal(container.querySelector('.desk-chart'), null);
-  assert.equal(container.querySelectorAll('input[type=checkbox]').length, 5);
+  assert.equal(container.querySelectorAll('input[type=checkbox]').length, 4);
   globalThis.__deskFixture.fail = false;
   await click(findButton('Обновить'));
   assert.ok(container.querySelector('.desk-chart'));

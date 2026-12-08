@@ -12,10 +12,10 @@ test('/about documents same-series live-price percentages and the Brent example'
   assert.match(text, /\$92,57 к \$91,98 — около \+0,64 %/);
 });
 
-test('/about documents the four daily snapshot schedule and publish-only-on-change behavior', () => {
+test('/about documents the 30-minute snapshot schedule and publish-only-on-change behavior', () => {
   const text = paragraphs.join('\n');
-  assert.match(text, /00:10, 06:10, 12:10 и 18:10 UTC/);
-  assert.match(text, /03:10, 09:10, 15:10 и 21:10 МСК/);
+  assert.match(text, /каждые 30 минут/);
+  assert.doesNotMatch(text, /00:10, 06:10, 12:10 и 18:10 UTC/);
   assert.match(text, /публикуется только при наличии изменений/);
 });
 

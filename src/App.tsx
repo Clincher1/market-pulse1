@@ -148,8 +148,8 @@ function DashboardPage() {
         </motion.div>
       </section>
 
-      <OverviewTopics />
       <StaticMarketSnapshot />
+      <OverviewTopics />
 
       <SectionBoundary title="Обзор и мои ориентиры">
         <Suspense fallback={<SectionFallback title="Главное за минуту" minHeightClass="min-h-[520px]" />}>
@@ -200,7 +200,7 @@ function SectionPage({ view }: { view: SectionPageView }) {
                 Глобальная экономика
               </h2>
               <p className="mt-[var(--space-1)] max-w-4xl text-sm leading-relaxed text-text-secondary sm:text-base">
-                Мировые котировки и графики с датами наблюдений. Рубль и Мосбиржа находятся на отдельной странице российского контура.
+                Мировые котировки и графики с датами наблюдений. Рубль и официальные курсы Банка России находятся на отдельной странице российского контура.
               </p>
             </div>
             <SectionBoundary title="Мировые рынки"><Suspense fallback={<SectionFallback title="Мировые рынки" />}><KeyAssets /></Suspense></SectionBoundary>

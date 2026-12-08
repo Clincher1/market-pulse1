@@ -17,7 +17,7 @@ const STEPS = [
     icon: Database,
     title: 'Забираем',
     text:
-      'Yahoo Finance (Brent, S&P 500), Европейский центральный банк (USD/EUR), gold-api.com (котировка золота и ряд сохранённых наблюдений этого же источника), Kraken (BTC), ЦБ РФ и Мосбиржа для рубля, индексов и ОФЗ. Новости — из открытых RSS-лент.',
+      'U.S. Energy Information Administration (спот Brent), Европейский центральный банк (USD/EUR), gold-api.com (котировка золота и ряд сохранённых наблюдений этого же источника), Kraken (BTC), Банк России для официальных курсов и ставок. Новости — из открытых RSS-лент.',
     href: '/guide#guide-overview',
     link: 'Источники',
   },

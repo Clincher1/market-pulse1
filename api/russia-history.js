@@ -1,6 +1,8 @@
 /**
  * История российских рядов за окно ~3 месяца — из тех же первоисточников,
- * что и плитки: Мосбиржа ISS (IMOEX) и Банк России (курс USD, ключевая ставка).
+ * что и плитки: Банк России (курс USD, RUONIA, резервы, ключевая ставка).
+ * Ряды Мосбиржи (IMOEX, RGBI) убраны 12.2026: биржа не разрешает использовать
+ * свою информацию вне платного продукта.
  *
  * Правила те же, что во всём сайте: только то, что реально пришло. Если
  * источник не ответил — ряда нет, а причина уходит в errors; дырки в торговых
@@ -12,7 +14,7 @@ import { fetchReservesRecords } from './_shared/cbrReserves.js';
 import { setBrowserNoStore, setVercelCdnCache } from './_shared/responseCache.js';
 import { fetchRuoniaRecords } from './_shared/cbrRuonia.js';
 
-import { RUN_DEADLINE_MS, hostQueue, withRetry, withinDeadline } from './_shared/fetchRetry.js';
+import { RUN_DEADLINE_MS, withRetry } from './_shared/fetchRetry.js';
 
 const TIMEOUT_MS = 9000;
 const USER_AGENT = 'MarketPulse/1.0 (+https://market-pulse1-eta.vercel.app/)';
@@ -87,10 +89,6 @@ async function fetchWithTimeout(url, parseResponse) {
     );
     return parseResponse(response);
   });
-}
-
-async function fetchJson(url) {
-  return fetchWithTimeout(url, (response) => response.json());
 }
 
 async function fetchText(url) {
@@ -241,42 +239,6 @@ export function buildKeyRateSteps(records, fromISO) {
   return steps;
 }
 
-/**
- * Разбор блока `history` из ISS — того же, что отдаёт и IMOEX, и RGBI.
- * Колонки берутся по имени, а не по индексу: порядок у Мосбиржи менялся.
- * Строки без даты, без закрытия или с нулём выбрасываются: ноль до первой
- * сделки — это не цена.
- */
-export function parseIssHistory(payload) {
-  const block = payload?.history;
-  if (!block?.columns || !Array.isArray(block.data)) throw new Error('ISS не отдал блок history');
-  const dateIndex = block.columns.indexOf('TRADEDATE');
-  const closeIndex = block.columns.indexOf('CLOSE');
-  if (dateIndex < 0 || closeIndex < 0) throw new Error('В блоке history нет TRADEDATE/CLOSE');
-  const total = strictNumber(payload?.['history.cursor']?.data?.[0]?.[1]);
-  const points = block.data
-    .map((row) => ({ date: String(row[dateIndex] ?? ''), value: strictNumber(row[closeIndex]) }))
-    .filter(
-      (point) =>
-        /^\d{4}-\d{2}-\d{2}$/.test(point.date) &&
-        Number.isFinite(point.value) &&
-        point.value > 0,
-    )
-    .map((point) => ({ date: point.date, value: round(point.value, 2) }))
-    .sort((a, b) => a.date.localeCompare(b.date));
-  return { points, total: Number.isFinite(total) ? total : points.length };
-}
-
-async function fetchMoexIndexHistory(secid, fromISO, tillISO) {
-  const url =
-    `https://iss.moex.com/iss/history/engines/stock/markets/index/securities/${secid}.json` +
-    `?iss.meta=off&from=${fromISO}&till=${tillISO}`;
-  const payload = await fetchJson(url);
-  const { points, total } = parseIssHistory(payload);
-  if (points.length === 0) throw new Error(`ISS вернул пустую историю ${secid}`);
-  return { points, total };
-}
-
 async function fetchCbrHistory(currencyCode, fromISO, tillISO) {
   const url =
     'https://www.cbr.ru/scripts/XML_dynamic.asp' +
@@ -310,34 +272,7 @@ async function fetchKeyRateHistory(fromISO, tillISO) {
   return { points, total: points.length };
 }
 
-/**
- * Очередь по хосту на весь модуль: в одном снимке три ряда Мосбиржи и два
- * ЦБ, и все они уходят разом. Один запрос в полёте на адрес — это чтение
- * чужого сайта, а не залп по нему.
- */
-const runOnHost = hostQueue({ limit: 1 });
-
 const SERIES = [
-  {
-    id: 'imoex',
-    name: 'IMOEX',
-    unit: 'пункта',
-    kind: 'line',
-    provider: 'Мосбиржа ISS',
-    sourceUrl: 'https://www.moex.com/ru/index/IMOEX/',
-    note: 'Закрытие торгового дня. Текущая сессия в историю попадает только после закрытия.',
-    load: (from, till) => fetchMoexIndexHistory('IMOEX', from, till),
-  },
-  {
-    id: 'rgbi',
-    name: 'RGBI',
-    unit: 'пункта',
-    kind: 'line',
-    provider: 'Мосбиржа ISS',
-    sourceUrl: 'https://www.moex.com/ru/index/RGBI/',
-    note: 'Закрытие торгового дня. RGBI считается по ценам гособлигаций, а не по доходностям: рост индекса — это рост цен ОФЗ.',
-    load: (from, till) => fetchMoexIndexHistory('RGBI', from, till),
-  },
   {
     id: 'usd-rub',
     name: 'USD/RUB',
@@ -455,7 +390,7 @@ export default async function handler(req, res) {
       'Окно истории — 92 дня. Точка появляется только там, где её отдал источник: пропущенные торговые дни и выходные не заполняются.',
       'Линия между соседними точками — просто соединение двух наблюдений, а не интерполяция и не оценка пропущенных дней.',
       'Ключевая ставка показана ступенями: она меняется решением регулятора, а не каждую торговую сессию.',
-      'Истории доходности ОФЗ здесь нет: Мосбиржа отдаёт по дням только коэффициенты кривой, и доходность пришлось бы считать из них заново — это модель, а не наблюдение. Текущая кривая показана выше, в блоке «Стоимость денег».',
+      'Биржевые ряды (индексы, кривая ОФЗ) здесь не показываются: сайт не использует данные Мосбиржи.',
     ],
   });
 }

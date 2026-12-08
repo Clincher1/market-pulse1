@@ -1,5 +1,12 @@
-const INTRADAY_ASSETS = new Set(['brent', 'gold']);
+const INTRADAY_ASSETS = new Set(['gold']);
 const MS_PER_HOUR = 60 * 60 * 1000;
+// Дневной ряд (спот Brent, U.S. EIA): писатель перечитывает источник не чаще
+// раза в четыре часа, после трёх отказов источника держит паузу до двенадцати
+// часов. Сутки без записи в кэш означают, что остановился сам конвейер, а не
+// расписание источника; сессии у такого ряда нет — есть дата наблюдения,
+// которую отдельно проверяет контракт ряда (`freshnessVerdict`).
+const DAILY_SERIES_ASSETS = new Set(['brent-spot-eia']);
+const DAILY_SERIES_MAX_CACHE_AGE_MS = 24 * MS_PER_HOUR;
 // Postgres and Edge Runtime clocks can differ briefly; allow small future skew,
 // but keep materially future-dated observations invalid.
 const FUTURE_TIMESTAMP_TOLERANCE_MS = 10 * 60 * 1000;
@@ -117,7 +124,13 @@ function localTimeToUtcMs(key, hour, minute, timeZone) {
   return Date.UTC(year, month - 1, day, hour, minute) - offsetMs;
 }
 
-/** Latest completed NYSE session date, accounting for NY-local regular and 13:00 early closes. */
+/**
+ * Latest completed NYSE session date, accounting for NY-local regular and 13:00 early
+ * closes. Единственным потребителем была проверка свежести S&P 500; вместе с ней
+ * ряд выбыл 12.2026, и в продакшен-коде вызовов не осталось. Хелпер оставлен как
+ * готовый календарь NY-сессий (обычные и досрочные закрытия) и удаляется вместе
+ * с ним, если понадобится место: тесты ниже фиксируют его поведение.
+ */
 export function latestCompletedNySessionDate(now = new Date()) {
   const parts = zonedParts(now, 'America/New_York');
   const today = dateKey(parts.year, parts.month, parts.day);
@@ -128,10 +141,9 @@ export function latestCompletedNySessionDate(now = new Date()) {
   return candidate;
 }
 
-// Schedule approximation for GLDRUB_TOM: this repo records ISS trades near
-// 23:50 MSK but does not load official session segments. Assume Mon-Fri
-// 09:00-23:50 MSK; Russian holidays below are deliberately simplified, not
-// the exchange's full annual transfer calendar.
+// Schedule approximation for the gold cache: it is judged against the Moscow
+// trading day (Mon-Fri 09:00-23:50 MSK). This is a hardcoded calendar, not
+// exchange data; Russian holidays below are deliberately simplified.
 function russianHolidaysForYear(year) {
   const holidays = new Set();
   for (let day = 1; day <= 8; day++) {
@@ -182,36 +194,23 @@ function goldSessionAt(now) {
   };
 }
 
-// ICE Brent's continuous weekly session is assumed open Sun 20:00-Fri 18:00
-// America/New_York (DST-aware). ICE holiday calendars are not encoded; a
-// mid-week early close can therefore cause a rare false stale alert.
-function brentSessionAt(now) {
-  const parts = zonedParts(now, 'America/New_York');
-  const today = dateKey(parts.year, parts.month, parts.day);
-  const minuteOfDay = Number(parts.hour) * 60 + Number(parts.minute);
-  const day = weekday(today);
-  const open = (day === 0 && minuteOfDay >= 20 * 60)
-    || (day >= 1 && day <= 4)
-    || (day === 5 && minuteOfDay < 18 * 60);
-  if (open) return { open: true, latestOpenMs: null };
-
-  const daysSinceSunday = day;
-  const sessionSunday = shiftDate(today, -(day === 0 ? 7 : daysSinceSunday));
-  return {
-    open: false,
-    latestOpenMs: localTimeToUtcMs(sessionSunday, 20, 0, 'America/New_York'),
-  };
-}
-
 export function isWeekendDateKey(key) {
   const day = weekday(key);
   return day === 0 || day === 6;
 }
 
-export function shouldWarnForStagnation(digestDate, brentChange, goldChange) {
+export function weekendMarketReminder(dateKey) {
+  if (!isWeekendDateKey(dateKey)) return null;
+  return 'ℹ️ На выходных часть бирж закрыта. Поэтому цены и даты последнего закрытия по таким рынкам могут повторяться до возобновления торгов. Утренний отчёт всё равно приходит каждый день — это штатно, не ошибка.';
+}
+
+// Спот Brent (EIA) в проверке не участвует: издатель публикует дневной ряд с
+// отставанием около недели, и несколько дней подряд одно и то же значение —
+// норма, а не застрявший источник. Нулевое движение золота в будний день
+// как раз подозрительно: его писатель обновляет ряд ежедневно.
+export function shouldWarnForStagnation(digestDate, goldChange) {
   if (isWeekendDateKey(digestDate)) return false;
-  return brentChange !== null && goldChange !== null
-    && Math.abs(brentChange) < 0.01 && Math.abs(goldChange) < 0.01;
+  return goldChange !== null && Math.abs(goldChange) < 0.01;
 }
 
 export function moscowDateKey(date = new Date()) {
@@ -271,33 +270,25 @@ export function evaluateAsset(assetId, row, now = new Date()) {
     : validatedTimestamp(row.updated_at, `${assetId} updated_at`, nowMs);
   const asOfDate = row.as_of == null || row.as_of === ''
     ? null
-    : observationDate(row.as_of, `${assetId} as_of`, nowMs, assetId === 'sp500');
+    : observationDate(row.as_of, `${assetId} as_of`, nowMs, false);
 
-  if (assetId === 'sp500') {
-    if (price === null || asOfDate === null) {
-      return { status: 'no_data', reason: 'price_or_as_of_missing', price, asOf: asOfDate, updatedAt: row.updated_at ?? null };
-    }
-    const nyParts = zonedParts(now, 'America/New_York');
-    const currentNyDate = dateKey(nyParts.year, nyParts.month, nyParts.day);
-    if (asOfDate > currentNyDate) throw new Error(`Invalid sp500 as_of: ${asOfDate} is later than the current NY date ${currentNyDate}`);
-    const expected = latestCompletedNySessionDate(now);
-    const currentSessionQuote = asOfDate === currentNyDate;
-    return {
-      status: currentSessionQuote || asOfDate === expected ? 'ok' : 'stale',
-      reason: currentSessionQuote || asOfDate === expected ? null : `session_date_${asOfDate}_expected_${expected}`,
-      price,
-      asOf: asOfDate,
-      updatedAt: row.updated_at ?? null,
-      expectedSessionDate: expected,
-    };
-  }
-
-  if (!INTRADAY_ASSETS.has(assetId)) throw new Error(`Unsupported monitor asset: ${assetId}`);
+  if (!INTRADAY_ASSETS.has(assetId) && !DAILY_SERIES_ASSETS.has(assetId)) throw new Error(`Unsupported monitor asset: ${assetId}`);
   if (price === null || updatedMs === null) {
     return { status: 'no_data', reason: 'price_or_updated_at_missing', price, asOf: asOfDate, updatedAt: row.updated_at ?? null };
   }
   const ageMs = nowMs - updatedMs;
-  const session = assetId === 'gold' ? goldSessionAt(now) : brentSessionAt(now);
+  if (DAILY_SERIES_ASSETS.has(assetId)) {
+    const fresh = ageMs <= DAILY_SERIES_MAX_CACHE_AGE_MS;
+    return {
+      status: fresh ? 'ok' : 'stale',
+      reason: fresh ? null : `cache_age_minutes_${Math.floor(ageMs / 60_000)}`,
+      price,
+      asOf: asOfDate,
+      updatedAt: row.updated_at,
+      ageMinutes: Math.floor(ageMs / 60_000),
+    };
+  }
+  const session = goldSessionAt(now);
   const fresh = session.open
     ? ageMs <= 2 * MS_PER_HOUR
     : updatedMs >= session.latestOpenMs;

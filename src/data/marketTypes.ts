@@ -68,18 +68,30 @@ export interface NewsItem {
   duplicateSources?: string[];
 }
 
+// --- Выбывшие активы ---
+
+/**
+ * Активы, которые больше не показываются. Писатель цен их не обновляет, но
+ * строка в cached_assets и записи в старых утренних снимках остаются, поэтому
+ * каждый читатель кэша обязан их отбрасывать: иначе устаревшее значение
+ * выглядело бы живой плиткой. S&P 500 (слот 2) и фьючерс Brent BZ=F (слот 1)
+ * выбыли 12.2026 — у Yahoo Finance нет разрешения на публичное отображение
+ * котировок, законной замены нет. Brent на сайте представлен спотом U.S. EIA
+ * (слот 37, `brent-spot-eia`) — другим инструментом, а не переименованным рядом.
+ */
+export const RETIRED_ASSET_IDS: readonly string[] = ['sp500', 'brent'];
+
 // --- Заготовки плиток без чисел ---
 
 /**
  * До первой успешной загрузки плитки рисуются сразу, но без цен: показывать
  * нечего, а выдуманное число на экране выглядит как котировка, даже если рядом
- * написано «нет свежей цены». Резервные значения убраны совсем — Brent $78.40
- * при реальных $123.10 не украшение, а дезинформация.
+ * написано «нет свежей цены». Резервные значения убраны совсем — выдуманный
+ * «Brent $78.40» при реальных $123.10 не украшение, а дезинформация.
  */
 export const assetPlaceholders: AssetData[] = [
   { id: 'usd-eur', name: 'USD/EUR', price: '—', change: 0, sparkline: [] },
-  { id: 'sp500', name: 'S&P 500', price: '—', change: 0, sparkline: [] },
-  { id: 'brent', name: 'Brent (фьючерс)', price: '—', change: 0, sparkline: [] },
+  { id: 'brent-spot-eia', name: 'Brent, спот (EIA)', price: '—', change: 0, sparkline: [] },
   { id: 'gold', name: 'Gold', price: '—', change: 0, sparkline: [] },
   { id: 'silver', name: 'Silver', price: '—', change: 0, sparkline: [] },
   { id: 'platinum', name: 'Platinum', price: '—', change: 0, sparkline: [] },

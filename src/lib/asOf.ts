@@ -6,8 +6,9 @@
  *                или момент котировки у внутридневных;
  *   updated_at — когда писатель цен сходил за данными.
  *
- * У Brent и S&P 500 источник отдаёт дневное закрытие, поэтому в 08:45 МСК
- * в кэше может лежать закрытие вчерашнего дня. Золото сохраняется как последнее
+ * У спота Brent (EIA) источник отдаёт день наблюдения, публикуя его
+ * с отставанием около недели, поэтому в кэше лежит дата прошлой недели.
+ * Золото сохраняется как последнее
  * наблюдение gold-api.com с временем price_timestamp, а не как официальный close.
  */
 
@@ -60,6 +61,31 @@ export function observationLabel(asOf?: string | null): string {
 
 const DAY_MS = 86_400_000;
 
+/** GoldPrice.dev XAU/USD spot session in New York time. Holidays are not modeled. */
+export function isGoldSpotMarketClosed(now = new Date()): boolean | null {
+  if (!Number.isFinite(now.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', weekday: 'short', hour: '2-digit',
+      minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(now);
+    const part = (type: string) => parts.find((item) => item.type === type)?.value ?? '';
+    const weekday = part('weekday');
+    const hour = Number(part('hour'));
+    const minute = Number(part('minute'));
+    if (!['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].includes(weekday) ||
+        !Number.isInteger(hour) || hour < 0 || hour > 23 ||
+        !Number.isInteger(minute) || minute < 0 || minute > 59) return null;
+    const minutes = hour * 60 + minute;
+    if (weekday === 'Sat') return true;
+    if (weekday === 'Sun') return minutes < 18 * 60;
+    if (weekday === 'Fri') return minutes >= 17 * 60;
+    return minutes >= 17 * 60 && minutes < 18 * 60;
+  } catch {
+    return null;
+  }
+}
+
 function moscowDateKey(value: Date): string | null {
   if (Number.isNaN(value.getTime())) return null;
   const parts = (moscowDayFormatter ??= new Intl.DateTimeFormat('en-GB', {
@@ -77,17 +103,56 @@ function moscowDateKey(value: Date): string | null {
     : null;
 }
 
-/** Calendar-date lag in Moscow time; this does not claim a trading-session delay. */
-export function observationLagDays(asOf?: string | null, now = new Date()): number | null {
-  if (!asOf?.trim()) return null;
-  const observation = new Date(asOf.trim());
-  const observationKey = moscowDateKey(observation);
+/** Signed calendar-date distance in Moscow time; negative means the source date is still ahead of us. */
+function signedObservationLagDays(asOf: string, now: Date): number | null {
+  const observationKey = moscowDateKey(new Date(asOf));
   const todayKey = moscowDateKey(now);
   if (!observationKey || !todayKey) return null;
   const observationMs = Date.parse(`${observationKey}T00:00:00Z`);
   const todayMs = Date.parse(`${todayKey}T00:00:00Z`);
   if (!Number.isFinite(observationMs) || !Number.isFinite(todayMs)) return null;
-  return Math.max(0, Math.round((todayMs - observationMs) / DAY_MS));
+  return Math.round((todayMs - observationMs) / DAY_MS);
+}
+
+/** Calendar-date lag in Moscow time; this does not claim a trading-session delay. */
+export function observationLagDays(asOf?: string | null, now = new Date()): number | null {
+  if (!asOf?.trim()) return null;
+  const days = signedObservationLagDays(asOf.trim(), now);
+  return days === null ? null : Math.max(0, days);
+}
+
+/**
+ * Официальные дневные курсы Банка России — те же идентификаторы, что
+ * возвращает api/russia-insights.js (fetchCbrIndicator).
+ */
+export const CBR_OFFICIAL_DAILY_RATE_IDS: ReadonlySet<string> = new Set(['usd-rub', 'eur-rub', 'cny-rub-cbr']);
+
+/**
+ * Плановое отсутствие публикации у Банка России достоверно известно только
+ * для воскресенья: по данным самого источника (XML_dynamic, ноябрь–декабрь
+ * 2026) записи есть на рабочие дни, субботы и праздничные даты, но не на
+ * воскресенья. Субботы и праздники сюда не включаются намеренно — источник в
+ * эти дни публикует, и пропуск записи был бы реальной задержкой, а не
+ * выходным; маскировать её статусом «закрыто» нельзя.
+ *
+ * True, только если каждый московский календарный день после даты наблюдения
+ * вплоть до сегодня — воскресенье: тогда более новой публикации быть не могло,
+ * и разрыв — плановый, а не отставание. Любой другой день в диапазоне
+ * (пропавшая субботняя запись, будни без свежего курса) сохраняет обычную
+ * оценку «отстаёт».
+ */
+export function cbrNoPublicationExpected(asOf?: string | null, now = new Date()): boolean {
+  if (!asOf?.trim()) return false;
+  const days = signedObservationLagDays(asOf.trim(), now);
+  if (days === null || days <= 0) return false;
+  const observationKey = moscowDateKey(new Date(asOf.trim()));
+  if (!observationKey) return false;
+  const startMs = Date.parse(`${observationKey}T00:00:00Z`);
+  for (let offset = 1; offset <= days; offset += 1) {
+    // Полночь UTC нужной календарной даты: getUTCDay() — это её день недели.
+    if (new Date(startMs + offset * DAY_MS).getUTCDay() !== 0) return false;
+  }
+  return true;
 }
 
 function calendarDaysWord(days: number): string {
@@ -100,10 +165,21 @@ function calendarDaysWord(days: number): string {
 
 /** Explicit calendar lag for daily series; an unknown date stays unlabelled. */
 export function observationLagLabel(asOf?: string | null, now = new Date()): string {
-  const days = observationLagDays(asOf, now);
-  if (days === null) return '';
-  if (days === 0) return 'сегодня по календарю источника';
-  return `отстаёт от сегодняшней даты на ${days} ${calendarDaysWord(days)}`;
+  if (!asOf?.trim()) return '';
+  const signed = signedObservationLagDays(asOf.trim(), now);
+  if (signed === null) return '';
+  if (signed < 0) {
+    // Дата источника ещё не наступила (курс «действует со следующего дня»):
+    // сказать здесь «сегодня» было бы неверным утверждением о дате.
+    const key = moscowDateKey(new Date(asOf.trim()));
+    const dayMonth = key ? `${key.slice(8, 10)}.${key.slice(5, 7)}` : '';
+    const ahead = signed === -1 ? 'завтрашнему' : 'будущему';
+    return dayMonth
+      ? `относится к ${ahead} дню (${dayMonth}) по календарю источника`
+      : `относится к ${ahead} дню по календарю источника`;
+  }
+  if (signed === 0) return 'сегодня по календарю источника';
+  return `отстаёт от сегодняшней даты на ${signed} ${calendarDaysWord(signed)}`;
 }
 
 /** True when an intraday quote timestamp cannot be trusted as an observation time. */
@@ -128,11 +204,17 @@ export function freshnessTone(
   asOf?: string | null,
   now = new Date(),
   maxQuoteAgeMinutes?: number,
+  marketClosed = false,
+  sourceClosed = false,
 ): FreshnessTone {
   const label = observationLabel(asOf);
   // Date-only observations (daily closes and official rates) are judged by
   // their source calendar day, not by an invented intraday timestamp.
   if (label.startsWith('за ')) {
+    // A day the source never publishes on (Sunday for CBR official rates) is a
+    // planned closure, not a delay. The caller establishes it from the
+    // source's calendar (cbrNoPublicationExpected); any other gap stays stale.
+    if (sourceClosed) return 'closed';
     const lag = observationLagLabel(asOf, now);
     return lag.startsWith('отстаёт') ? 'stale' : 'closed';
   }
@@ -145,6 +227,8 @@ export function freshnessTone(
       return 'closed';
     }
     if (quoteTimestampUnverified(asOf, now)) return 'closed';
+    // Keep a verified last quote distinct from stale data during scheduled closure.
+    if (marketClosed) return 'closed';
     const ageMs = now.getTime() - Date.parse(asOf.trim());
     return ageMs > maxQuoteAgeMinutes * 60_000 ? 'stale' : 'live';
   }

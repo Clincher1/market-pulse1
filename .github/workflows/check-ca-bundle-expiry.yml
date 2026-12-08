@@ -1,4 +1,4 @@
-name: Check MOEX certificate expiry
+name: Check CA bundle certificate expiry
 
 on:
   schedule:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: check-moex-certificate-expiry
+  group: check-ca-bundle-expiry
   cancel-in-progress: false
 
 jobs:
@@ -22,9 +22,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check notAfter for the MOEX chain and bundled CA certificates
+      - name: Check notAfter for the bundled CA certificates
         id: expiry
-        run: bash scripts/check-moex-certificate-expiry.sh
+        run: bash scripts/check-ca-bundle-expiry.sh
 
       - name: Notify Telegram about certificate warning
         if: failure() && steps.expiry.outcome == 'failure'
@@ -34,7 +34,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CERTIFICATE_ALERT: ${{ steps.expiry.outputs.alert }}
         run: |
-          message="Проверка сертификатов MOEX: обнаружен срок не более 30 дней или недоступная цепочка."
+          message="Проверка сертификатов CA-бандла (Russian Trusted Root CA): обнаружен срок не более 30 дней."
           while IFS= read -r line; do
             [[ -n "$line" ]] && message+=$'\n'"$line"
           done <<< "$CERTIFICATE_ALERT"

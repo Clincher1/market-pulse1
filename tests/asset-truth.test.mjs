@@ -14,8 +14,10 @@ import {
  * Фикстуры — настоящие строки `cached_assets` с прода 01.11.2026:
  *
  *   brent    price "$113.43"   change −1.2622   последние точки 114.88 / 113.43
- *   sp500    price "7,580"     change −1.8175   последние точки 7720.39 / 7580.07
  *   usd-eur  price "0.8951"    change −0.3759
+ *
+ * (Строка S&P 500 из тех же продовых данных больше не используется: актив
+ * выбыл 12.2026, проверка для него не считается — см. тест ниже.)
  *   gold     price "$3,875.4"  change −0.0011   цена из кавычки Twelve Data
  *   btc      price "$77,753"   change +0.4082   цена из кавычки Kraken
  *
@@ -31,12 +33,12 @@ const brent = {
   sparkline: [113.87999725341797, 115.31999969482422, 114.87999725341797, 113.43000030517578],
 };
 
-const sp500 = {
-  id: 'sp500',
-  name: 'S&P 500',
-  price: '7,580',
-  change: -1.8175,
-  sparkline: [7676.77001953125, 7722.60009765625, 7743.97998046875, 7720.39013671875, 7580.06982421875],
+const usdEur = {
+  id: 'usd-eur',
+  name: 'USD/EUR',
+  price: '0.8951',
+  change: -0.5444,
+  sparkline: [0.9012, 0.8998, 0.9000, 0.8951],
 };
 
 test('изменение сходится с опубликованным рядом', () => {
@@ -45,9 +47,10 @@ test('изменение сходится с опубликованным ряд
   assert.equal(brentVerdict.ok, true);
   assert.equal(brentVerdict.expected.toFixed(4), '-1.2622');
 
-  const spVerdict = checkChangeAgainstSeries(sp500);
-  assert.equal(spVerdict.ok, true);
-  assert.equal(spVerdict.expected.toFixed(4), '-1.8175');
+  const fxVerdict = checkChangeAgainstSeries(usdEur);
+  assert.equal(fxVerdict.checked, true);
+  assert.equal(fxVerdict.ok, true);
+  assert.equal(fxVerdict.expected.toFixed(4), '-0.5444');
 });
 
 test('сломанное состояние с прода ловится: 0 % при движении ряда', () => {
@@ -59,8 +62,18 @@ test('сломанное состояние с прода ловится: 0 % п
   assert.equal(broken.stored, 0);
   assert.equal(broken.expected.toFixed(2), '-1.26');
 
-  const brokenSp = checkChangeAgainstSeries({ ...sp500, change: 0 });
-  assert.equal(brokenSp.ok, false);
+  const brokenFx = checkChangeAgainstSeries({ ...usdEur, change: 0 });
+  assert.equal(brokenFx.checked, true);
+  assert.equal(brokenFx.ok, false);
+});
+
+test('выбывший S&P 500 не проверяется: его ряда больше нет на сайте', () => {
+  // Строка кэша с прежней ценой остаётся лежать в базе, но контракта у неё
+  // нет — проверка честно говорит «не проверял», а не сверяет устаревшее значение.
+  const retired = checkChangeAgainstSeries({ id: 'sp500', name: 'S&P 500', price: '7,580', change: 0, sparkline: [7600, 7580] });
+  assert.equal(retired.checked, false);
+  assert.equal(retired.ok, true);
+  assert.match(retired.reason, /неизвестный контракт ряда/);
 });
 
 test('цена, не совпадающая с последней точкой ряда, — расхождение', () => {
@@ -299,4 +312,44 @@ test('one completed observation is sufficient for a later gold quote comparison'
  const verdict=checkChangeAgainstSeries(row);
  assert.equal(verdict.checked,true);assert.equal(verdict.ok,true);assert.equal(verdict.basis,'quote');
  assert.equal(checkChangeAgainstSeries({...row,change:0}).ok,false);
+});
+
+// --- Серебро, платина, палладий: строки cached_assets с прода 08.12.2026 -----
+
+const metals = [
+  // Цена-кавычка 08.12 против закрытия 07.12; изменение считает писатель от
+  // последней датированной точки, а не от предпоследней.
+  { id: 'silver', price: '$45.99', change: 1.3075, sparkline: [46.3535, 46.924999, 45.393002], spark_dates: ['2026-12-05', '2026-12-06', '2026-12-07'], as_of: '2026-12-08 05:54:53+00' },
+  { id: 'platinum', price: '$1,377.20', change: 0.0552, sparkline: [1378.900024, 1389.290039, 1376.439941], spark_dates: ['2026-12-05', '2026-12-06', '2026-12-07'], as_of: '2026-12-08 05:54:57+00' },
+  { id: 'palladium', price: '$953.50', change: -0.4697, sparkline: [966.5, 977.5, 958], spark_dates: ['2026-12-05', '2026-12-06', '2026-12-07'], as_of: '2026-12-08 05:54:56+00' },
+];
+
+test('металлы gold-api проверяются, а не пропускаются как «неизвестный контракт»', () => {
+  // До этой правки проверка стояла красной шесть суток: три живых ряда были
+  // для неё неизвестными, и ни одно их число не сверялось.
+  for (const row of metals) {
+    const verdict = checkChangeAgainstSeries(row);
+    assert.equal(verdict.checked, true, `${row.id} не проверяется`);
+    assert.equal(verdict.basis, 'quote');
+    assert.equal(verdict.ok, true, `${row.id}: ${verdict.expected} против ${verdict.stored}`);
+  }
+  assert.equal(checkChangeAgainstSeries(metals[0]).expected.toFixed(4), '1.3152');
+  assert.equal(checkChangeAgainstSeries(metals[1]).expected.toFixed(4), '0.0552');
+  assert.equal(checkChangeAgainstSeries(metals[2]).expected.toFixed(4), '-0.4697');
+});
+
+test('неверное изменение металла краснеет: проверка не декоративная', () => {
+  for (const row of metals) {
+    const broken = checkChangeAgainstSeries({ ...row, change: 0 });
+    assert.equal(broken.checked, true);
+    assert.equal(broken.ok, false, `${row.id}: ноль прошёл как верное изменение`);
+  }
+});
+
+test('металл без дат ряда не сверяется и не выдумывает расхождение цены', () => {
+  const undated = checkChangeAgainstSeries({ ...metals[0], spark_dates: null });
+  assert.equal(undated.checked, false);
+  assert.equal(undated.ok, true);
+  assert.match(undated.reason, /дат/);
+  assert.equal(undated.priceMismatch, undefined);
 });

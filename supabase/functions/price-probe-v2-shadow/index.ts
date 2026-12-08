@@ -173,7 +173,7 @@ serveWithErrorReporting("price-probe-v2-shadow", async (req: Request) => {
       };
     }
 
-    const fredIds = ["SP500", "DCOILBRENTEU", "DEXUSEU", "NASDAQQGLDI", "CBBTCUSD"];
+    const fredIds = ["DCOILBRENTEU", "DEXUSEU", "NASDAQQGLDI", "CBBTCUSD"];
     const fred: AnyRecord = {};
     for (const id of fredIds) fred[id] = await probeFred(id);
 

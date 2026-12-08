@@ -1,8 +1,8 @@
 const TELEGRAM_API = 'https://api.telegram.org';
 export const SNAPSHOT_HEARTBEAT_STALE_AFTER_MS = 6 * 60 * 60 * 1000;
 const INSTRUMENTS = [
-  { name: 'Brent', identifiers: ['BZ=F', 'brent_yahoo_bzf', 'Brent'] },
-  { name: 'S&P 500', identifiers: ['^GSPC', 'sp500_yahoo_gspc', 'S&P 500'] },
+  // Спот Brent U.S. EIA (слот 37); фьючерс BZ=F (Yahoo) выбыл 12.2026.
+  { name: 'Brent', identifiers: ['RBRTE', 'eia_brent_rbrte_d', 'Brent'] },
   { name: 'Gold', identifiers: ['XAU/USD', 'gold_api_xau_observed_daily', 'XAU', 'Gold'] },
 ];
 
@@ -33,7 +33,7 @@ function sourceError(error) {
 export function createSnapshotHeartbeatReport({ snapshot, error, durationSeconds = 0 } = {}) {
   const duration = Math.max(0, Math.round(Number(durationSeconds) || 0));
   if (!error && Array.isArray(snapshot?.items) && snapshot.items.length === INSTRUMENTS.length) {
-    return { outcome: 'ok', okCount: 3, totalCount: 3, durationSeconds: duration, exportedAt: snapshot.exportedAt };
+    return { outcome: 'ok', okCount: INSTRUMENTS.length, totalCount: INSTRUMENTS.length, durationSeconds: duration, exportedAt: snapshot.exportedAt };
   }
 
   const failed = identifyFailures(error);

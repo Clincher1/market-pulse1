@@ -3,13 +3,10 @@ set -euo pipefail
 
 THRESHOLD_DAYS=30
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Russian Trusted Root CA bundle: the Russia API functions trust it through
+# NODE_EXTRA_CA_CERTS (Vercel) when they verify TLS to cbr.ru. The file keeps its
+# historical name; the path is referenced by the Vercel environment setting.
 BUNDLE="$PROJECT_ROOT/certs/moex-ca-bundle.pem"
-MODE="${1:-full}"
-
-case "$MODE" in
-  full|--bundle-only) ;;
-  *) echo "Usage: $0 [--bundle-only]" >&2; exit 2 ;;
-esac
 
 for command in openssl date awk timeout; do
   command -v "$command" >/dev/null 2>&1 || {
@@ -104,22 +101,6 @@ check_certificate_file() {
 }
 
 check_certificate_file "repository CA bundle" "$BUNDLE" || OVERALL_STATUS=1
-
-if [[ "$MODE" != "--bundle-only" ]]; then
-  ISS_CHAIN="$TMP_DIR/iss-moex-chain.pem"
-  ISS_DIAGNOSTIC="$TMP_DIR/iss-sclient.log"
-  if timeout 30s openssl s_client \
-      -connect iss.moex.com:443 \
-      -servername iss.moex.com \
-      -showcerts \
-      </dev/null >"$ISS_CHAIN" 2>"$ISS_DIAGNOSTIC"; then
-    check_certificate_file "iss.moex.com served chain" "$ISS_CHAIN" || OVERALL_STATUS=1
-  else
-    echo "FAIL: could not retrieve the TLS certificate chain from iss.moex.com:443" >&2
-    ALERT_LINES+=("iss.moex.com served chain — цепочка недоступна; остаток дней: неизвестен")
-    OVERALL_STATUS=1
-  fi
-fi
 
 if [[ -n "${GITHUB_OUTPUT:-}" && ${#ALERT_LINES[@]} -gt 0 ]]; then
   delimiter="CERTIFICATE_ALERT_$(date -u +%s%N)"

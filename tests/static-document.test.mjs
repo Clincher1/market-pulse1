@@ -8,10 +8,19 @@ import { JSDOM } from 'jsdom';
 import { createRoot } from 'react-dom/client';
 import { act, createElement } from 'react';
 import { addStaticDocument, routes, origin, websiteJsonLd } from '../scripts/static-document.mjs';
+import { RETIRED_SNAPSHOT_TICKERS } from '../src/lib/retiredSeries.mjs';
+import { SNAPSHOT_CHART_FILES } from '../src/lib/snapshotSeries.mjs';
 import { securityHeaders } from '../server/origin.mjs';
 
 const exec = promisify(execFile);
 const root = new URL('../', import.meta.url);
+
+// Снимок в репозитории бывает в двух состояниях (до/после первой пересборки
+// после B3): видимые пункты и графики считаются по файлу, а не «ровно два».
+const currentSnapshot = JSON.parse(await readFile(new URL('data/snapshot.json', root), 'utf8'));
+const visibleSnapshotItems = currentSnapshot.items.filter(item => !RETIRED_SNAPSHOT_TICKERS.includes(item.ticker));
+const chartedSnapshotItems = visibleSnapshotItems.filter(item =>
+  SNAPSHOT_CHART_FILES[item.ticker] && (currentSnapshot.series[item.ticker]?.length ?? 0) >= 3);
 
 test('built pages expose useful, distinct semantic HTML and working links without running JS', async () => {
   await mkdir(new URL('.local/', root), { recursive: true });
@@ -36,6 +45,10 @@ test('built pages expose useful, distinct semantic HTML and working links withou
       assert.equal(doc.querySelector('[data-initial-document]').dataset.initialDocument, entry.key);
       if (route === 'status') {
         assert.equal(doc.querySelector('nav [aria-current="page"]'), null);
+        const statusText = doc.querySelector('main').textContent;
+        assert.ok(statusText.includes('каждые 30 минут'));
+        assert.ok(statusText.includes('данные изменились и проверки прошли'));
+        assert.ok(!statusText.includes('03:10'));
         assert.equal(doc.querySelector('footer a[href="/status"]').textContent, 'Состояние данных');
       } else if (route === 'memory') {
         // Архив наблюдений — отдельная страница без пункта в основной навигации:
@@ -74,7 +87,9 @@ test('built pages expose useful, distinct semantic HTML and working links withou
         const indexCss = await readFile(new URL('../src/index.css', import.meta.url), 'utf8');
         assert.match(indexCss, /\.initial-document__snapshot \.static-snapshot__date\s*\{\s*white-space:\s*nowrap;/);
       }
-      assert.equal(doc.querySelectorAll('.static-snapshot__chart').length, route === '' ? 3 : 0);
+      // График — у каждого видимого пункта с историей от трёх точек; таблица — по строке на видимый пункт.
+      assert.equal(doc.querySelectorAll('.static-snapshot__chart').length, route === '' ? chartedSnapshotItems.length : 0);
+      assert.equal(doc.querySelectorAll('.initial-document__snapshot tbody tr').length, route === '' ? visibleSnapshotItems.length : 0);
       for (const link of doc.querySelectorAll('a[href]')) {
         const href = link.getAttribute('href');
         if (href.startsWith('#')) assert.ok(doc.getElementById(href.slice(1)));
@@ -89,7 +104,8 @@ test('built pages expose useful, distinct semantic HTML and working links withou
       assert.equal(doc.querySelectorAll('script[type="module"][src]').length, 1);
       assert.equal(doc.querySelectorAll('script:not([src]):not([type="application/ld+json"])').length, 0);
       assert.equal(doc.querySelectorAll('[style], [hidden], noscript').length, 0);
-      assert.equal(doc.querySelectorAll('time').length, route === '' ? 7 : 0);
+      // Одна метка времени экспорта, по одной на строку таблицы и по одной на график.
+      assert.equal(doc.querySelectorAll('time').length, route === '' ? 1 + visibleSnapshotItems.length + chartedSnapshotItems.length : 0);
       dom.window.close();
     }
   } finally { await rm(dir, { recursive: true, force: true }); }

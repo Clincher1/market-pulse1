@@ -9,7 +9,7 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
-import { freshnessTone, moscowClock, observationLabel, observationLagLabel, quoteTimestampUnverified } from "@/lib/asOf";
+import { freshnessTone, isGoldSpotMarketClosed, moscowClock, observationLabel, observationLagLabel, quoteTimestampUnverified } from "@/lib/asOf";
 import FreshnessDot from "./FreshnessDot";
 import { formatCapPercent, formatPercent } from "@/lib/percent";
 import { formatPriceText } from "@/lib/price";
@@ -33,12 +33,11 @@ import {
  */
 const SATURATION_CAPS: Record<string, number> = {
   "usd-eur": 0.8,
-  sp500: 2,
   gold: 2.5,
   silver: 4,
   platinum: 3,
   palladium: 4,
-  brent: 4,
+  "brent-spot-eia": 4,
   btc: 6,
 };
 
@@ -252,17 +251,11 @@ const ASSET_SOURCE_META: Record<string, AssetSourceMeta> = {
     url: "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
     note: "Дневные референсные курсы ЕЦБ.",
   },
-  sp500: {
-    provider: "Yahoo Finance",
-    series: "^GSPC — индекс S&P 500, дневное закрытие",
-    url: "https://finance.yahoo.com/quote/%5EGSPC",
-    note: "Закрытие дня по индексу S&P 500. Последнее значение — закрытие последней завершённой сессии, поэтому может отставать от календарной даты на день-два.",
-  },
-  brent: {
-    provider: "Yahoo Finance",
-    series: "BZ=F — фьючерс Brent, $/баррель",
-    url: "https://finance.yahoo.com/quote/BZ%3DF",
-    note: "Это фьючерс ближайшего месяца на Brent (NYMEX), а не спот EIA. Спот и фьючерс расходятся на несколько долларов, поэтому плитка называет инструмент, а не только сорт нефти.",
+  "brent-spot-eia": {
+    provider: "U.S. Energy Information Administration",
+    series: "RBRTE.D — спот Brent, $/баррель",
+    url: "https://www.eia.gov/dnav/pet/hist/RBRTED.htm",
+    note: "Спот Brent по данным U.S. EIA (ряд RBRTE.D): цена физической нефти, а не фьючерс. EIA публикует ряд с отставанием около недели, живой котировки нет — на плитке указана дата наблюдения.",
   },
   gold: {
     provider: "gold-api.com",
@@ -407,12 +400,14 @@ function HeatTile({
       : TrendingDown;
   const observed = observationLabel(asset.asOf);
   const asOf = moscowClock(asset.updatedAt);
-  const updatedAtMs = asset.updatedAt ? Date.parse(asset.updatedAt) : Number.NaN;
-  const isBrentStale = asset.id === "brent" && requestTimeMs !== null &&
-    (!Number.isFinite(updatedAtMs) || requestTimeMs - updatedAtMs > 15 * 60 * 1000);
-  // Match the quote-age budgets used by the backend data contract.
+  // Match the quote-age budgets used by the backend data contract (daily series —
+  // the EIA Brent spot, the ECB reference rate — have no minute budget: their
+  // freshness is judged by the observation date, see selfcheck assets_asof).
   const quoteMaxAgeMinutes = ["gold", "silver", "platinum", "palladium"].includes(asset.id) ? 180 : asset.id === "btc" ? 120 : undefined;
   const quoteReferenceTime = new Date(requestTimeMs ?? Date.now());
+  const goldMarketClosed = asset.id === "gold"
+    ? isGoldSpotMarketClosed(quoteReferenceTime)
+    : false;
   const quoteTimeUnverified = quoteMaxAgeMinutes !== undefined && quoteTimestampUnverified(
     asset.asOf,
     quoteReferenceTime,
@@ -421,11 +416,16 @@ function HeatTile({
     asset.asOf,
     quoteReferenceTime,
     quoteMaxAgeMinutes,
+    goldMarketClosed === true,
   ) === "stale";
   const provider = asset.sourceLabel || ASSET_SOURCE_META[asset.id]?.provider || '';
   const goldpriceAttribution = asset.id === 'gold' && provider.includes('GoldPrice.dev');
-  const isYahooDaily = (asset.id === 'sp500' || asset.id === 'brent') && /yahoo finance/i.test(provider);
-  const yahooLag = isYahooDaily ? observationLagLabel(asset.asOf) : '';
+  // Спот Brent (EIA) — дневной ряд с лагом публикации около недели: читателю
+  // нужно явно сказать, что дата наблюдения отстаёт от сегодняшней, иначе
+  // прошлонедельная цена выглядит застрявшей. У плиток с живой котировкой
+  // (золото, BTC) и у курса ЕЦБ дата наблюдения и так напечатана рядом.
+  const observationLag = asset.id === 'brent-spot-eia' ? observationLagLabel(asset.asOf) : '';
+  const observationLagText = observationLag ? ` Дата наблюдения отстает: ${observationLag}.` : '';
   const tooltip =
     `${asset.name}: ${formatPriceText(asset.price)}` +
     // Если источник сказал, на какой момент верна цена, показываем именно это.
@@ -438,7 +438,8 @@ function HeatTile({
     "Белая мини-линия показывает форму последних сохранённых значений без оси цены и времени: точки стоят на равном расстоянии, поэтому пропуски в датах на ней не видны. " +
     "Площадь плитки одинакова для всех активов и ничего не кодирует. " +
     "Нажмите на плитку, чтобы развернуть график, статистику периода, диапазон сохранённых значений и источник данных." +
-    (yahooLag ? ` Дата Yahoo: ${yahooLag}.` : "") +
+    observationLagText +
+    (goldMarketClosed === true ? " Рынок золота закрыт по расписанию; показана последняя известная котировка." : "") +
     (quoteTimeUnverified ? " Внимание: время котировки не подтверждено (отсутствует, некорректно или находится в будущем)." : quoteStale ? " Внимание: момент котировки старше допустимого интервала." : "") +
     (isFallback
       ? " Внимание: свежая цена для этой плитки не получена, поэтому цена и изменение не показаны."
@@ -473,13 +474,13 @@ function HeatTile({
             {asset.name}
           </span>
           <div className="flex items-center gap-[var(--space-1)]">
-            {(isBrentStale || quoteStale || quoteTimeUnverified) && (
+            {(quoteStale || quoteTimeUnverified || goldMarketClosed === true) && (
               <span
-                data-testid={quoteTimeUnverified ? "quote-time-unverified-status" : quoteStale ? "quote-stale-status" : "brent-stale-status"}
+                data-testid={quoteTimeUnverified ? "quote-time-unverified-status" : goldMarketClosed === true ? "gold-market-closed-status" : "quote-stale-status"}
                 role="status"
                 className="rounded-full border border-amber-200 bg-amber-50 px-[var(--space-1)] py-[var(--space-1)] text-[10px] font-black uppercase tracking-wider text-amber-900"
               >
-                {quoteTimeUnverified ? "Время не подтверждено" : quoteStale ? "Цена устарела" : "Stale"}
+                {quoteTimeUnverified ? "Время не подтверждено" : goldMarketClosed === true ? "Рынок закрыт" : quoteStale ? "Цена устарела" : "Stale"}
               </span>
             )}
             <DirectionIcon
@@ -511,7 +512,7 @@ function HeatTile({
 
         {!isFallback && (
           <div className="mt-[var(--space-1)] flex flex-wrap items-center gap-x-[var(--space-1)] gap-y-[var(--space-1)] text-[11px] font-medium text-text-muted">
-            <FreshnessDot asOf={asset.asOf} maxAgeMinutes={quoteMaxAgeMinutes} />
+            <FreshnessDot asOf={asset.asOf} maxAgeMinutes={quoteMaxAgeMinutes} marketClosed={goldMarketClosed === true} />
             {goldpriceAttribution ? (
               // Видимая ссылка на goldprice.dev рядом с котировкой — условие
               // коммерческого показа на бесплатном тарифе GoldPrice.dev.
@@ -528,7 +529,7 @@ function HeatTile({
               <span>{provider}</span>
             )}
             {(observed || asset.updatedAt) && <span>{observed || `обновлено ${asOf} МСК`}</span>}
-            {yahooLag && <span data-testid="yahoo-observation-lag">{yahooLag}</span>}
+            {observationLag && <span data-testid="observation-lag">{observationLag}</span>}
           </div>
         )}
 
@@ -1574,7 +1575,7 @@ export default function MarketHeatmap({
       ? (assets.find((asset) => asset.id === selectedId) ?? null)
       : null;
 
-  // Синхронизируем выбор с URL (?asset=brent), чтобы панелью можно было
+  // Синхронизируем выбор с URL (?asset=brent-spot-eia), чтобы панелью можно было
   // делиться ссылкой, не ломая якорную навигацию по разделам.
   useEffect(() => {
     try {

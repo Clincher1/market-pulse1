@@ -1,14 +1,17 @@
 import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { isStooqBrentDailyUrl } from '../supabase/functions/_shared/stooq-daily.mjs';
 import { compareDailyCloseRevision } from '../supabase/functions/_shared/price-revisions.mjs';
 
 const DAY = 86400000;
 const PROJECT_URL = 'https://hekzplfftannlzwvgwwm.supabase.co';
+// Сколько дней истории показывать по инструменту. Семь дней — «последние
+// дневные наблюдения» для рядов, которые публикуются ежедневно. Спот Brent EIA
+// выходит с отставанием около недели, поэтому в семидневном окне лежали бы одна-две
+// точки; ему отведено тридцать дней — как «линия 30 дней» слота 37.
+const DEFAULT_HISTORY_DAYS = 7;
 const historyContracts = [
-  { id: 'brent_yahoo_bzf', ticker: 'BZ=F' },
-  { id: 'sp500_yahoo_gspc', ticker: '^GSPC' },
+  { id: 'eia_brent_rbrte_d', ticker: 'RBRTE.D', historyDays: 30 },
   { id: 'gold_api_xau_observed_daily', ticker: 'XAU' },
 ];
 // Золото живёт на одном из известных рядов провайдера: реестр выбирает ряд как
@@ -23,6 +26,8 @@ const goldSeries = {
   },
   gold_goldprice_xau_spot_daily: {
     symbol: 'XAU-USD-SPOT', provider: 'goldprice.dev',
+    // Условия Free-тарифа GoldPrice.dev: видимая ссылка на goldprice.dev рядом с ценой.
+    sourcePage: 'https://goldprice.dev/',
     sourceUrls: [
       'https://api.goldprice.dev/v1/prices?symbol=XAU-USD-SPOT&include=sources',
       'https://api.goldprice.dev/v1/bars?symbol=XAU-USD-SPOT&interval=1d',
@@ -30,18 +35,30 @@ const goldSeries = {
     basis: 'Датированное наблюдение GoldPrice.dev: закрытые дневные бары плюс последняя котировка завершённых UTC-суток, не официальный close; задержка Free-тарифа 15 минут.',
   },
 };
-const goldSourceUrls = new Set(Object.values(goldSeries).flatMap(series => series.sourceUrls));
+// Ссылка-кредит (sourcePage) — тоже допустимый адрес источника в опубликованном снимке.
+const goldSourceUrls = new Set([
+  ...Object.values(goldSeries).flatMap(series => series.sourceUrls),
+  ...Object.values(goldSeries).map(series => series.sourcePage).filter(Boolean),
+]);
 
+const EIA_SOURCE_URL = 'https://api.eia.gov/v2/petroleum/pri/spt/data/';
+const EIA_SOURCE_PAGE = 'https://www.eia.gov/dnav/pet/hist/RBRTED.htm';
 const contracts = [
-  { id: 'brent_yahoo_bzf', symbol: 'BZ=F', provider: 'Yahoo Finance',
-    instrumentType: 'commodity_future', unit: 'usd_per_barrel',
-    instrument: 'Brent, фьючерс ближайшего месяца NYMEX', displayUnit: 'USD за баррель',
-    basis: 'Дневное наблюдение Yahoo Finance BZ=F, дата торговой сессии без времени; текущий незакрытый день исключён. Не спотовая цена Brent.',
-    sourceUrl: 'https://query1.finance.yahoo.com/v8/finance/chart/BZ%3DF?range=1y&interval=1d' },
-  { id: 'sp500_yahoo_gspc', symbol: '^GSPC', provider: 'Yahoo Finance',
-    instrumentType: 'cash_index', unit: 'index_points',
-    instrument: 'Индекс S&P 500', displayUnit: 'пункты индекса',
-    sourceUrl: 'https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=1y&interval=1d' },
+  // Спот Brent — государственный дневной ряд U.S. EIA (серия RBRTE.D, public
+  // domain при видимой атрибуции). Фьючерс BZ=F (Yahoo) убран 12.2026: у
+  // правообладателя нет разрешения на публичное отображение. `sourceUrl` —
+  // адрес, который записал писатель (сверяется с экспортом), `sourcePage` —
+  // страница ряда для человека (ссылка «Источник» на сайте). `replaces` —
+  // пункт прежнего снимка, который этот контракт заменяет однократно при
+  // первой пересборке; `maxAgeDays` — допуск возраста наблюдения (издатель
+  // публикует день с отставанием около недели).
+  { id: 'eia_brent_rbrte_d', symbol: 'RBRTE.D', provider: 'eia', sourceName: 'U.S. EIA',
+    instrumentType: 'commodity_spot', unit: 'usd_per_barrel',
+    instrument: 'Brent, спот (EIA)', displayUnit: 'USD за баррель',
+    basis: 'Дневное наблюдение U.S. EIA, серия RBRTE.D (Europe Brent Spot Price FOB): дата дня наблюдения без времени; издатель публикует точку с отставанием около недели, поэтому дата наблюдения раньше даты снимка. Это спот, а не фьючерс: цена отличается от фьючерса BZ=F. Source: U.S. Energy Information Administration.',
+    sourceUrl: EIA_SOURCE_URL, sourcePage: EIA_SOURCE_PAGE,
+    maxAgeDays: 10, closedDayOnly: true,
+    replaces: { ticker: 'BZ=F', instrument: 'Brent, фьючерс ближайшего месяца NYMEX' } },
   { id: 'gold_api_xau_observed_daily', symbol: 'XAU', provider: 'gold-api.com',
     instrumentType: 'commodity_spot', unit: 'usd_per_troy_ounce',
     instrument: 'Золото, спот XAU/USD', displayUnit: 'USD за тройскую унцию',
@@ -70,13 +87,23 @@ export function buildSnapshot(payload, previous, now = new Date()) {
   const exportedTime = Date.parse(payload.exportedAt);
   requireThat(Number.isFinite(now.getTime()) && Math.abs(exportedTime - now.getTime()) <= 300000,
     'Database export timestamp differs from runner clock by over five minutes');
+  // Предыдущий снимок может содержать ещё и выбывший пункт S&P 500 (до первой
+  // пересборки после его удаления): лишний пункт не мешает, недостающий — мешает.
   requireThat(previous?.schemaVersion === 1 && Array.isArray(previous.items)
-    && previous.items.length === 3, 'Existing snapshot contract is invalid');
+    && previous.items.length >= contracts.length, 'Existing snapshot contract is invalid');
   requireThat(timestamp(previous.exportedAt) && Date.parse(previous.exportedAt) <= exportedTime,
     'Export would move the snapshot backwards');
-  requireThat(Array.isArray(payload.rows) && payload.rows.length === 3
-    && new Set(payload.rows.map(row => row?.id)).size === 3,
-  'Export must contain exactly three unique instruments');
+  // Публичный RPC продолжает экспортировать выбывшие ряды (S&P 500, фьючерс
+  // BZ=F), пока их адреса не убраны из самой функции (это миграция). Такую
+  // строку игнорируем; любую другую лишнюю — отвергаем, недостающую — тоже.
+  const retiredExportInstruments = new Set(['sp500_yahoo_gspc', 'brent_yahoo_bzf']);
+  const instrumentIds = contract => (contract.series ? Object.keys(contract.series) : [contract.id]);
+  const knownInstruments = new Set(contracts.flatMap(instrumentIds));
+  requireThat(Array.isArray(payload.rows)
+    && new Set(payload.rows.map(row => row?.id)).size === payload.rows.length
+    && payload.rows.every(row => knownInstruments.has(row?.id) || retiredExportInstruments.has(row?.id))
+    && contracts.every(contract => payload.rows.some(row => instrumentIds(contract).includes(row?.id))),
+  'Export must contain every contract instrument and no unknown instruments');
   const exportDay = payload.exportedAt.slice(0, 10);
   const instrumentFailures = [];
   const items = contracts.map(contract => {
@@ -86,21 +113,23 @@ export function buildSnapshot(payload, previous, now = new Date()) {
         : payload.rows.find(candidate => candidate?.id === contract.id);
       const label = contract.symbol;
       const series = contract.series?.[row?.id];
-      const stooqFallback = contract.id === 'brent_yahoo_bzf' && isStooqBrentDailyUrl(row?.sourceUrl);
       requireThat(row && ['instrumentType', 'unit'].every(field => row[field] === contract[field])
         && (contract.series
           ? series && row.symbol === series.symbol && row.provider === series.provider
             && series.sourceUrls.includes(row.sourceUrl)
           : ['symbol', 'provider'].every(field => row[field] === contract[field])
-            && (row.sourceUrl === contract.sourceUrl || stooqFallback))
+            && row.sourceUrl === contract.sourceUrl)
         && row.currency === 'USD' && row.frequency === 'daily', `${label}: instrument metadata mismatch`);
       requireThat(typeof row.value === 'string' && /^\d+(?:\.\d+)?$/.test(row.value)
         && Number.isFinite(Number(row.value)) && Number(row.value) > 0,
       `${label}: missing or invalid numeric string`);
       requireThat(calendar(row.observationDate), `${label}: invalid observation calendar date`);
       const age = (Date.parse(exportDay) - Date.parse(row.observationDate)) / DAY;
-      requireThat(age >= 0 && age <= 7, `${label}: observation is future-dated or older than seven UTC calendar days`);
-      if (contract.id === 'brent_yahoo_bzf' || contract.id === 'sp500_yahoo_gspc') {
+      const maxAgeDays = contract.maxAgeDays ?? 7;
+      const ageLimit = maxAgeDays === 7 ? 'seven' : String(maxAgeDays);
+      requireThat(age >= 0 && age <= maxAgeDays,
+        `${label}: observation is future-dated or older than ${ageLimit} UTC calendar days`);
+      if (contract.closedDayOnly) {
         requireThat(row.observationDate < exportDay,
           `${label}: current daily bar is incomplete and must not enter the static snapshot`);
       }
@@ -111,21 +140,36 @@ export function buildSnapshot(payload, previous, now = new Date()) {
         `${label}: invalid or future price timestamp`);
       }
       requireThat(label !== 'XAU' || timestamp(row.priceTimestamp), `${label}: exact observation time is required`);
+      // Контракт показа сверяется с прежним пунктом снимка — кроме одного
+      // случая: когда контракт открыто заменяет выбывший инструмент и называет
+      // его (`replaces`). Тогда в прежнем снимке лежит пункт с другим тикером,
+      // и instrument/unit берутся из контракта, а не из старого пункта. Любое
+      // другое расхождение — «контракт показа изменился» — по-прежнему ошибка.
       const old = previous.items.find(item => item.ticker === label);
-      const sourceName = stooqFallback ? 'Stooq (fallback)' : (series?.provider ?? contract.provider);
-      const oldSourceValid = contract.series
-        ? goldSourceUrls.has(old?.source?.url)
-        : old?.source?.url === contract.sourceUrl
-          || (contract.id === 'brent_yahoo_bzf' && isStooqBrentDailyUrl(old?.source?.url));
-      requireThat(old?.instrument === contract.instrument && old.unit === contract.displayUnit
-        && old.source?.name && oldSourceValid
-        && typeof old.basis === 'string' && old.basis.trim(), `${label}: existing display contract changed`);
+      const replaced = !old && contract.replaces
+        ? previous.items.find(item => item.ticker === contract.replaces.ticker)
+        : undefined;
+      if (!old) {
+        requireThat(replaced?.instrument === contract.replaces?.instrument,
+          `${label}: replaced snapshot item ${contract.replaces?.ticker} is missing or unexpected`);
+      }
+      const sourceName = series?.provider ?? contract.sourceName ?? contract.provider;
+      if (old) {
+        const oldSourceValid = contract.series
+          ? goldSourceUrls.has(old.source?.url)
+          : old.source?.url === (contract.sourcePage ?? contract.sourceUrl);
+        requireThat(old.instrument === contract.instrument && old.unit === contract.displayUnit
+          && old.source?.name && oldSourceValid
+          && typeof old.basis === 'string' && old.basis.trim(), `${label}: existing display contract changed`);
+      }
+      const instrument = old ? old.instrument : contract.instrument;
+      const unit = old ? old.unit : contract.displayUnit;
 
       const observationDate = label === 'XAU' ? row.priceTimestamp : row.observationDate;
       let value = row.value;
       let revision = null;
-      const sameClosedSession = ['brent_yahoo_bzf', 'sp500_yahoo_gspc'].includes(contract.id)
-        && old.observedAt === observationDate;
+      const sameClosedSession = Boolean(contract.closedDayOnly)
+        && old?.observedAt === observationDate;
       if (sameClosedSession && Number(old.value) !== Number(row.value)) {
         const comparison = compareDailyCloseRevision({
           instrumentId: contract.id,
@@ -175,7 +219,7 @@ export function buildSnapshot(payload, previous, now = new Date()) {
         if (!revision || matchesCurrentRevision) {
           revision = stored;
           if (revision.status === 'pending review') {
-            value = old.observedAt === observationDate ? old.value : revision.originalValue;
+            value = old?.observedAt === observationDate ? old.value : revision.originalValue;
           } else {
             value = revision.revisedValue;
           }
@@ -183,18 +227,15 @@ export function buildSnapshot(payload, previous, now = new Date()) {
       }
 
       return {
-        ticker: label, instrument: old.instrument, value, unit: old.unit,
+        ticker: label, instrument, value, unit,
         observedAt: observationDate,
         ...(revision ? { revision } : {}),
-        basis: stooqFallback
-          ? 'Дневное наблюдение Stooq QA.F (NYMEX), резервный источник fallback; тот же ближайший фьючерс Brent, не спот EIA.'
-          : contract.series
-            ? series.basis ?? old.basis
-            : contract.basis ?? old.basis,
+        basis: contract.series
+          ? series.basis ?? old?.basis
+          : contract.basis ?? old?.basis,
         source: {
           name: sourceName,
-          url: row.sourceUrl,
-          ...(stooqFallback ? { role: 'fallback' } : {}),
+          url: series?.sourcePage ?? contract.sourcePage ?? row.sourceUrl,
         },
       };
     } catch (error) {
@@ -206,9 +247,10 @@ export function buildSnapshot(payload, previous, now = new Date()) {
   return { schemaVersion: 1, exportedAt: payload.exportedAt, items };
 }
 
-function buildHistory(rows, item, exportDay) {
-  requireThat(Array.isArray(rows) && rows.length <= 7, `${item.ticker}: history response must contain at most seven rows`);
-  const windowStart = new Date(Date.parse(`${exportDay}T00:00:00Z`) - 6 * DAY).toISOString().slice(0, 10);
+function buildHistory(rows, item, exportDay, historyDays = DEFAULT_HISTORY_DAYS) {
+  requireThat(Array.isArray(rows) && rows.length <= historyDays,
+    `${item.ticker}: history response must contain at most ${historyDays} rows`);
+  const windowStart = new Date(Date.parse(`${exportDay}T00:00:00Z`) - (historyDays - 1) * DAY).toISOString().slice(0, 10);
   const byDate = new Map();
   for (const row of rows) {
     requireThat(row && typeof row === 'object' && calendar(row.observation_date)
@@ -252,12 +294,13 @@ export async function fetchSnapshotHistory({ url, key, fetchImpl, snapshot, gold
       const instrumentId = contract.ticker === 'XAU' ? goldInstrumentId : contract.id;
       const item = snapshot.items.find(candidate => candidate.ticker === contract.ticker);
       requireThat(item, `${contract.ticker}: current snapshot row is missing`);
+      const historyDays = contract.historyDays ?? DEFAULT_HISTORY_DAYS;
       const query = new URLSearchParams({
         select: 'instrument_id,observation_date,price',
         instrument_id: `eq.${instrumentId}`,
         observation_date: `lte.${item.observedAt.slice(0, 10)}`,
         order: 'observation_date.desc',
-        limit: '7',
+        limit: String(historyDays),
       });
       let response;
       try {
@@ -271,7 +314,7 @@ export async function fetchSnapshotHistory({ url, key, fetchImpl, snapshot, gold
       const rows = await readJsonResponse(response, `${contract.ticker} history query`);
       requireThat(Array.isArray(rows) && rows.every(row => row?.instrument_id === instrumentId),
         `${contract.ticker}: history response contains an unexpected instrument`);
-      series[contract.ticker] = buildHistory(rows, item, exportDay);
+      series[contract.ticker] = buildHistory(rows, item, exportDay, historyDays);
     } catch (error) {
       failures.push(`${contract.ticker}: ${error.message}`);
     }
@@ -281,13 +324,17 @@ export async function fetchSnapshotHistory({ url, key, fetchImpl, snapshot, gold
 }
 
 export async function fetchSnapshotRevisions({ url, key, fetchImpl, snapshot }) {
+  // Журнал пересмотров читается по инструменту закрытого дневного ряда
+  // (сейчас — спот Brent EIA); для остальных инструментов пересмотр не определён.
+  const closedDaily = contracts.find(contract => contract.closedDayOnly);
+  if (!closedDaily) return [];
   const observations = snapshot.items
-    .filter(item => item.ticker === 'BZ=F' || item.ticker === '^GSPC')
+    .filter(item => item.ticker === closedDaily.symbol)
     .map(item => item.observedAt.slice(0, 10));
   if (!observations.length) return [];
   const query = new URLSearchParams({
     select: 'instrument,observation_date,original_value,revised_value,delta_pct,first_seen_at,revision_seen_at,source,status,note',
-    instrument: 'in.(brent_yahoo_bzf,sp500_yahoo_gspc)',
+    instrument: `eq.${closedDaily.id}`,
     observation_date: `gte.${observations.sort()[0]}`,
     order: 'revision_seen_at.desc',
     limit: '100',
@@ -303,12 +350,59 @@ export async function fetchSnapshotRevisions({ url, key, fetchImpl, snapshot }) 
   }
   const rows = await readJsonResponse(response, 'Price revision annotations query');
   requireThat(Array.isArray(rows) && rows.every(row =>
-    ['brent_yahoo_bzf', 'sp500_yahoo_gspc'].includes(row?.instrument)
+    row?.instrument === closedDaily.id
     && calendar(row?.observation_date)
     && ['accepted', 'pending review'].includes(row?.status)),
   'Price revision query returned invalid annotations');
   const dates = new Set(observations);
   return rows.filter(row => dates.has(row.observation_date));
+}
+
+/**
+ * Публичный экспорт снимка — тот же запрос к RPC export_static_snapshot_v2,
+ * что делает публикация. Нужен и пробе доступа, и проверке конфигурации: по
+ * составу строк видно, применена ли миграция 20261207170000 (B3).
+ */
+export async function fetchStaticSnapshotExport({ url = PROJECT_URL, key, fetchImpl = fetch } = {}) {
+  requireThat(typeof key === 'string' && key.length > 0,
+    'Set SNAPSHOT_SUPABASE_READ_KEY to the existing publishable key (not service_role/secret)');
+  let response;
+  try {
+    response = await fetchImpl(`${url.replace(/\/$/, '')}/rest/v1/rpc/export_static_snapshot_v2`, {
+      method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: '{}',
+      redirect: 'error', signal: AbortSignal.timeout(20000),
+    });
+  } catch {
+    throw new Error('Snapshot RPC request failed or timed out; original file unchanged');
+  }
+  requireThat(response.ok, `Snapshot RPC failed: HTTP ${response.status}`);
+  // Database response is deliberately small. Bound parsing as well as the request timeout.
+  let raw;
+  try { raw = await response.text(); } catch { throw new Error('Snapshot RPC response read failed'); }
+  requireThat(raw.length <= 65536, 'Snapshot RPC response is too large');
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error('Snapshot RPC returned invalid JSON');
+  }
+}
+
+/**
+ * Какой экспорт отдаёт публичная функция прямо сейчас:
+ *   'eia-brent-spot'        — миграция 20261207170000 применена: ряд EIA и золото,
+ *                             выбывших строк Yahoo нет (целевое состояние B3);
+ *   'retired-brent-futures' — функция ещё прежняя: фьючерс BZ=F, индекс S&P 500 и золото, ряда EIA нет
+ *                             (публикация обязана отказать, а не публиковать фьючерс);
+ *   null                    — неизвестная смесь строк: ни то, ни другое, дефект.
+ */
+export function snapshotExportState(payload) {
+  const ids = new Set((Array.isArray(payload?.rows) ? payload.rows : []).map(row => row?.id).filter(Boolean));
+  const eia = ids.has('eia_brent_rbrte_d');
+  const futures = ids.has('brent_yahoo_bzf');
+  const sp500 = ids.has('sp500_yahoo_gspc');
+  if (eia && !futures && !sp500) return 'eia-brent-spot';
+  if (!eia && futures && sp500) return 'retired-brent-futures';
+  return null;
 }
 
 export async function updateSnapshot({
@@ -321,22 +415,7 @@ export async function updateSnapshot({
   requireThat(typeof key === 'string' && /^sb_publishable_[A-Za-z0-9_-]+$/.test(key),
     'Set SNAPSHOT_SUPABASE_READ_KEY to the existing publishable key (not service_role/secret)');
   const previous = JSON.parse(await readFile(file, 'utf8'));
-  let response;
-  try {
-    response = await fetchImpl(`${PROJECT_URL}/rest/v1/rpc/export_static_snapshot_v2`, {
-      method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: '{}',
-      redirect: 'error', signal: AbortSignal.timeout(20000),
-    });
-  } catch {
-    throw new Error('Snapshot RPC request failed or timed out; original file unchanged');
-  }
-  requireThat(response.ok, `Snapshot RPC failed: HTTP ${response.status}`);
-  // Database response is deliberately small. Bound parsing as well as the request timeout.
-  let raw;
-  try { raw = await response.text(); } catch { throw new Error('Snapshot RPC response read failed'); }
-  requireThat(raw.length <= 65536, 'Snapshot RPC response is too large');
-  let payload;
-  try { payload = JSON.parse(raw); } catch { throw new Error('Snapshot RPC returned invalid JSON'); }
+  const payload = await fetchStaticSnapshotExport({ url: PROJECT_URL, key, fetchImpl });
   const validated = buildSnapshot(payload, previous, now());
   let revisions = [];
   let revisionAnnotationsAvailable = true;

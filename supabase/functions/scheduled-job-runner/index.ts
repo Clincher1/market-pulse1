@@ -7,14 +7,14 @@ import {
   overallVerdict,
   percentChange,
   shouldWarnForStagnation,
+  weekendMarketReminder,
 } from "./logic.mjs";
 import { freshnessVerdict } from "../_shared/data-contract.ts";
 
-const ASSET_IDS = ["brent", "sp500", "gold"] as const;
+const ASSET_IDS = ["brent-spot-eia", "gold"] as const;
 const ALERT_DEDUPLICATION_MS = 15 * 60 * 1000;
 const MESSAGE_TYPE: Record<(typeof ASSET_IDS)[number], string> = {
-  brent: "brent_stale",
-  sp500: "sp500_stale",
+  "brent-spot-eia": "brent_spot_eia_stale",
   gold: "gold_stale",
 };
 
@@ -165,19 +165,16 @@ function formattedChange(change: number | null): string | null {
 }
 
 function freshnessText(verdicts: Record<AssetId, Verdict>): string {
-  const labels: Record<AssetId, string> = { brent: "Brent", sp500: "S&P 500", gold: "золото" };
+  const labels: Record<AssetId, string> = { "brent-spot-eia": "Brent, спот (EIA)", gold: "золото" };
   const bad = ASSET_IDS.filter((id) => verdicts[id].status !== "ok");
   if (bad.length === 0) return "Данные: все свежие.";
   return `Данные: ${bad.map((id) => `${labels[id]} — ${verdicts[id].status === "stale" ? "устарели" : "нет данных"}`).join("; ")}.`;
 }
 
 function alertMessage(assetId: AssetId, verdict: Verdict): string {
-  const name: Record<AssetId, string> = { brent: "Brent", sp500: "S&P 500", gold: "Золото" };
+  const name: Record<AssetId, string> = { "brent-spot-eia": "Brent, спот (EIA)", gold: "Золото" };
   if (verdict.status === "no_data") return `⚠️ ${name[assetId]}: нет пригодных данных в кэше.`;
-  if (assetId === "sp500") {
-    return `⚠️ S&P 500: последнее закрытие ${formattedDate(verdict.asOf)}; ожидалось ${formattedDate(verdict.expectedSessionDate)}.`;
-  }
-  return `⚠️ ${name[assetId]}: кэш не обновлялся ${verdict.ageMinutes ?? "?"} мин.; порог 120 мин.`;
+  return `⚠️ ${name[assetId]}: кэш не обновлялся ${verdict.ageMinutes ?? "?"} мин.; порог ${assetId === "gold" ? 120 : 1440} мин.`;
 }
 
 async function sendTelegram(text: string): Promise<void> {
@@ -268,22 +265,23 @@ function digestText(
       ? null
       : percentChange(verdicts[id].price ?? Number.NaN, previousAssets[id].price),
   ])) as Record<AssetId, number | null>;
+  const weekendReminder = weekendMarketReminder(today);
   const lines = [
     `📊 Market Pulse — ${formattedDate(today)}`,
-    `• Brent: ${formattedPrice(rows.brent)}${formattedChange(changes.brent) ? ` (${formattedChange(changes.brent)})` : ""}`,
-    `• S&P 500: ${formattedPrice(rows.sp500)}${formattedChange(changes.sp500) ? ` (${formattedChange(changes.sp500)})` : ""} (закрытие ${formattedDate(verdicts.sp500.asOf)})`,
+    `• Brent, спот (EIA): ${formattedPrice(rows["brent-spot-eia"])}${formattedChange(changes["brent-spot-eia"]) ? ` (${formattedChange(changes["brent-spot-eia"])})` : ""}`,
     `• Золото: ${formattedPrice(rows.gold)}${formattedChange(changes.gold) ? ` (${formattedChange(changes.gold)})` : ""}`,
     freshnessText(verdicts),
+    ...(weekendReminder ? [weekendReminder] : []),
     `Планировщик дайджеста: ${runCounts.succeeded} ок, ${runCounts.failed} сбоев за 24ч.`,
     `Самопроверка: ${selfcheckCounts.succeeded} успешных запусков, ${selfcheckCounts.failed} с ошибками за 24ч.`,
   ];
   if (!hasYesterday) lines.push("первый отчёт — сравнение за 24ч появится завтра");
 
   const warnings: string[] = [];
-  if (shouldWarnForStagnation(today, changes.brent, changes.gold)) {
+  if (shouldWarnForStagnation(today, changes.gold)) {
     const warning = "⚠️ Движения нет — проверьте источник данных";
     lines.push(warning);
-    warnings.push("stagnation: Brent and gold moved less than 0.01% over 24h");
+    warnings.push("stagnation: gold moved less than 0.01% over 24h");
   }
   return { text: lines.join("\n"), changes, warnings };
 }
@@ -398,7 +396,7 @@ Deno.serve(async (req) => {
     const nowMs = now.getTime();
     const configuredDigestHourMsk = digestHourMsk();
     const assets = await restJson(
-      "cached_assets?select=id,price,updated_at,as_of&id=in.(brent,sp500,gold)",
+      "cached_assets?select=id,price,updated_at,as_of&id=in.(brent-spot-eia,gold)",
     ) as CachedAsset[];
     const rows = Object.fromEntries(ASSET_IDS.map((id) => [id, assets.find((asset) => asset.id === id)])) as Record<AssetId, CachedAsset | undefined>;
 
@@ -417,14 +415,14 @@ Deno.serve(async (req) => {
       throw new HttpError(detail, 503);
     }
 
-    // A missing Brent row/update timestamp is a monitor failure, not a successful no_data response.
-    if (verdicts.brent.status === "no_data") {
+    // A missing Brent spot row/update timestamp is a monitor failure, not a successful no_data response.
+    if (verdicts["brent-spot-eia"].status === "no_data") {
       try {
-        await sendTargetedAlert("brent", verdicts.brent, nowMs);
+        await sendTargetedAlert("brent-spot-eia", verdicts["brent-spot-eia"], nowMs);
       } catch {
         // Preserve the explicit 503 required for the missing Brent input.
       }
-      throw new HttpError("Brent row, price, or updated_at is missing", 503);
+      throw new HttpError("Brent spot (EIA) row, price, or updated_at is missing", 503);
     }
 
     for (const assetId of ASSET_IDS) {

@@ -2,7 +2,7 @@
 import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { updateSnapshot } from './update-static-snapshot.mjs';
+import { snapshotExportState, updateSnapshot } from './update-static-snapshot.mjs';
 
 const source = await readFile(new URL('../src/lib/supabase.ts', import.meta.url), 'utf8');
 const key = source.match(/'(sb_publishable_[^']+)'/)?.[1];
@@ -29,14 +29,29 @@ const { response, data } = await request('rpc/export_static_snapshot_v2', 'POST'
 // Публичный контракт показа золота — тикер XAU; в сыром экспорте символ равен
 // provider_symbol выбранного ряда (XAU у gold-api.com, XAU-USD-SPOT у
 // GoldPrice.dev) — допускаются оба известных ряда, как и в сборщике снимка.
-const symbolSets = ['BZ=F,XAU,^GSPC', 'BZ=F,XAU-USD-SPOT,^GSPC'];
+//
+// Два известных состояния экспорта, и каждое проверяется строго:
+//   • миграция 20261207170000 (B3) применена — два инструмента: спот Brent
+//     U.S. EIA (RBRTE.D, слот 37) и золото; выбывших строк Yahoo нет;
+//   • миграция ещё не применена — прежние три строки (BZ=F, ^GSPC, золото);
+//     публикация в этом состоянии обязана отказать (см. ниже), а проба
+//     подтверждает, что публичная поверхность ровно такая, без смеси строк.
+const exportState = snapshotExportState(data);
 const symbols = data?.rows?.map(row => row.symbol).sort().join(',');
-if (!response.ok || data?.rows?.length !== 3
-  || !symbolSets.includes(symbols)
-  || !data.rows.every(row => typeof row.value === 'string' && row.sourceUrl)) {
-  throw new Error(`Public RPC failed: HTTP ${response.status}`);
+const provenance = Array.isArray(data?.rows) && data.rows.length > 0
+  && data.rows.every(row => typeof row.value === 'string' && typeof row.sourceUrl === 'string' && row.sourceUrl);
+const surfaces = {
+  'eia-brent-spot': { count: 2, symbolSets: ['RBRTE.D,XAU', 'RBRTE.D,XAU-USD-SPOT'] },
+  'retired-brent-futures': { count: 3, symbolSets: ['BZ=F,XAU,^GSPC', 'BZ=F,XAU-USD-SPOT,^GSPC'] },
+};
+const expected = surfaces[exportState];
+if (!response.ok || !expected || data?.rows?.length !== expected.count
+  || !expected.symbolSets.includes(symbols) || !provenance) {
+  throw new Error(`Public RPC failed: HTTP ${response.status} (${data?.rows?.map(row => row.id).join(',') || 'no rows'}; ${symbols ?? ''})`);
 }
-console.log('PASS public-key RPC: three exact instruments with numeric strings and provenance');
+console.log(expected.count === 2
+  ? 'PASS public-key RPC: two exact instruments (EIA Brent spot, gold) with numeric strings and provenance'
+  : 'PASS public-key RPC (migration 20261207170000 pending): three exact legacy instruments with numeric strings and provenance');
 for (const table of ['asset_instruments_v2', 'asset_price_snapshots_v2']) {
   await denied(`${table} SELECT`, `${table}?select=id&limit=1`);
   // Empty inserts and impossible IDs: these probes cannot create/alter real rows,
@@ -63,10 +78,33 @@ console.log('PASS existing public website reads');
 const dir = await mkdtemp(join(tmpdir(), 'snapshot-live-candidate-'));
 try {
   const file = join(dir, 'snapshot.json');
-  await writeFile(file, await readFile(new URL('../data/snapshot.json', import.meta.url)));
-  const candidate = await updateSnapshot({ file, url: base.replace('/rest/v1/', ''), key });
-  if (candidate.items.length !== 3) throw new Error('Live candidate is incomplete');
-  console.log('PASS live updater: validated complete fresh export in temporary file; repository snapshot untouched');
+  const repositorySnapshot = await readFile(new URL('../data/snapshot.json', import.meta.url), 'utf8');
+  await writeFile(file, repositorySnapshot);
+  const updater = { file, url: base.replace('/rest/v1/', ''), key };
+  if (exportState === 'retired-brent-futures') {
+    // Ряда EIA в экспорте нет: публикация обязана отказать закрытой дверью —
+    // фьючерс BZ=F обратно в снимок не попадает ни при каком раскладе.
+    let refusal = null;
+    try {
+      await updateSnapshot(updater);
+    } catch (error) {
+      refusal = error;
+    }
+    if (!refusal || !/Export must contain every contract instrument and no unknown instruments/.test(String(refusal.message))) {
+      throw new Error(`Live updater must refuse the pre-migration export, got: ${refusal ? refusal.message : 'a published candidate'}`);
+    }
+    if (await readFile(file, 'utf8') !== repositorySnapshot) throw new Error('Refused candidate modified the snapshot copy');
+    console.log('PASS live updater: refuses the pre-migration export (no EIA row) and leaves the snapshot untouched; apply migration 20261207170000');
+  } else {
+    // Публикация всегда содержит ровно два инструмента: RBRTE.D и XAU; любую
+    // лишнюю или недостающую строку экспорта сборщик отвергает.
+    const candidate = await updateSnapshot(updater);
+    const published = candidate.items.map(item => item.ticker).sort().join(',');
+    if (candidate.items.length !== 2 || published !== 'RBRTE.D,XAU') {
+      throw new Error(`Live candidate is incomplete: ${candidate.items.length} items (${published})`);
+    }
+    console.log('PASS live updater: two published instruments (EIA Brent spot, gold); repository snapshot untouched');
+  }
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

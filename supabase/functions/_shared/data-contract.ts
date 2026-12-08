@@ -31,8 +31,8 @@
  *   official-rate — дата, на которую центробанк установил официальный курс.
  *
  * Смысл задаётся источником, а не нашим желанием: ECB публикует курс на дату,
- * Kraken отдаёт свечу с началом в 00:00 UTC, Yahoo во время сессии — момент
- * котировки, а после закрытия — дату закрытия.
+ * Kraken отдаёт свечу с началом в 00:00 UTC, EIA — день наблюдения дневного
+ * спота, который публикуется с отставанием около недели.
  */
 export type AsOfKind = 'quote' | 'close-date' | 'candle-open' | 'official-rate';
 
@@ -48,16 +48,18 @@ export interface DateOnlyAsOfTime {
  * Насколько источник официальный.
  *
  *   first-party      — публикует сам держатель данных по документированному
- *                      адресу (ECB, Kraken, ЦБ, Мосбиржа, FRED);
+ *                      адресу (ECB, Kraken, ЦБ, FRED);
  *   undocumented-api — публичный, но недокументированный интерфейс (Yahoo
  *                      Finance chart): работает годами, но может потребовать
  *                      ключ-«крошку» или ответить 429 без предупреждения;
  *   commercial-api   — коммерческий API с ключом и лимитом (Twelve Data).
  *
- * Полностью официальных бесплатных интерфейсов на фьючерс Brent и индекс
- * S&P 500 не существует: NYMEX и S&P лицензируют данные. Поэтому такие ряды
- * живут на `undocumented-api`, и это записано явно — чтобы не выяснять это
- * заново при следующем аудите.
+ * Полностью официальных бесплатных интерфейсов на фьючерс Brent не
+ * существует: NYMEX лицензирует данные. Ряд BZ=F (`undocumented-api`, Yahoo)
+ * и индекс S&P 500 (тоже `undocumented-api`) с сайта убраны 12.2026:
+ * держатели данных не дают разрешения на публичное отображение, контракты и
+ * записи писателя для них удалены, слоты 1 и 2 выбыли. Brent на сайте —
+ * дневной спот U.S. EIA (`first-party`, public domain с атрибуцией).
  */
 export type SourceTier = 'first-party' | 'undocumented-api' | 'commercial-api';
 
@@ -104,7 +106,7 @@ export interface AssetContract {
   /** Почему порог именно такой. Печатается в отчёте проверки. */
   rationale: string;
   /** Как измерять отставание цены, которая претендует на «сейчас». */
-  quoteLagMode: 'session-date' | 'timestamp' | null;
+  quoteLagMode: 'timestamp' | null;
   /**
    * Допустимое отставание истинной временной метки котировки, минуты. `null`
    * для дневной серии, где важна дата сессии, или ряда без текущей цены.
@@ -138,61 +140,6 @@ const DAY = 24 * 60;
 
 export const ASSET_CONTRACTS: AssetContract[] = [
   {
-    id: 'brent',
-    label: 'Brent (фьючерс)',
-    instrument: 'Ближайший фьючерс Brent, NYMEX (BZ=F), пункты — доллары за баррель',
-    provider: 'Yahoo Finance',
-    tier: 'undocumented-api',
-    endpoint: 'https://query1.finance.yahoo.com/v8/finance/chart/BZ=F?range=3mo&interval=1d',
-    asOfKind: 'close-date',
-    cadenceMinutes: 5,
-    // Три дня: пятничное закрытие в воскресенье ещё законно, а в понедельник
-    // вечером — уже нет. Спот EIA сюда не подставляется: это другой инструмент.
-    maxAsOfAgeMinutes: 3 * DAY,
-    // Дневная дата Yahoo относится к сессии Brent; полуночь UTC не есть
-    // момент котировки. Возраст date-only считаем от закрытия в Нью-Йорке.
-    dateOnlyAsOfTime: { timeZone: 'America/New_York', hour: 17, minute: 0 },
-    historyInstrumentId: 'brent_yahoo_bzf',
-    displayUnit: 'usd_per_barrel',
-    rationale: 'фьючерс без официального бесплатного интерфейса; выходные и праздники NYMEX дают до трёх суток',
-    // Дата дневного бара проверяется как дата сессии; только если Yahoo
-    // действительно отдаёт timestamp живой котировки, применяется допуск 180 мин.
-    quoteLagMode: 'session-date',
-    quoteLagMinutes: 180,
-    trading: { closeDay: 5, closeHourUtc: 21, openDay: 0, openHourUtc: 22 },
-    crossCheck: null,
-  },
-  {
-    id: 'sp500',
-    label: 'S&P 500',
-    instrument: 'Индекс S&P 500, пункты, дневное закрытие (^GSPC)',
-    provider: 'Yahoo Finance',
-    tier: 'undocumented-api',
-    endpoint: 'https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=3mo&interval=1d',
-    asOfKind: 'close-date',
-    cadenceMinutes: 5,
-    maxAsOfAgeMinutes: 3 * DAY,
-    // Yahoo отдаёт закрытие только датой. 16:00 на бирже Нью-Йорка —
-    // фактическая точка закрытия; зона учитывает EST/EDT без фиксированного
-    // UTC-смещения.
-    dateOnlyAsOfTime: { timeZone: 'America/New_York', hour: 16, minute: 0 },
-    historyInstrumentId: 'sp500_yahoo_gspc',
-    displayUnit: 'index_points',
-    rationale: 'индекс лицензирован S&P; бесплатный документированный интерфейс отсутствует, выходные — до трёх суток',
-    // Плитка показывает закрытие, а не «сейчас»: задержку цены тут проверять
-    // не к чему — иначе проверка красная каждую ночь по построению.
-    quoteLagMode: null,
-    quoteLagMinutes: null,
-    trading: null,
-    crossCheck: {
-      provider: 'FRED (Federal Reserve Bank of St. Louis), SP500',
-      endpoint: 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=SP500',
-      // Сверка ловит подмену инструмента и сдвиг ряда, а не расхождение
-      // округления: официальный ряд приходит с задержкой публикации.
-      tolerancePct: 1,
-    },
-  },
-  {
     id: 'usd-eur',
     label: 'USD/EUR',
     instrument: 'Доллар США в евро, обратная величина официального курса ЕЦБ EUR/USD',
@@ -210,6 +157,33 @@ export const ASSET_CONTRACTS: AssetContract[] = [
     historyInstrumentId: 'eurusd_ecb_daily',
     displayUnit: 'usd_per_eur',
     rationale: 'официальный курс ЕЦБ на дату; выходные и праздники TARGET дают до трёх суток',
+    quoteLagMode: null,
+    quoteLagMinutes: null,
+    trading: null,
+    crossCheck: null,
+  },
+  {
+    id: 'brent-spot-eia',
+    label: 'Brent, спот (EIA)',
+    instrument: 'Europe Brent Spot Price FOB, дневной ряд U.S. EIA RBRTE.D, доллары за баррель',
+    provider: 'U.S. EIA',
+    tier: 'first-party',
+    endpoint:
+      'https://api.eia.gov/v2/petroleum/pri/spt/data/?facets[series][]=RBRTE.D&frequency=daily&data=value&sortColumn=period&sortDirection=desc&length=120',
+    asOfKind: 'official-rate',
+    // Дневной ряд: издатель обновляет его раз в сутки, чаще спрашивать незачем.
+    cadenceMinutes: 6 * 60,
+    // EIA публикует дневную цену с отставанием от самой даты наблюдения.
+    // Десять суток вмещают неделю публикации плюс выходные. Порог намеренно
+    // свободный: точная величина отставания подтверждается первым живым
+    // наблюдением (scripts/check-eia-live.mjs), после чего его следует сузить.
+    maxAsOfAgeMinutes: 10 * DAY,
+    // Ряд несёт только дату наблюдения. Полночь UTC — формат хранения, а не
+    // момент события: событие и есть этот день.
+    dateOnlyAsOfTime: { timeZone: 'UTC', hour: 0, minute: 0 },
+    historyInstrumentId: 'eia_brent_rbrte_d',
+    displayUnit: 'usd_per_barrel',
+    rationale: 'официальный дневной спот Brent (public domain, обязательная атрибуция EIA); издатель публикует день с отставанием, поэтому порог — десять суток',
     quoteLagMode: null,
     quoteLagMinutes: null,
     trading: null,
@@ -539,40 +513,13 @@ export interface LagVerdict {
   note: string;
 }
 
-/** Последняя завершённая сессия Brent по локальной дате Нью-Йорка. */
-function brentNewYorkParts(now: Date): Record<string, string> {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', hourCycle: 'h23',
-  }).formatToParts(now);
-  return Object.fromEntries(parts.filter((part) => part.type !== 'literal').map(({ type, value }) => [type, value]));
-}
-
-function previousWeekday(key: string): string {
-  let candidate = new Date(Date.parse(`${key}T12:00:00Z`) - DAY * 60_000).toISOString().slice(0, 10);
-  while ([0, 6].includes(new Date(`${candidate}T12:00:00Z`).getUTCDay())) {
-    candidate = new Date(Date.parse(`${candidate}T12:00:00Z`) - DAY * 60_000).toISOString().slice(0, 10);
-  }
-  return candidate;
-}
-
-/** Latest completed daily series date, accounting for the NY session close. */
-function latestCompletedBrentSessionDate(now: Date): string {
-  const fields = brentNewYorkParts(now);
-  const today = `${fields.year}-${fields.month}-${fields.day}`;
-  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
-  return weekday === 0 || weekday === 6 || (weekday >= 1 && weekday <= 5 && Number(fields.hour) < 17)
-    ? previousWeekday(today)
-    : today;
-}
-
 /**
  * Не отстала ли цена, которая называет себя текущей.
  *
  * Это отдельная проверка от `freshnessVerdict`: она применяет явную политику
- * контракта — сессионную дату для date-only дневного Brent или минутный
- * допуск для настоящей timestamp-котировки (180 мин у Brent/Gold, 120 у BTC).
- * У S&P 500 и ECB внутридневной котировки нет, поэтому проверка неприменима.
+ * контракта — минутный допуск для настоящей timestamp-котировки (180 мин у
+ * Gold, 120 у BTC). У ECB и дневного спота Brent (EIA) внутридневной
+ * котировки нет, поэтому проверка неприменима.
  */
 export function quoteLagVerdict(
   row: { id: string; as_of?: string | null; spark_dates?: unknown },
@@ -582,36 +529,7 @@ export function quoteLagVerdict(
   if (!contract) {
     return { id: String(row.id ?? ''), applicable: false, open: false, ok: false, ageMinutes: null, allowedMinutes: null, note: `${row.id ?? '—'}: ряд не описан контрактом` };
   }
-  if (contract.quoteLagMode === 'session-date') {
-    const asOf = typeof row.as_of === 'string' ? row.as_of.trim() : '';
-    const dateOnly = DATE_ONLY.test(asOf) || UTC_MIDNIGHT.test(asOf);
-    if (dateOnly) {
-      const observed = (DATE_ONLY.exec(asOf) ?? UTC_MIDNIGHT.exec(asOf))?.[1] ?? '';
-      const expected = latestCompletedBrentSessionDate(now);
-      const open = isTradingOpen(contract, now);
-      const seriesDates = Array.isArray(row.spark_dates) ? row.spark_dates : [observed];
-      const validSeriesDates = seriesDates.filter(
-        (date): date is string => typeof date === 'string' && DATE_ONLY.test(date),
-      );
-      const latestSeriesDate = [...validSeriesDates].sort().at(-1) ?? '';
-      // A date-only daily bar may be for today's still-forming session. Accept
-      // it (or the completed session itself); flag only a series behind the
-      // latest completed session so genuine data lag remains visible.
-      const ok = latestSeriesDate !== '' && latestSeriesDate >= expected;
-      return {
-        id: contract.id,
-        applicable: true,
-        open,
-        ok,
-        ageMinutes: asOfAgeMinutes(row.as_of, now, contract.dateOnlyAsOfTime),
-        allowedMinutes: null,
-        note: ok
-          ? `${contract.id}: дата дневной серии ${latestSeriesDate} не старше ожидаемой сессии ${expected}`
-          : `${contract.id}: дата дневной серии ${latestSeriesDate || observed || 'не указана'}, ожидалась сессия ${expected}`,
-      };
-    }
-  }
-  if (!['timestamp', 'session-date'].includes(contract.quoteLagMode ?? '') || contract.quoteLagMinutes === null || contract.trading === null) {
+  if (contract.quoteLagMode !== 'timestamp' || contract.quoteLagMinutes === null || contract.trading === null) {
     return {
       id: contract.id,
       applicable: false,

@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 
 import { SLOTS, slotByNumber } from '../supabase/functions/_shared/slots.ts';
 
-const ALLOWED = new Set(['готов', 'в очереди', 'нужно решение', 'нельзя', 'наблюдаем']);
+const ALLOWED = new Set(['готов', 'в очереди', 'нужно решение', 'нельзя', 'наблюдаем', 'выбыл']);
 
 async function queueRows() {
   const text = await readFile(new URL('../docs/SLOT-QUEUE.md', import.meta.url), 'utf8');
@@ -47,6 +47,10 @@ test('ключи и статусы совпадают с реестром, по�
     assert.equal(row.id, slot.id, `слот ${row.number}: в очереди ${row.id}, в реестре ${slot.id}`);
     assert.ok(ALLOWED.has(row.status), `слот ${row.number}: неизвестный статус «${row.status}»`);
     assert.ok(row.next.length > 10, `слот ${row.number}: не сказано, что дальше`);
+    // «Выбыл» — не жанр задачи, а состояние реестра:документ и код обязаны сходиться,
+    // иначе выбывший номер молча превратится в задачу «найти источник».
+    assert.equal(row.status === 'выбыл', slot.retired === true,
+      `слот ${row.number}: статус «${row.status}» в очереди и признак retired в реестре разошлись`);
   }
 });
 

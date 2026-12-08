@@ -6,7 +6,7 @@ import { fetchRussiaInsightsShared, type RussiaMarketIndicator } from '@/data/ru
 import type { AssetData } from '@/data/marketTypes';
 import { assetObservations, compareAssets, dateLabel, DESK_ASSET_IDS, DESK_UNITS, deskValue, latestMove, validDate } from '@/lib/marketDesk';
 import { formatPercent } from '@/lib/percent';
-import { observationLabel, observationLagLabel } from '@/lib/asOf';
+import { cbrNoPublicationExpected, observationLabel, observationLagLabel } from '@/lib/asOf';
 import FreshnessDot from './FreshnessDot';
 import { formatPriceText } from '@/lib/price';
 import { niceTicks, formatTick, tickStep } from '@/lib/chartAxis';
@@ -26,9 +26,10 @@ function MinuteSummary({ assets }: { assets: AssetData[] }) {
     }).catch(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
-  // Only price/index percentage changes: never rank a rate or monthly inflation
-  // alongside a daily price movement. Dates remain explicit, not a 'today' claim.
-  const russian = russia.filter((item) => ['imoex', 'rgbi', 'usd-rub'].includes(item.id)
+  // Only official CBR currency rates (USD, EUR, CNY): never rank the key rate
+  // or monthly inflation alongside a daily change. Exchange rows are gone
+  // (12.2026). Dates remain explicit, not a 'today' claim.
+  const russian = russia.filter((item) => ['usd-rub', 'eur-rub', 'cny-rub-cbr'].includes(item.id)
     && Number.isFinite(item.value) && item.value > 0
     && typeof item.changePct === 'number' && Number.isFinite(item.changePct)
     && validDate(item.asOf?.slice(0, 10) ?? '') && validDate(item.previousDate?.slice(0, 10) ?? '')
@@ -41,7 +42,7 @@ function MinuteSummary({ assets }: { assets: AssetData[] }) {
       <div><p className="market-desk__eyebrow">Сначала — суть</p><h2 id={titleId}>Главное за минуту</h2></div>
       <a href="/brief">Полный бриф <ArrowUpRight size={16} aria-hidden="true" /></a>
     </div>
-    <p className="market-desk__muted">В каждом контуре — наибольшее по модулю доступное изменение: в России среди IMOEX, RGBI и USD/RUB, в мире среди пяти ориентиров сайта. Периоды могут различаться — смотрите даты. Это факты, не прогноз.</p>
+    <p className="market-desk__muted">В каждом контуре — наибольшее по модулю доступное изменение: в России среди официальных курсов ЦБ (USD/RUB, EUR/RUB, CNY/RUB), в мире среди ориентиров сайта. Периоды могут различаться — смотрите даты. Это факты, не прогноз.</p>
     <div className="minute-grid">
       <article>
         <p className="market-desk__eyebrow">Российский контур</p>
@@ -49,7 +50,7 @@ function MinuteSummary({ assets }: { assets: AssetData[] }) {
           <h3>{russian.name} <span>{formatPercent(russian.changePct)}</span></h3>
           <p className="market-desk__muted">Значение: {deskValue(russian.value)} {russian.unit} · изменение к указанной дате сравнения</p>
           <p>{dateLabel(russian.previousDate!.slice(0, 10))} → {dateLabel(russian.asOf.slice(0, 10))}</p>
-          <p className="market-desk__muted market-source"><FreshnessDot asOf={russian.asOf} />{russian.provider} · {russian.basis}</p>
+          <p className="market-desk__muted market-source"><FreshnessDot asOf={russian.asOf} sourceClosed={russian.id === 'usd-rub' && cbrNoPublicationExpected(russian.asOf)} />{russian.provider} · {russian.basis}</p>
         </> : <p role="status">{loading ? 'Загружаем российские ориентиры…' : 'Датированное изменение не получено. Значения не подставляем.'}</p>}
         <a href="/russia">Россия и источники <ArrowUpRight size={14} aria-hidden="true" /></a>
       </article>
@@ -64,12 +65,12 @@ function MinuteSummary({ assets }: { assets: AssetData[] }) {
         <a href="/world">Котировки и сравнение <ArrowUpRight size={14} aria-hidden="true" /></a>
       </article>
     </div>
-    <p className="freshness-legend">Точка перед источником: зелёная — live-котировка; серая — дневное закрытие; янтарная — дата отстаёт на день и более.</p>
+    <p className="freshness-legend">Точка перед источником: зелёная — live-котировка; серая — дневное закрытие или день без публикации по календарю источника; янтарная — дата отстаёт на день и более.</p>
   </section>;
 }
 
 function Comparison({ assets }: { assets: AssetData[] }) {
-  const [selected, setSelected] = useState(['sp500', 'brent', 'btc']);
+  const [selected, setSelected] = useState(['usd-eur', 'brent-spot-eia', 'btc']);
   const chartRef = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(680);
   useEffect(() => {

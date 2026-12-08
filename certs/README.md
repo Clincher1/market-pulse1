@@ -1,4 +1,12 @@
-# MOEX trusted CA bundle
+# Russian Trusted Root CA bundle
+
+The bundle was added for TLS verification of `iss.moex.com`. Exchange data was
+removed from the site in 12.2026 (MOEX permits use of its information only through
+a paid product), but the bundle stays: it is wired into `api/russia-insights.js`
+and `api/russia-history.js` through `vercel.json` `includeFiles` and the Vercel
+environment setting `NODE_EXTRA_CA_CERTS=certs/moex-ca-bundle.pem`, and the
+remaining CBR requests from those functions may rely on it. The file name is kept
+because that environment setting points to it; renaming is a separate step.
 
 Certificate files were fetched directly from the official Ministry of Digital Development portal (`gu-st.ru`):
 

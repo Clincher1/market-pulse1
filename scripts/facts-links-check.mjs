@@ -3,6 +3,7 @@
 import fs from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
 import { chromium } from '../.local/production-browser/node_modules/playwright/index.mjs';
+import { EIA_DAILY_PATH, fetchEiaPoints } from '../supabase/functions/_shared/eia.ts';
 const origin = 'https://market-pulse1-eta.vercel.app';
 const sb = 'https://hekzplfftannlzwvgwwm.supabase.co';
 const key = (await fs.readFile('src/lib/supabase.ts', 'utf8')).match(/'(sb_publishable_[^']+)'/)[1];
@@ -111,7 +112,7 @@ try {
           if (clipped.length) report.findings.push({ type: 'clipped-heatmap-label', width, clipped });
         }
         await page.setViewportSize({ width: 390, height: 900 });
-        for (const id of ['usd-eur', 'sp500', 'brent', 'gold', 'btc']) {
+        for (const id of ['usd-eur', 'brent-spot-eia', 'gold', 'btc']) {
           await page.locator(`#heat-tile-${id}`).click();
           await page.getByRole('region', { name: /^Подробно об активе / }).waitFor();
           for (const url of await page.locator('a[href]').evaluateAll(nodes => nodes.map(n => n.href))) addLink(url, `/world:expanded-${id}`);
@@ -162,13 +163,24 @@ await source('ECB official USD per EUR', 'https://www.ecb.europa.eu/stats/eurofx
   const a = assets.find(a => a.id === 'usd-eur');
   return a.spark_dates.map((date, i) => compare('USD/EUR inverse ECB', date, a.sparkline[i], points.get(date), 1e-8));
 });
-for (const [id, symbol] of [['brent', 'BZ=F'], ['sp500', '^GSPC']]) {
-  await source(`Yahoo original ${symbol}`, `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=3mo&interval=1d`, text => {
-    const result = JSON.parse(text).chart.result[0];
-    const points = new Map(result.timestamp.map((t, i) => [iso(t * 1000), result.indicators.quote[0].close[i]]));
-    const a = assets.find(a => a.id === id);
-    return a.spark_dates.map((date, i) => compare(id, date, a.sparkline[i], points.get(date), 0.000001));
-  });
+// Спот Brent U.S. EIA (RBRTE.D): тот же разбор ответа, что у писателя цен.
+// Ключ идёт в адрес запроса, поэтому в отчёт попадает только маршрут без него.
+{
+  const id = 'brent-spot-eia';
+  const a = assets.find(a => a.id === id);
+  if (a) {
+    if (!process.env.EIA_API_KEY) {
+      report.unverified.push({ name: 'U.S. EIA original RBRTE.D', url: EIA_DAILY_PATH, reason: 'EIA_API_KEY is not set' });
+    } else {
+      try {
+        const points = new Map((await fetchEiaPoints((url, headers) => get(url, { headers }).then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))), process.env.EIA_API_KEY, new Date().toISOString())).map(p => [p.date, p.value]));
+        const observations = a.spark_dates.map((date, i) => compare(id, date, a.sparkline[i], points.get(date), 0.000001));
+        report.sources.push({ name: 'U.S. EIA original RBRTE.D', url: EIA_DAILY_PATH, observedAt: new Date().toISOString(), observations });
+      } catch (e) { report.unverified.push({ name: 'U.S. EIA original RBRTE.D', url: EIA_DAILY_PATH, reason: e.message }); }
+    }
+  } else {
+    report.findings.push({ type: 'missing-asset', id, reason: 'cached_assets has no brent-spot-eia row' });
+  }
 }
 await source('Kraken original XBT/USD daily OHLC', 'https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=1440', text => {
   const data = JSON.parse(text).result;
@@ -211,29 +223,6 @@ for (const [id, method, rowTag, valueTag] of [['ruonia','RuoniaXML','ro','ruo'],
     return compare(id, m.asOf.slice(0,10), m.value, original?.value, 0.00001);
   }, { method: 'POST', headers: { 'content-type': 'text/xml; charset=utf-8', soapaction: `http://web.cbr.ru/${method}` }, body });
 }
-// No false comparison of a live intraday MOEX quote to a previous daily close.
-for (const [id, secid, market] of [['imoex','IMOEX','stock/markets/index'], ['rgbi','RGBI','stock/markets/index'], ['gold-moex','GLDRUB_TOM','currency/markets/selt'], ['cny-rub-moex','CNYRUB_TOM','currency/markets/selt']]) {
-  const m = russia.markets.find(m => m.id === id);
-  if (!m) continue;
-  await source(`MOEX original ${secid} (observation may advance)`, `https://iss.moex.com/iss/engines/${market}/securities/${secid}.json?iss.meta=off`, text => {
-    const payload = JSON.parse(text), block = payload.marketdata;
-    const records = block.data.map(row => Object.fromEntries(block.columns.map((c,i) => [c,row[i]])));
-    return { site: m.value, siteAsOf: m.asOf, originalMarketdata: records, note: 'Observation times can differ; no automatic equality assertion on live quotes.' };
-  });
-}
-await source('MOEX original yield curve', 'https://iss.moex.com/iss/engines/stock/zcyc.json?iss.meta=off', text => {
-  const payload = JSON.parse(text), block = payload.yearyields;
-  const rows = block.data.map(row => Object.fromEntries(block.columns.map((c,i) => [c,row[i]])));
-  const market = russia.markets.find(m => m.id === 'ofz-10y');
-  const comparisons = [];
-  for (const point of market?.curve || []) {
-    const original = rows.find(row => row.period === point.period && `${row.tradedate} ${row.tradetime}` === market.curveAsOf);
-    // The public ISS observation may advance between independent requests.
-    if (original) comparisons.push(compare(`OFZ curve ${point.period} years`, market.curveAsOf, point.value, original.value, 0.00501));
-  }
-  return { site: market, original: rows, comparisons, note: 'Compare only identical observation instants; site rounds yields to two decimal places.' };
-});
-
 // Independent DOM extraction of the already configured official HTML table.
 // Do not pass a binary XLSX export to the application's HTML parser.
 await source('CBR original monthly inflation table', 'https://www.cbr.ru/hd_base/infl/', text => {

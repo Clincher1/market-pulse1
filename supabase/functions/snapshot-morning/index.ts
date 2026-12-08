@@ -14,6 +14,12 @@ const RUSSIA_URL = "https://market-pulse1-eta.vercel.app/api/russia-insights";
 
 type AnyRecord = Record<string, unknown>;
 
+// Активы утреннего снимка. S&P 500 и фьючерс Brent (BZ=F, Yahoo) в снимок не
+// входят: слоты 2 и 1 выбыли 12.2026, а их строки в cached_assets лежали бы с
+// прежней ценой — скопировать такую строку в новый снимок значило бы выдать
+// устаревшее значение за утреннее. Brent представлен спотом EIA (слот 37).
+const SNAPSHOT_ASSET_IDS: readonly string[] = ["usd-eur", "brent-spot-eia", "gold", "btc"];
+
 function serviceKey(): string {
   const key = Deno.env.get("SERVICE_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!key) throw new Error("Missing SERVICE_KEY/SUPABASE_SERVICE_ROLE_KEY secret");
@@ -105,7 +111,9 @@ export function snapshotPriceLabels(
       : `Последняя дневная точка ${source}; live-котировка не подтверждена`
     : id === "usd-eur"
       ? `Официальный курс ${source}, сохранённый в кэше на момент снимка`
-      : `Цена ${source}, сохранённая в кэше на момент снимка`;
+      : id === "brent-spot-eia"
+        ? `Дневная точка официального ряда ${source} на дату наблюдения; живой котировки нет`
+        : `Цена ${source}, сохранённая в кэше на момент снимка`;
   return {
     price_label: priceLabel,
     last_label: "Последняя датированная точка дневного ряда",
@@ -182,7 +190,7 @@ serveWithErrorReporting("snapshot-morning", async (req) => {
     // записи в кэш. Снимок хранит оба: иначе паспорт дня приписывает пятничному
     // закрытию субботнюю дату, потому что субботний писатель ничего нового не
     // получил, а «сильнейшее движение» осталось прежним.
-    const assets = assetRows.map((row) => ({
+    const assets = assetRows.filter((row) => SNAPSHOT_ASSET_IDS.includes(String(row.id ?? ""))).map((row) => ({
       id: String(row.id ?? ""),
       name: String(row.name ?? ""),
       price: String(row.price ?? ""),
@@ -195,7 +203,7 @@ serveWithErrorReporting("snapshot-morning", async (req) => {
     }));
 
     // A first insertion is immutable: never freeze a partial/undated cache.
-    for (const id of ["usd-eur", "sp500", "brent", "gold", "btc"]) {
+    for (const id of SNAPSHOT_ASSET_IDS) {
       const matches = assets.filter((asset) => asset.id === id);
       const asset = matches[0];
       if (matches.length !== 1 || !asset.last || !asset.last_date || !asset.price ||

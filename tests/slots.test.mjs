@@ -28,10 +28,40 @@ test('у слота есть раздел, колонки и объяснени�
     assert.ok(slot.id.trim().length > 2, `слот ${slot.number}: пустой id`);
     assert.ok(slot.title.trim().length > 2, `слот ${slot.number}: пустой заголовок`);
     assert.ok(slot.section.trim().length > 2, `слот ${slot.number}: пустой раздел`);
+    if (slot.retired) {
+      // Выбывший слот: источников и зависимых колонок нет намеренно, номер занят навсегда.
+      assert.deepEqual(slot.columns, [], `слот ${slot.number}: у выбывшего слота не может быть зависимых колонок`);
+      assert.deepEqual(slot.sources, [], `слот ${slot.number}: у выбывшего слота не может быть источников`);
+      assert.equal(slot.canChoose, false, `слот ${slot.number}: выбывший слот не выбирается`);
+      assert.match(slot.note, /выбыл/i, `слот ${slot.number}: не сказано, что слот выбыл`);
+      continue;
+    }
     assert.ok(slot.columns.length > 0, `слот ${slot.number}: не сказано, какие колонки зависят`);
     assert.ok(slot.note.trim().length > 10, `слот ${slot.number}: не объяснено, почему так`);
     assert.ok(slot.sources.length > 0, `слот ${slot.number}: нет источника`);
   }
+});
+
+test('слоты 1 (фьючерс BZ=F) и 2 (S&P 500) выбыли: номер занят, источников нет, выбрать ничего нельзя', () => {
+  // Оба ряда — Yahoo Finance, вердикт BLOCKED в реестре лицензий (#235);
+  // Brent на сайте представлен спотом U.S. EIA (слот 37), другим инструментом.
+  for (const [number, id] of [[1, 'price.brent'], [2, 'price.sp500']]) {
+    const slot = slotByNumber(number);
+    assert.ok(slot);
+    assert.equal(slot.id, id);
+    assert.equal(slot.retired, true);
+    assert.deepEqual(slot.sources, []);
+    assert.equal(validateChoice(slot, 'yahoo').ok, false);
+    assert.deepEqual(effectiveSources(slot, [{ slot_id: id, source_id: 'yahoo', priority: 0, enabled: true }]), []);
+    assert.match(slot.note, /слот выбыл 12\.2026/i);
+  }
+  assert.deepEqual(SLOTS.filter((item) => item.retired).map((item) => item.number), [1, 2, 9, 10, 11, 15, 16, 18, 19]);
+  // Спот EIA — единственный Brent в реестре, и его выбор не предлагается:
+  // замены нет (другой источник отдавал бы другой инструмент).
+  const spot = slotById('price.brent-spot-eia');
+  assert.equal(spot.number, 37);
+  assert.deepEqual(spot.sources.map((source) => source.id), ['eia']);
+  assert.equal(spot.canChoose, false);
 });
 
 test('id слотов уникальны и находятся по номеру и по ключу', () => {
@@ -116,14 +146,31 @@ test('чужой источник в предпочтениях не ломае�
 });
 
 test('источник знает, какие слоты от него зависят', () => {
-  // Отказ Мосбиржи роняет и плитки, и историю — это должно быть видно одним
-  // вызовом, а не выясняться по одному слоту.
-  assert.deepEqual(
-    slotsForSource('moex').map((slot) => slot.number),
-    [9, 10, 11, 15, 16, 18, 19],
-  );
-  assert.deepEqual(slotsForSource('yahoo').map((slot) => slot.number), [1, 2]);
+  // Мосбиржа: данные убраны 12.2026 (ответ биржи — только платный продукт).
+  // Ни один слот, даже выбывший, больше не ссылается на источник `moex`, и в
+  // действующем списке источников его нет — иначе «отказ Мосбиржи» по-прежнему
+  // считался бы причиной простоя.
+  assert.deepEqual(slotsForSource('moex'), []);
+  assert.ok(!sourcesInUse().includes('moex'));
   assert.ok(sourcesInUse().includes('cbr'));
+  // Yahoo Finance и Stooq (фьючерс BZ=F, слот 1) убраны 12.2026 по той же
+  // причине: ни один слот, даже выбывший, на них не ссылается.
+  assert.deepEqual(slotsForSource('yahoo'), []);
+  assert.deepEqual(slotsForSource('stooq'), []);
+  assert.ok(!sourcesInUse().includes('yahoo'));
+  assert.ok(!sourcesInUse().includes('stooq'));
+  assert.deepEqual(slotsForSource('eia').map((slot) => slot.number), [37]);
+});
+
+test('выбывшие слоты Мосбиржи (9, 10, 11, 15, 16, 18, 19): номер занят, источников нет, выбрать ничего нельзя', () => {
+  for (const number of [9, 10, 11, 15, 16, 18, 19]) {
+    const slot = slotByNumber(number);
+    assert.ok(slot, `слот ${number} есть в реестре`);
+    assert.equal(slot.retired, true, `слот ${number} выбыл`);
+    assert.deepEqual(slot.sources, [], `слот ${number}: источников нет`);
+    assert.deepEqual(slot.columns, [], `слот ${number}: колонок нет`);
+    assert.equal(validateChoice(slot, 'moex').ok, false, `слот ${number}: выбрать moex нельзя`);
+  }
 });
 
 test('согласованность реестра с базой: расхождение называется, а не скрывается', () => {

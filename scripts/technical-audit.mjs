@@ -19,7 +19,7 @@ async function json(url, publicData = false) {
   assert.equal(r.status, 200, new URL(url).pathname);
   return r.json();
 }
-const ids = { 'usd-eur': 'eurusd_ecb_daily', sp500: 'sp500_yahoo_gspc', brent: 'brent_yahoo_bzf', btc: 'btc_kraken_xbtusd_daily' };
+const ids = { 'usd-eur': 'eurusd_ecb_daily', 'brent-spot-eia': 'eia_brent_rbrte_d', btc: 'btc_kraken_xbtusd_daily' };
 await check('cached vs expanded world history', async () => {
   const assets = await json(sb + '/rest/v1/cached_assets?select=id,sparkline,spark_dates', true);
   for (const asset of assets.filter(a => ids[a.id])) {
@@ -60,8 +60,9 @@ await check('Russian values vs their history', async () => {
     }
     const sameDay = series.points.find(p => p.date === market.asOf.slice(0, 10));
     const entry = { id: series.id, points: series.points.length, current: market.value, asOf: market.asOf };
-    // An intraday quote is not a close. Check exact dates for daily official series only.
-    if (sameDay && !['imoex', 'rgbi'].includes(series.id)) {
+    // All remaining series are official daily values (CBR): check exact dates.
+    // Intraday exchange quotes are gone together with their source (12.2026).
+    if (sameDay) {
       assert.ok(Math.abs(sameDay.value - market.value) < 0.00001, `${series.id}: official daily value differs`);
       entry.sameDateValueAgrees = true;
     }
@@ -121,7 +122,7 @@ for (const [name, engine] of Object.entries({ chromium, firefox, webkit })) {
                   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
                   const strip = page.locator('section[aria-labelledby="market-strip-title"] li');
                   result.quoteComparisons = [];
-                  for (const [i, id] of ['usd-eur', 'sp500', 'brent', 'gold', 'btc'].entries()) {
+                  for (const [i, id] of ['usd-eur', 'brent-spot-eia', 'gold', 'btc'].entries()) {
                     const value = await strip.nth(i).locator(':scope > div').nth(1).innerText();
                     assert.notEqual(value, '—', `${id}: live value missing`);
                     const tile = page.locator(`#heat-tile-${id}`);

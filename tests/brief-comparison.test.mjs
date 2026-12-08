@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { briefDelta, lastSeriesObservation, snapshotSeriesDateLabel, orderBriefComparisons } from '../api/_shared/briefComparison.js';
 import { WORLD_ASSET_UNITS } from '../src/lib/marketUnits.ts';
 
-test('RUONIA and OFZ use percentage points, not percentages of rates', () => {
+test('rates in percent (RUONIA, key rate) use percentage points, not percentages of rates', () => {
   assert.equal(briefDelta(13.96, 14, '%').label, '+0,04\u00a0п.п.');
   assert.equal(briefDelta(16.99, 17.07, '%').label, '+0,08\u00a0п.п.');
   assert.equal(briefDelta(0, -0.25, '%').label, '−0,25\u00a0п.п.');

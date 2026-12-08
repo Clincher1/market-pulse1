@@ -1,0 +1,200 @@
+Treasury #250: скрыть блок и убрать ложное утверждение о лицензии.
+Состояние на 08.12.2026: main = 483ebb7 (после мержей #256 и #257).
+После этого main менялся только коммитами обновления снапшота; семь файлов, которые
+трогает патч, в них не входят — проверено `git diff --stat 483ebb7..origin/main -- <7 файлов>`:
+пустой вывод. То есть на актуальном main порядок ниже применим без изменений.
+
+Порядок применения:
+  1) git checkout cost-of-money
+  2) git fetch origin main && git merge origin/main
+     -> конфликты в src/data/sourceLicenses.json, 02-Кандидаты.md, 05-Открытые-вопросы.md
+  3) git checkout --theirs -- src/data/sourceLicenses.json "Источники API/02-Кандидаты.md" "Источники API/05-Открытые-вопросы.md"
+     (берём версию main: статус us-treasury = not-verified/none уже там)
+  4) git add -A && git commit --no-edit      # фиксируем само слияние
+  5) git apply docs/source-research/us-treasury-250-registry.patch
+  6) npm test && npx eslint . && npx tsc --noEmit -p tsconfig.app.json
+  7) git commit -am "Treasury: статус NOT VERIFIED, блок не показывается" && git push
+
+Что делает патч (7 файлов, +37/-29):
+  - api/_shared/treasuryYieldCurve.js: шапка без «Казначейство заявляет данные открытыми»,
+    TREASURY_LICENCE_URL ведёт на § 105, а не на документацию Fiscal Data;
+  - src/components/CostOfMoney.tsx: убрано «публикует их как открытые», добавлена
+    оговорка о непричастности Казначейства;
+  - supabase/functions/_shared/slots.ts: примечание слота 38 — not-verified, не показывается;
+  - src/data/sourceLicenses.ts: новый isSourceDisplayable() (pass/warning);
+  - src/App.tsx: блок «Стоимость денег» монтируется только при isSourceDisplayable —
+    сейчас не монтируется; абзац про кривую возвращён к исходному;
+  - Источники API/01: убрана строка «разрешённого» источника (после авто-слияния
+    она там оставалась, а реестр говорит candidate/not-verified);
+  - tests/cost-of-money-api.test.mjs: ожидание licenceUrl исправлено — тест закреплял
+    ссылку на чужую лицензию Fiscal Data.
+
+Проверено на этом порядке целиком: npm test — 879/879, eslint и tsc чистые.
+
+diff --git a/api/_shared/treasuryYieldCurve.js b/api/_shared/treasuryYieldCurve.js
+index 637b81a..cef6dc0 100644
+--- a/api/_shared/treasuryYieldCurve.js
++++ b/api/_shared/treasuryYieldCurve.js
+@@ -6,9 +6,12 @@
+  * считает и публикует само Казначейство каждый рабочий день около 15:45 по
+  * Нью-Йорку (около 20:45 UTC): это первоисточник, а не пересказ. Данные —
+  * работа правительства США (17 U.S.C. § 105: авторское право на них не
+- * распространяется), Казначейство заявляет свои данные открытыми для любого
+- * использования; сайт показывает подпись «Source: U.S. Department of the
+- * Treasury» и дату наблюдения у каждого числа.
++ * распространяется). Отдельных условий переиспользования Казначейство для этой
++ * ленты не публикует: перечень политик сайта таких условий не содержит, а
++ * заявление Fiscal Data относится к другим наборам. Поэтому статус источника —
++ * not-verified, основание — закон, а не разрешение издателя; показ не включён до
++ * письменного ответа Казначейства. Сайт показывает подпись
++ * «Source: U.S. Department of the Treasury» и дату наблюдения у каждого числа.
+  *
+  * Два адреса одного издателя (проверены живьём 07.12.2026):
+  *   1. Годовой архив в Atom/XML — история за год, по одной <entry> на день:
+@@ -43,7 +46,9 @@ export const TREASURY_ATTRIBUTION = 'Source: U.S. Department of the Treasury —
+ /** Страница ряда для человека: таблица за год и описание методики. */
+ export const TREASURY_DATASET_URL =
+   'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve&field_tdr_date_value=2026';
+-export const TREASURY_LICENCE_URL = 'https://fiscaldata.treasury.gov/api-documentation/';
++/** Лицензионных условий для этой ленты Казначейство не публикует: ссылка ведёт на основание — закон.
++ *  Заявление Fiscal Data (fiscaldata.treasury.gov/api-documentation/) к этому набору не относится. */
++export const TREASURY_LICENCE_URL = 'https://www.copyright.gov/title17/92chap1.html#105';
+ export const TREASURY_LAW_URL = 'https://www.copyright.gov/title17/92chap1.html#105';
+ export const TREASURY_CURRENT_JSON_URL =
+   'https://home.treasury.gov/api/rates/daily_treasury_yield_curve/current.json';
+diff --git a/src/App.tsx b/src/App.tsx
+index 0c40f98..dc88f50 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -7,6 +7,7 @@ const RussiaBusiness = lazy(() => import('@/components/RussiaBusiness'));
+ const KeyAssets = lazy(() => import('@/components/KeyAssets'));
+ const CostOfMoney = lazy(() => import('@/components/CostOfMoney'));
+ import Footer from '@/components/Footer';
++import { isSourceDisplayable } from '@/data/sourceLicenses';
+ import PAGE_TITLES from '@/lib/pageTitles.json';
+ import MarketTicker from '@/components/MarketTicker';
+ import StaticMarketSnapshot from '@/components/StaticMarketSnapshot';
+@@ -200,13 +201,18 @@ function SectionPage({ view }: { view: SectionPageView }) {
+                 Глобальная экономика
+               </h2>
+               <p className="mt-[var(--space-1)] max-w-4xl text-sm leading-relaxed text-text-secondary sm:text-base">
+-                Мировые котировки и графики с датами наблюдений, а ниже — стоимость денег: кривая доходности Казначейства США так, как её публикует издатель. Рубль и официальные курсы Банка России находятся на отдельной странице российского контура.
++                Мировые котировки и графики с датами наблюдений. Рубль и официальные курсы Банка России находятся на отдельной странице российского контура.
+               </p>
+             </div>
+             <SectionBoundary title="Мировые рынки"><Suspense fallback={<SectionFallback title="Мировые рынки" />}><KeyAssets /></Suspense></SectionBoundary>
+-            <SectionBoundary title="Стоимость денег">
+-              <Suspense fallback={<SectionFallback title="Стоимость денег" />}><CostOfMoney /></Suspense>
+-            </SectionBoundary>
++            {/* Стоимость денег (слот 38): реализация готова, но по реестру лицензий источник
++                us-treasury стоит в статусе not-verified — разрешения Казначейства нет, поэтому
++                блок не показывается, пока в реестре не появится pass или warning. */}
++            {isSourceDisplayable('us-treasury') && (
++              <SectionBoundary title="Стоимость денег">
++                <Suspense fallback={<SectionFallback title="Стоимость денег" />}><CostOfMoney /></Suspense>
++              </SectionBoundary>
++            )}
+           </section>
+         </>
+       );
+diff --git a/src/components/CostOfMoney.tsx b/src/components/CostOfMoney.tsx
+index ccea1cb..224c07f 100644
+--- a/src/components/CostOfMoney.tsx
++++ b/src/components/CostOfMoney.tsx
+@@ -287,7 +287,9 @@ function SnapshotView({ snapshot, sourceUrl }: { snapshot: TreasurySnapshot; sou
+           </a>
+         </div>
+         <p className="mt-[var(--space-1)]">
+-          Правообладатель — правительство США: данные не охраняются авторским правом (17 U.S.C. § 105), Казначейство публикует их как открытые.
++          Правообладатель — правительство США: данные не охраняются авторским правом (17 U.S.C. § 105).
++          Отдельных условий переиспользования Казначейство для этой ленты не публикует; подпись рядом —
++          указание источника, а не знак одобрения. Сайт не связан с Казначейством и им не одобрен.
+           Сайт показывает числа издателя без сглаживания; источник один, замены нет.
+         </p>
+       </div>
+diff --git a/src/data/sourceLicenses.ts b/src/data/sourceLicenses.ts
+index d5e660e..8a7b8cd 100644
+--- a/src/data/sourceLicenses.ts
++++ b/src/data/sourceLicenses.ts
+@@ -94,6 +94,17 @@ export function retiredSourceLicenses(): SourceLicenseEntry[] {
+   return SOURCE_LICENSES.sources.filter((entry) => entry.usage === 'retired');
+ }
+ 
++/**
++ * Можно ли показывать ряд публично. Правило реестра: показываем только ряды, у
++ * которых есть текст разрешения или письменное разрешение правообладателя.
++ * Статусы not-verified и blocked показ запрещают — иначе строка реестра
++ * превращается в формальность.
++ */
++export function isSourceDisplayable(id: string): boolean {
++  const entry = sourceLicenseById(id);
++  return entry !== undefined && (entry.status === 'pass' || entry.status === 'warning');
++}
++
+ export function sourceLicenseById(id: string): SourceLicenseEntry | undefined {
+   return SOURCE_LICENSES.sources.find((entry) => entry.id === id);
+ }
+diff --git a/supabase/functions/_shared/slots.ts b/supabase/functions/_shared/slots.ts
+index a4afcc0..1e14a44 100644
+--- a/supabase/functions/_shared/slots.ts
++++ b/supabase/functions/_shared/slots.ts
+@@ -507,7 +507,7 @@ export const SLOTS: DataSlot[] = [
+     kind: 'indicator',
+     sources: [{ id: 'us-treasury', label: 'U.S. Treasury — Daily Treasury Par Yield Curve Rates', note: 'годовой XML-файл издателя плюс current.json; без ключа; публикуется в рабочий день около 15:45 America/New_York' }],
+     canChoose: false,
+-    note: 'Кривую считает и публикует само Казначейство — это первоисточник, а не пересказ; чужая кривая (ФРС, FRED, площадка) была бы другим рядом с другой методикой, поэтому выбора нет. Данные — работа правительства США (17 U.S.C. § 105: авторское право не распространяется), Казначейство заявляет свои данные открытыми; показ с подписью «Source: U.S. Department of the Treasury». Запрашивает серверная функция Vercel api/cost-of-money.js с кэшем на краю CDN 15 минут — не писатель цен, поэтому в реестре квот PRICE_SOURCES источник не живёт (как у ЦБ). Наблюдение старше 10 дней считается отказом издателя, а не «текущей» кривой.',
++    note: 'Кривую считает и публикует само Казначейство — это первоисточник, а не пересказ; чужая кривая (ФРС, FRED, площадка) была бы другим рядом с другой методикой, поэтому выбора нет. Данные — работа правительства США (17 U.S.C. § 105: авторское право не распространяется), но условий переиспользования Казначейство не публикует, поэтому статус источника — not-verified и слот пока не показывается. Подпись при включении: «Source: U.S. Department of the Treasury». Запрашивает серверная функция Vercel api/cost-of-money.js с кэшем на краю CDN 15 минут — не писатель цен, поэтому в реестре квот PRICE_SOURCES источник не живёт (как у ЦБ). Наблюдение старше 10 дней считается отказом издателя, а не «текущей» кривой.',
+   },
+ ];
+ 
+diff --git a/tests/cost-of-money-api.test.mjs b/tests/cost-of-money-api.test.mjs
+index 7a73007..4deb552 100644
+--- a/tests/cost-of-money-api.test.mjs
++++ b/tests/cost-of-money-api.test.mjs
+@@ -56,7 +56,9 @@ test('успех: 200, снимок кривой, подпись источни
+   assert.equal(res.body.source.dataset, 'Daily Treasury Par Yield Curve Rates (CMT)');
+   assert.match(res.body.source.attribution, /^Source: U\.S\. Department of the Treasury/);
+   assert.match(res.body.source.datasetUrl, /field_tdr_date_value=\d{4}/);
+-  assert.equal(res.body.source.licenceUrl, 'https://fiscaldata.treasury.gov/api-documentation/');
++  // licenceUrl ведёт на основание: лицензии для этой ленты Казначейство не публикует,
++  // а заявление Fiscal Data относится к другим наборам (см. строку us-treasury в реестре).
++  assert.equal(res.body.source.licenceUrl, 'https://www.copyright.gov/title17/92chap1.html#105');
+   assert.equal(res.body.source.lawUrl, 'https://www.copyright.gov/title17/92chap1.html#105');
+   assert.equal(res.body.source.apiUrls.length, 2);
+   assert.match(res.body.source.basis, /Par yield curve \(CMT\)/);
+diff --git "a/\320\230\321\201\321\202\320\276\321\207\320\275\320\270\320\272\320\270 API/01-\320\240\320\260\320\267\321\200\320\265\321\210\321\221\320\275\320\275\321\213\320\265-\320\270\321\201\321\202\320\276\321\207\320\275\320\270\320\272\320\270.md" "b/\320\230\321\201\321\202\320\276\321\207\320\275\320\270\320\272\320\270 API/01-\320\240\320\260\320\267\321\200\320\265\321\210\321\221\320\275\320\275\321\213\320\265-\320\270\321\201\321\202\320\276\321\207\320\275\320\270\320\272\320\270.md"
+index a8b7dd9..6b7b4aa 100644
+--- "a/\320\230\321\201\321\202\320\276\321\207\320\275\320\270\320\272\320\270 API/01-\320\240\320\260\320\267\321\200\320\265\321\210\321\221\320\275\320\275\321\213\320\265-\320\270\321\201\321\202\320\276\321\207\320\275\320\270\320\272\320\270.md"	
++++ "b/\320\230\321\201\321\202\320\276\321\207\320\275\320\270\320\272\320\270 API/01-\320\240\320\260\320\267\321\200\320\265\321\210\321\221\320\275\320\275\321\213\320\265-\320\270\321\201\321\202\320\276\321\207\320\275\320\270\320\272\320\270.md"	
+@@ -11,7 +11,6 @@
+ | Банк России — cbr.ru | `cbr` | официальные курсы USD/RUB, EUR/RUB, CNY/RUB; ключевая ставка; RUONIA; международные резервы; инфляция (публикация ЦБ по данным Росстата); курс — множитель для «золота в рублях» | текст разрешает | не нужен | ежедневно по рабочим дням; резервы — еженедельно; инфляция — ежемесячно; очередь 2 запроса | «Банк России» + ссылка на страницу, с которой взято число | 06.12.2026 |
+ | Европейский центральный банк — ecb.europa.eu | `ecb` | справочный курс USD/EUR (euro foreign exchange reference rates) | текст разрешает | не нужен | 24 запроса/сутки, интервал ≥ 120 мин; публикация ~16:00 CET по рабочим дням | «Источник: ЕЦБ»; изменение в % — «рассчитано на основе данных ЕЦБ» | 06.12.2026 |
+ | Frankfurter — frankfurter.dev | `frankfurter` | транспорт к курсам ЕЦБ: те же числа, что публикует ЕЦБ, только с фильтром `providers=ecb` | текст разрешает | не нужен | 24 запроса/сутки, интервал ≥ 120 мин | «Источник: ЕЦБ (транспорт — Frankfurter)» | 06.12.2026 |
+-| Казначейство США — home.treasury.gov | `us-treasury` | кривая доходности (par yield, CMT) по 14 срокам, изменения в б.п., спреды 10Y−2Y, 10Y−3M, 30Y−10Y, линия 10Y (слот 38, «Стоимость денег») | разрешение с оговоркой | не нужен | серверная функция Vercel: 2–3 запроса за прогон, кэш на краю CDN 15 минут; публикация в рабочий день около 15:45 America/New_York (≈20:45 UTC) | «Source: U.S. Department of the Treasury» + ссылка на страницу ряда, дата и время публикации | 07.12.2026 |
+ | U.S. Energy Information Administration — eia.gov | `eia` | Brent, спот — дневной ряд RBRTE.D «Europe Brent Spot Price FOB» (слот 37) | разрешение с оговоркой | `EIA_API_KEY` (сервер) | 60 запросов/сутки, интервал ≥ 240 мин; публикация отстаёт от даты наблюдения на ~6 суток | «Source: U.S. Energy Information Administration (месяц и год публикации)» + ссылка на страницу ряда | 06.12.2026 |
+ | Kraken — kraken.com | `kraken` | BTC/USD, спот: последняя сделка и дневные свечи (слот 3) | разрешение с оговоркой | не нужен (публичные эндпоинты) | 300 запросов/сутки, интервал ≥ 5 мин | «Данные: Kraken» | 06.12.2026 |
+ | gold-api.com | `gold-api` | серебро, платина, палладий — спот XAG/XPT/XPD (слоты 34–36); золото — когда ключ GoldPrice.dev не настроен | разрешение с оговоркой | не нужен | 1200 запросов/сутки, интервал ≥ 5 мин | «gold-api.com» | 06.12.2026 |
+@@ -58,23 +57,6 @@
+   государственный продукт, но предупреждает о материалах, лицензированных частными компаниями.
+   Это спот, а не фьючерс BZ=F: другой инструмент, подпись честная.
+ 
+-### Казначейство США — `us-treasury` — разрешение с оговоркой
+-- Заявление ведомства (раздел «License and Authorization», документация Fiscal Data):
+-  https://fiscaldata.treasury.gov/api-documentation/
+-- «The U.S. Department of the Treasury, Bureau of the Fiscal Service is committed to providing open
+-  data as part of its mission to promote the financial integrity and operational efficiency of the
+-  federal government. The data is offered free, without restriction, and available to copy, adapt,
+-  redistribute, or otherwise use for non-commercial or commercial purposes.»
+-- Закон: 17 U.S.C. § 105(a) — «Copyright protection under this title is not available for any work
+-  of the United States Government …» (https://www.copyright.gov/title17/92chap1.html#105).
+-- Данные: годовой XML издателя (запись за день, обновляется в день публикации) и current.json:
+-  https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives/par-yield-curve-rates-2026.xml
+-  https://home.treasury.gov/api/rates/daily_treasury_yield_curve/current.json
+-- Оговорка: заявление относится к данным Fiscal Data, кривая публикуется на home.treasury.gov без
+-  отдельной пометки, а § 105 — закон, а не разрешение правообладателя. Поэтому «разрешение с
+-  оговоркой», а не «текст разрешает»; шаг до PASS — в 05, строка 6. Кривая — не цены облигаций и не
+-  чужой ряд (ФРС, FRED, площадки): издатель один, замены нет.
+-
+ ### Kraken — `kraken` — разрешение с оговоркой
+ - Условия: https://docs.kraken.com/exchange/guides/overview (введение к API);
+   https://www.kraken.com/legal/global-terms

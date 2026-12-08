@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import descriptions from '../src/lib/pageDescriptions.json' with { type: 'json' };
 import methodology from '../src/lib/methodology.json' with { type: 'json' };
 import { formatObservationTimestamp } from '../src/lib/dateDisplay.mjs';
+import { isRetiredSnapshotTicker } from '../src/lib/retiredSeries.mjs';
+import { SNAPSHOT_CHART_FILES, observationsLabel, snapshotHistoryDays } from '../src/lib/snapshotSeries.mjs';
 
 export const origin = 'https://market-pulse1-eta.vercel.app';
 export const routes = {
@@ -83,7 +85,7 @@ function readSnapshot() {
   };
   const validHistory = (ticker, item) => {
     const points = snapshot.series?.[ticker];
-    if (!Array.isArray(points) || points.length < 1 || points.length > 7) return false;
+    if (!Array.isArray(points) || points.length < 1 || points.length > snapshotHistoryDays(ticker)) return false;
     let previous = '';
     for (const point of points) {
       if (!point || typeof point.value !== 'string' || !/^\d+(?:\.\d+)?$/.test(point.value)
@@ -99,18 +101,19 @@ function readSnapshot() {
     || !validDate(snapshot.exportedAt)
     || !snapshot.exportedAt.includes('T')
     || !Array.isArray(snapshot.items)
-    || snapshot.items.length < 3
+    || snapshot.items.length < 2
     || snapshot.items.length > 5
     || !snapshot.items.every(validRow)
     || new Set(snapshot.items.map(row => row.ticker)).size
       !== snapshot.items.length
     || !snapshot.items.every(row => validHistory(row.ticker, row))) {
-    throw new Error('Invalid data/snapshot.json: expected 3–5 complete observations and validated daily histories');
+    throw new Error('Invalid data/snapshot.json: expected 2–5 complete observations and validated daily histories');
   }
-  return snapshot;
+  // Пункт выбывшего ряда (S&P 500 — слот 2, фьючерс BZ=F — слот 1) может лежать в файле до первой пересборки
+  // после его удаления: в разметку он не попадает — ни в графики, ни в таблицу.
+  return { ...snapshot, items: snapshot.items.filter(row => !isRetiredSnapshotTicker(row.ticker)) };
 }
 
-const SNAPSHOT_CHART_FILES = { 'BZ=F': 'brent.svg', '^GSPC': 'sp500.svg', XAU: 'gold.svg' };
 const snapshotNumberFormat = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const snapshotDateFormat = new Intl.DateTimeFormat('ru-RU', {
   day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Moscow',
@@ -133,8 +136,8 @@ function renderSnapshotCharts(snapshot) {
         ${row.revision ? `<small class="static-snapshot__revision">Значение за дату пересмотрено источником${row.revision.status === 'pending review' ? ' · ожидает проверки' : ''}</small>` : ''}
         <span>Наблюдение: <time datetime="${escape(row.observedAt)}">${escape(snapshotDateLabel(row.observedAt))}</time></span>
         <span>Источник: <a href="${escape(row.source.url)}">${escape(row.source.name)}</a></span>
-        ${observations.length < 7 && first && last
-          ? `<span class="static-snapshot__coverage">Период: ${escape(snapshotDateLabel(first))} — ${escape(snapshotDateLabel(last))} · ${observations.length} наблюдений</span>`
+        ${observations.length < snapshotHistoryDays(row.ticker) && first && last
+          ? `<span class="static-snapshot__coverage">Период: ${escape(snapshotDateLabel(first))} — ${escape(snapshotDateLabel(last))} · ${observationsLabel(observations.length)}</span>`
           : ''}
       </figcaption>
     </figure>`];
@@ -214,7 +217,7 @@ export function snapshotJsonLd() {
       identifier: row.ticker,
       name: row.instrument,
       description: row.basis,
-      // ISO date remains date-only for Yahoo; real timestamp remains intact for XAU.
+      // ISO date remains date-only for the daily EIA Brent point; real timestamp remains intact for XAU.
       temporalCoverage: row.observedAt,
       measurementTechnique: row.basis,
       citation: { '@type': 'CreativeWork', name: row.source.name, url: row.source.url },
@@ -277,12 +280,12 @@ export function staticDocument(route) {
         <section aria-labelledby="initial-sources">
           <h2 id="initial-sources">Откуда берутся данные?</h2>
           <p>Market Pulse показывает рыночные наблюдения по России и миру и исходные заголовки публикаций. Источник и время наблюдения указаны там, где они доступны. Рассчитанные изменения отделены от исходных значений.</p>
-          <p>Источники мирового раздела: <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html">ECB — справочные валютные курсы</a>, <a href="https://finance.yahoo.com/">Yahoo Finance — дневные ряды S&amp;P 500 и фьючерса Brent</a>, <a href="https://gold-api.com/">gold-api.com — спотовое золото XAU/USD</a>. Состав статического снимка указан в его таблице; ECB в него не входит.</p>
+          <p>Источники мирового раздела: <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html">ECB — справочные валютные курсы</a>, <a href="https://www.eia.gov/dnav/pet/hist/RBRTED.htm">U.S. Energy Information Administration — дневной ряд спота Brent (RBRTE.D)</a>, <a href="https://gold-api.com/">gold-api.com — спотовое золото XAU/USD</a>. Состав статического снимка указан в его таблице; ECB в него не входит.</p>
           <p>Правила чтения значений, расчётов и ограничений описаны в <a href="/guide">методологии</a>. Результаты технических проверок доступны на странице <a href="/status">состояния системы</a>.</p>
         </section>
         <section aria-labelledby="initial-live">
           <h2 id="initial-live">Как посмотреть текущие значения?</h2>
-          <p>Интерактивные котировки, графики и публикации загружаются с помощью JavaScript. Если расширенный интерфейс не появился, проверьте, разрешён ли JavaScript, и обновите страницу. Статический снимок, если он показан выше, не обновляется автоматически внутри открытой страницы. Новая версия публикуется только при наличии изменений после проверок по расписанию 03:10, 09:10, 15:10 и 21:10 МСК (00:10, 06:10, 12:10 и 18:10 UTC); чтобы увидеть её, перезагрузите страницу.</p>
+          <p>Интерактивные котировки, графики и публикации загружаются с помощью JavaScript. Если расширенный интерфейс не появился, проверьте, разрешён ли JavaScript, и обновите страницу. Статический снимок, если он показан выше, не обновляется автоматически внутри открытой страницы. Проверки и попытка обновления статического снимка запускаются каждые 30 минут; новая версия публикуется только если данные изменились и проверки прошли. Открытая страница не обновляется автоматически — перезагрузите её, чтобы увидеть последнюю опубликованную версию.</p>
         </section>
       </main>
       <footer>

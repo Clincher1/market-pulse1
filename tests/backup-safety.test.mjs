@@ -30,7 +30,11 @@ test('recovery includes registry and preserved gold originals and compares exact
   assert.match(backup, /asset_instruments_v2/);
   assert.match(backup, /legacy_gold_cache_20261121/);
   assert.match(backup, /table_fingerprint\(recovered, name\) != fingerprint/);
-  assert.ok(backup.indexOf("manifest['restore_verified'] = True") < backup.indexOf("'scripts/backup-envelope.mjs'"));
+  // Проверка восстановления обязана стоять до шифрования — в самом сценарии
+  // съёмки, а не где-то в файле: в нём теперь есть ещё и режим drill, который
+  // законно упоминает шифрование раньше по тексту.
+  const snapshotMain = backup.slice(backup.indexOf('def main():'));
+  assert.ok(snapshotMain.indexOf("manifest['restore_verified'] = True") < snapshotMain.indexOf("'scripts/backup-envelope.mjs'"));
 });
 test('private keys and plaintext are never committed or passed into backup workflow', () => {
   assert.doesNotMatch(workflow, /private\.pem|PRIVATE_KEY|decrypt/);
@@ -40,4 +44,27 @@ test('private keys and plaintext are never committed or passed into backup workf
   const recipient = readFileSync('config/backup-recipient.pem', 'utf8');
   assert.match(recipient, /^-----BEGIN PUBLIC KEY-----/);
   assert.doesNotMatch(recipient, /PRIVATE KEY/);
+});
+
+const selftest = readFileSync('.github/workflows/backup-selftest.yml', 'utf8');
+
+test('the synthetic backup is sealed to a throwaway key and reopened from the artifact', () => {
+  // Синтетика не должна шифроваться настоящим получателем: приватного ключа от
+  // него нет ни в CI, ни у меня, а значит артефакт нельзя ни открыть, ни
+  // проверить. Одноразовая пара делает круг «запечатали → открыли → восстановили»
+  // проверяемым без единого продакшн-секрета.
+  assert.match(selftest, /generateKeyPairSync\('rsa'/);
+  assert.match(selftest, /BACKUP_RECIPIENT: \$\{\{ runner\.temp \}\}\/fixture-recipient\.pem/);
+  assert.match(selftest, /history-backup\.py --verify-artifact/);
+  // Без приватного ключа drill обязан падать, а не рапортовать успех.
+  assert.match(backup, /Recovery private key is not available/);
+});
+
+test('artifact without table definitions is refused instead of half-verified', () => {
+  // Артефакт формата 1 схемы не несёт: восстановить его значит заранее знать
+  // исходную базу, а при реальном инциденте её уже нет.
+  assert.match(backup, /MANIFEST_FORMAT = 2/);
+  assert.match(backup, /predates schema capture/);
+  assert.match(backup, /carries no table definitions/);
+  assert.match(backup, /dump_sha256/);
 });

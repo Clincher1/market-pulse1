@@ -27,7 +27,7 @@ await build({ entryPoints: ['src/components/DailyBrief.tsx'], outfile: output.pa
 const Brief = createRequire(import.meta.url)(output.pathname).default;
 const base = [
   { id: 'ruonia', name: 'RUONIA', value: 13.96, unit: '%', asOf: '2026-10-26', provider: 'Банк России', sourceUrl: 'https://www.cbr.ru/' },
-  { id: 'ofz-10y', name: 'ОФЗ 10 лет', value: 16.99, unit: '%', asOf: '2026-10-26', provider: 'Мосбиржа ISS', sourceUrl: 'https://www.moex.com/' },
+  { id: 'key-rate', name: 'Ключевая ставка', value: 16.99, unit: '%', asOf: '2026-10-26', provider: 'Банк России', sourceUrl: 'https://www.cbr.ru/' },
 ];
 const assets = [{ id: 'gold', name: 'Gold', price: '$110.00', change: 1, sparkline: [100, 110], sparkDates: ['2026-10-26', '2026-10-27'], asOf: '2026-10-28T14:00:00Z' }];
 const russia = { markets: base.map((row) => ({ ...row, value: row.id === 'ruonia' ? 14 : 17.07, asOf: '2026-10-27' })), headlines: [] };
@@ -58,17 +58,17 @@ test('rendered brief separates rates, uses point dates, labels missing snapshot 
 
 test('Brief comparison annotates a point recorded as revised by its source', async () => {
   const original = globalThis.fetch;
-  const brent = { id: 'brent', name: 'Brent', price: '$105.00', change: 5,
+  const brent = { id: 'brent-spot-eia', name: 'Brent, спот (EIA)', price: '$105.00', change: 5,
     sparkline: [100, 105], spark_dates: ['2026-10-26', '2026-10-27'],
-    as_of: '2026-10-27T00:00:00Z', source_label: 'Yahoo Finance', updated_at: '2026-10-28T04:00:00Z' };
-  const brentSnapshot = { captured_at: snapshot.capturedAt, assets: [{ id: 'brent', name: 'Brent',
+    as_of: '2026-10-27T00:00:00Z', source_label: 'U.S. EIA', updated_at: '2026-10-28T04:00:00Z' };
+  const brentSnapshot = { captured_at: snapshot.capturedAt, assets: [{ id: 'brent-spot-eia', name: 'Brent, спот (EIA)',
     last: 100, last_date: '2026-10-26', price: '$100.00', as_of: '2026-10-26T00:00:00Z' }],
     russia: { markets: base } };
   globalThis.fetch = async (url) => {
     const address = String(url);
     const payload = address.includes('asset_price_revisions_public_v1')
-      ? [{ instrument: 'brent_yahoo_bzf', observation_date: '2026-10-27',
-        source: 'Yahoo Finance', status: 'accepted', original_value: '100', revised_value: '105', delta_pct: '5' }]
+      ? [{ instrument: 'eia_brent_rbrte_d', observation_date: '2026-10-27',
+        source: 'U.S. EIA', status: 'accepted', original_value: '100', revised_value: '105', delta_pct: '5' }]
       : address.includes('daily_snapshots') ? [brentSnapshot]
       : address.includes('cached_assets') ? [brent] : russia;
     return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });

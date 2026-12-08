@@ -149,7 +149,9 @@ passport changes stay explicitly unconfirmed (`change=null`) — never zero and
 never a carried-over percentage.
 
 Summary selection is deterministic: the largest absolute available percentage move
-within each contour. The Russian candidates are IMOEX, RGBI and USD/RUB; global moves
+within each contour. The Russian candidates are the official CBR rates USD/RUB,
+EUR/RUB and CNY/RUB (exchange rows IMOEX/RGBI were withdrawn in 12.2026: MOEX
+permits use of its information only through a paid product); global moves
 are recalculated from the last two dated cached observations. Comparison periods can
 differ and are displayed, so this is not a claim about all markets over one session.
 

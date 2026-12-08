@@ -61,34 +61,19 @@ export interface PriceSourceSpec {
 
 export const PRICE_SOURCES: PriceSourceSpec[] = [
   {
-    id: 'yahoo',
-    host: 'query1.finance.yahoo.com (резерв query2)',
-    tier: 'undocumented-api',
-    assets: ['brent', 'sp500'],
-    endpoint: 'v8/finance/chart/{symbol}',
-    // Два ряда по 4 запроса в час = 192 в сутки; 300 — потолок с запасом на
-    // повтор после отказа, чтобы при сбое расписания не уйти в сотни.
-    dailyBudget: 300,
-    minIntervalMinutes: 10,
+    id: 'eia',
+    host: 'api.eia.gov',
+    tier: 'first-party',
+    assets: ['brent-spot-eia'],
+    endpoint: 'v2/petroleum/pri/spt/data/ (резерв v2/seriesid/PET.RBRTE.D)',
+    // Дневной ряд обновляется у издателя раз в сутки. Четыре запроса в сутки
+    // покрывают любое время публикации; 60 — потолок с запасом на повторы.
+    dailyBudget: 60,
+    minIntervalMinutes: 240,
     pauseAfterFailures: 3,
-    pauseMinutes: 45,
-    onFailure: 'Brent и S&P 500 остаются с прежней ценой и честной датой наблюдения; проверка asset_quote_lag называет ряд и отставание',
-    fallback: 'второй хост query2.finance.yahoo.com; независимая сверка — FRED (только при наличии ключа)',
-  },
-  {
-    id: 'stooq',
-    host: 'stooq.com',
-    tier: 'undocumented-api',
-    assets: ['brent'],
-    endpoint: 'q/d/l/?s=qa.f&i=d',
-    // Used only after Yahoo's two hosts fail. A 120-request daily cap stays
-    // above the regular 15-minute schedule while containing fallback traffic.
-    dailyBudget: 120,
-    minIntervalMinutes: 10,
-    pauseAfterFailures: 2,
-    pauseMinutes: 60,
-    onFailure: 'Brent keeps the last known NYMEX BZ=F price and its observation date; Stooq is a backup only',
-    fallback: 'Yahoo Finance BZ=F (query1/query2); no different Brent benchmark is substituted',
+    pauseMinutes: 720,
+    onFailure: 'спот Brent остаётся с последней опубликованной датой EIA; другой инструмент (фьючерс) на его место не подставляется',
+    fallback: 'тот же ряд другим маршрутом: v2/seriesid/PET.RBRTE.D',
   },
   {
     id: 'kraken',

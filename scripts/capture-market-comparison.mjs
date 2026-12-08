@@ -31,7 +31,7 @@ try {
       await section.screenshot({ path: `${output}/comparison-${width}.png` });
       const quotes = [];
       const strip = page.locator('section[aria-labelledby="market-strip-title"] li');
-      for (const [index, id] of ['usd-eur', 'sp500', 'brent', 'gold', 'btc'].entries()) {
+      for (const [index, id] of ['usd-eur', 'brent-spot-eia', 'gold', 'btc'].entries()) {
         const ticker = await strip.nth(index).locator(':scope > div').nth(1).innerText();
         const tile = page.locator(`#heat-tile-${id}`);
         await tile.scrollIntoViewIfNeeded();

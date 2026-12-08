@@ -36,7 +36,7 @@ try {
       await page.goto(origin + '/world', { waitUntil: 'networkidle', timeout: 60000 });
       const entryBundle = await page.locator('script[type="module"][src]').first().getAttribute('src');
       assert.ok(entryBundle.includes('index-COHLqNDo.js'), `Unexpected publication: ${entryBundle}`);
-      for (const id of ['usd-eur', 'sp500', 'brent', 'gold', 'btc']) {
+      for (const id of ['usd-eur', 'brent-spot-eia', 'gold', 'btc']) {
         const tile = page.locator(`#heat-tile-${id}`);
         await tile.scrollIntoViewIfNeeded();
         await tile.click();
@@ -93,7 +93,7 @@ try {
           csvCases.push({ days, points: count, first: rows[1][0], last: rows.at(-1)[0] });
         }
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Horizontal overflow');
-        if (id === 'brent' && round === 'B') await panel.screenshot({ path: `${output}/live-panel-${width}.png` });
+        if (id === 'brent-spot-eia' && round === 'B') await panel.screenshot({ path: `${output}/live-panel-${width}.png` });
         report.cases.push({ round, width, id, entryBundle, quote, csv: csvCases });
       }
       assert.deepEqual(errors, []);
