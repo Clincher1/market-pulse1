@@ -50,6 +50,11 @@ test('built pages expose useful, distinct semantic HTML and working links withou
         assert.ok(statusText.includes('данные изменились и проверки прошли'));
         assert.ok(!statusText.includes('03:10'));
         assert.equal(doc.querySelector('footer a[href="/status"]').textContent, 'Состояние данных');
+      } else if (route === 'memory') {
+        // Архив наблюдений — отдельная страница без пункта в основной навигации:
+        // ссылка живёт в подвале, как и у «Состояния системы».
+        assert.equal(doc.querySelector('nav [aria-current="page"]'), null);
+        assert.equal(doc.querySelector('footer a[href="/memory"]').textContent, 'Архив наблюдений');
       } else {
         assert.equal(doc.querySelector('nav [aria-current="page"]').getAttribute('href'), `/${route}`);
       }

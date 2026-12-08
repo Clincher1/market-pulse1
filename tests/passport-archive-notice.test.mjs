@@ -31,9 +31,14 @@ test('known-wrong source percentages have no presentation control', async () => 
   assert.doesNotMatch(source, /Исходные проценты снимков|asset\.originalChange/);
 });
 
-test('withdrawn archive and passports cannot be imported by the public app', async () => {
+test('паспорт дня не импортируется публичным приложением, а архив наблюдений — импортируется', async () => {
   const source = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /import.*(?:MarketMemory|DailyPassport)|<MarketMemory|<DailyPassport/);
+  assert.doesNotMatch(source, /import.*DailyPassport|<DailyPassport/);
+  assert.match(source, /import\('@\/components\/MarketMemory'\)/);
+  // Снятый с публикации прогнозный архив остаётся снятым: публичное приложение
+  // читает только новый контракт наблюдений market_memory_*_v2.
+  const memory = await readFile(new URL('../src/components/MarketMemory.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(memory, /market_memory_(?:stats|forecasts|events|event_outcomes|analogues)_v1/);
 });
 
 test('guide describes only published sections, not historical accuracy claims', async () => {

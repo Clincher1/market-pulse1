@@ -5,3 +5,20 @@ export const WORLD_ASSET_UNITS: Record<string, string> = {
   gold: '$ за тройскую унцию',
   btc: '$ за BTC',
 };
+
+/**
+ * Подписи единиц измерения реестра инструментов (asset_instruments_v2.unit).
+ *
+ * Market Memory показывает значение вместе с единицей из реестра, а не с
+ * подписью плитки: индекс в пунктах и спот в USD за унцию — разные величины,
+ * и перепутать их здесь нельзя.
+ */
+export const INSTRUMENT_UNIT_LABELS: Record<string, string> = {
+  usd_per_troy_ounce: 'USD за тройскую унцию',
+  usd_per_barrel: 'USD за баррель',
+  usd_per_eur: 'USD за 1 EUR',
+  usd_per_btc: 'USD за 1 BTC',
+  usd_per_share: 'USD за акцию',
+  index_points: 'пункты индекса',
+  index_points_not_usd_per_ounce: 'пункты индекса (не USD за унцию)',
+};

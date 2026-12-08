@@ -52,7 +52,9 @@ try {
           result.failures.push(`Blocked non-read request: ${request.method()} ${new URL(request.url()).pathname}`);
           return route.abort();
         }
-        if (/\/rest\/v1\/market_memory|\/functions\/v1\/market-memory/.test(request.url())) {
+        // Снятый с публикации прогнозный архив остаётся запрещённым. Новый публичный
+        // контракт наблюдений market_memory_*_v2 — единственное исключение.
+        if (/\/rest\/v1\/market_memory_(?:stats|forecasts|events|event_outcomes|analogues)_v1|\/functions\/v1\/market-memory/.test(request.url())) {
           result.failures.push('Withdrawn forecast archive was queried');
           return route.abort();
         }
@@ -120,11 +122,14 @@ try {
         assert.equal(metrics.overflow, false, `${width} ${path}: horizontal overflow ${JSON.stringify(metrics.overflowNodes)}`);
         assert.ok(metrics.text > 80 && metrics.headings > 0, `${path}: empty main`);
         const body = await page.locator('main').innerText();
-        assert.equal(await page.locator('a[href="/memory"]').count(), 0, 'Retired archive is still advertised');
+        assert.ok(!body.includes('Архив прогнозных записей'), 'Withdrawn forecast archive is still advertised');
+        if (path !== '/memory' && !path.startsWith('/memory/')) {
+          assert.equal(await page.locator('#market-memory').count(), 0, 'Archive block rendered outside /memory');
+        }
         for (const text of ['Исходные проценты снимков', 'Неисправленные значения для аудита', 'Архив ·']) {
           assert.ok(!body.includes(text), `Withdrawn content visible: ${text}`);
         }
-        assert.equal(await page.locator('#market-memory, #daily-passport').count(), 0, 'A retired public block remains');
+        assert.equal(await page.locator('#daily-passport').count(), 0, 'A retired public block remains');
         if (path === '/') {
           const boxes = await page.locator('.pulse-orbit__link').evaluateAll(nodes => nodes.map(n => {
             const r = n.getBoundingClientRect(); return { href: n.getAttribute('href'), x: r.x, y: r.y, right: r.right, bottom: r.bottom };
@@ -137,11 +142,17 @@ try {
         if (path === '/passport') {
           assert.ok(body.includes('Сводка дня') && body.includes('Деньги бизнеса'), 'Verified replacement summary missing');
         }
-        if (path === '/memory' || path.startsWith('/memory/')) {
-          assert.equal(new URL(page.url()).pathname, '/', 'Old archive URL did not redirect');
+        if (path === '/memory') {
+          assert.equal(new URL(page.url()).pathname, '/memory', 'Archive page did not open');
+          assert.ok(body.includes('Память рынка: архив наблюдений'), 'Observations archive heading missing');
+          assert.equal(await page.locator('#market-memory').count(), 1, 'Archive block missing on /memory');
+        }
+        if (path.startsWith('/memory/')) {
+          assert.equal(new URL(page.url()).pathname, '/memory', 'Deep archive URL did not reach the archive page');
         }
         if (path.startsWith('/#')) {
-          assert.equal(new URL(page.url()).pathname, '/guide', 'Legacy archive bookmark did not reach guide');
+          // Старые закладки: #market-memory ведёт на архив наблюдений, #guide-memory — в методологию.
+          assert.equal(new URL(page.url()).pathname, path === '/#market-memory' ? '/memory' : '/guide', 'Legacy bookmark did not reach its page');
           assert.equal(new URL(page.url()).hash, '');
         }
         if (path === '/guide') assert.ok(body.includes('записи не публикуются'));
@@ -209,10 +220,10 @@ try {
         }));
         assert.deepEqual(extra.brokenImages, [], 'Broken images');
         assert.equal(extra.canonical, origin + new URL(page.url()).pathname, 'Canonical does not match route');
-        if (!path.includes('#') && !path.startsWith('/memory')) {
+        if (!path.includes('#')) {
           assert.ok(rawHtml.includes(`rel="canonical" href="${origin + new URL(page.url()).pathname}"`), 'Canonical absent in raw HTML');
         }
-        if (!path.includes('#') && !path.startsWith('/memory')) {
+        if (!path.includes('#')) {
           const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
           if (axe.violations.length) result.failures.push(`Accessibility ${width} ${path}: ${axe.violations.map(v=>v.id).join(', ')}`);
           result.accessibility.push({ path, width, violations: axe.violations.map(v => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map(n => ({ target: n.target, html: n.html, failureSummary: n.failureSummary })) })) });

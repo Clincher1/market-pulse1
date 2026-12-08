@@ -61,6 +61,17 @@ const ALLOWED_ASSET_ID = {
   'scripts/pg-gold-switch-check.mjs': 'см. sp500_yahoo_gspc',
 };
 
+/**
+ * Построчные исключения для идентификатора актива: разрешена не строка целиком,
+ * а конкретный вид строки. Сейчас это единственный случай — воспроизведение
+ * действующего в Production CHECK-констрейнта `asset_key` в фикстуре схемы:
+ * миграции хранят значение `sp500` и после выбытия слота 2, а фикстура обязана
+ * повторять схему, иначе проверка контракта проверяет не то.
+ */
+const ASSET_ID_LINE_EXCEPTIONS = {
+  'scripts/pg-market-memory-v2-fixture.mjs': (line) => /CHECK \(asset_key = ANY \(ARRAY\[/.test(line),
+};
+
 function relativePath(path) {
   return relative(root, path).split('\\').join('/');
 }
@@ -96,9 +107,32 @@ test('идентификатор актива sp500 остался только 
     const text = await readFile(path, 'utf8');
     if (!pattern.test(text)) continue;
     if (ALLOWED_ASSET_ID[rel]) continue;
-    offenders.push(rel);
+    const lineException = ASSET_ID_LINE_EXCEPTIONS[rel];
+    if (!lineException) {
+      offenders.push(rel);
+      continue;
+    }
+    const badLines = text.split('\n')
+      .map((line, index) => ({ line, number: index + 1 }))
+      .filter(({ line }) => pattern.test(line) && !lineException(line));
+    if (badLines.length) offenders.push(...badLines.map(({ number }) => `${rel}:${number}`));
   }
-  assert.deepEqual(offenders, [], `актив sp500 используется вне списка исключений: ${offenders.join('; ')}`);
+  assert.deepEqual(offenders, [], `актив sp500 используется вне разрешённых строк: ${offenders.join('; ')}`);
+});
+
+test('фикстура Market Memory упоминает выбывший актив только в CHECK-констрейнте и не создаёт таких строк', async () => {
+  const fixture = await readFile(join(root, 'scripts/pg-market-memory-v2-fixture.mjs'), 'utf8');
+  const mentioned = fixture.split('\n')
+    .map((line, index) => ({ line, number: index + 1 }))
+    .filter(({ line }) => /['"]sp500['"]/.test(line));
+  assert.ok(mentioned.length > 0, 'ожидалось упоминание значения в CHECK-констрейнте — проверка не должна быть пустой');
+  for (const { line, number } of mentioned) {
+    assert.match(line, /CHECK \(asset_key = ANY \(ARRAY\[/, `fixture:${number}: sp500 вне CHECK-констрейнта`);
+  }
+  for (const name of ['pg-market-memory-v2-check.mjs', 'pg-market-memory-v2-plan.mjs']) {
+    const text = await readFile(join(root, 'scripts', name), 'utf8');
+    assert.equal(/['"]sp500['"]/.test(text), false, `${name} создаёт или упоминает выбывший актив`);
+  }
 });
 
 test('видимый текст интерфейса и описания страниц не называют S&P 500 действующим инструментом', async () => {
