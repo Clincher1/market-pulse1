@@ -1,6 +1,13 @@
-// Точная схема Production таблиц, которых касается контракт market_memory_public_v2
+// Схема Production таблиц, которых касается контракт market_memory_public_v2
 // (сверено по миграциям 20261022100000, 20261022101000, 20261123171000,
-// 20261128072159 и 20261205130000), и кластерные роли Supabase.
+// 20261128072159, 20261205120000, 20261205130000 и 20261207090000), и кластерные
+// роли Supabase.
+//
+// Отличие от Production, которое нельзя не назвать: здесь только схема и роли.
+// Состав инструментов и наблюдений задаёт вызывающий скрипт, и он тестовый —
+// это не выгрузка Production. CHECK-констрейнт asset_key повторяет действующий
+// в Production, поэтому содержит и выбывшее значение `sp500`: схема его не
+// удаляет, но ни одна проверка строк с этим активом не создаёт.
 //
 // Общий fixture для scripts/pg-market-memory-v2-check.mjs (контракт) и
 // scripts/pg-market-memory-v2-plan.mjs (планы на синтетическом объёме):
@@ -25,7 +32,7 @@ CREATE TABLE public.asset_instruments_v2 (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT asset_instruments_v2_asset_key_check
-    CHECK (asset_key = ANY (ARRAY['sp500','btc','Brent','gold','eurusd','silver','platinum','palladium'])),
+    CHECK (asset_key = ANY (ARRAY['sp500','btc','Brent','gold','eurusd','silver','platinum','palladium','brent-spot-eia'])),
   CONSTRAINT asset_instruments_v2_frequency_check
     CHECK (frequency = ANY (ARRAY['daily','intraday_snapshot']))
 );
@@ -55,7 +62,7 @@ CREATE TABLE public.asset_price_snapshots_v2 (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT asset_price_snapshots_v2_asset_key_check
-    CHECK (asset_key = ANY (ARRAY['sp500','btc','Brent','gold','eurusd','silver','platinum','palladium'])),
+    CHECK (asset_key = ANY (ARRAY['sp500','btc','Brent','gold','eurusd','silver','platinum','palladium','brent-spot-eia'])),
   CONSTRAINT asset_price_snapshots_v2_time_present
     CHECK (observation_date IS NOT NULL OR price_timestamp IS NOT NULL)
 );

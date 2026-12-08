@@ -1,12 +1,36 @@
 -- Market Memory v2: публичный архив исторических рыночных наблюдений.
 --
--- Контракт `market_memory_public_v2` — четыре представления:
+-- Контракт `market_memory_public_v2` — allowlist публикуемых рядов и четыре
+-- представления, которые его соблюдают:
 --   market_memory_observations_v2 — датированные наблюдения с происхождением;
 --   market_memory_instruments_v2  — покрытие истории по инструментам;
 --   market_memory_returns_v2      — расчётные доходности (только при достаточных данных);
 --   market_memory_summary_v2      — сводные показатели архива.
 --
+-- Правило публикации (решение владельца, 08.12.2026):
+--   * публикуется только ряд, у которого одновременно is_primary = true,
+--     источник имеет подтверждённый статус `pass` в реестре оснований показа
+--     (src/data/sourceLicenses.json), а инструмент не является внутренним,
+--     вспомогательным или сверочным;
+--   * `enabled = true` — флаг писателя, а не разрешение на показ: он говорит,
+--     что в ряд пишут, и ничего не говорит о правах;
+--   * состав публикуемых рядов задан явно таблицей
+--     market_memory_public_sources_v1 (allowlist), а не вычисляется из данных:
+--     SQL не может прочитать реестр репозитория, поэтому единственный
+--     безопасный вариант — перечислить разрешённые ряды и проверять список
+--     тестом tests/market-memory-publication.test.mjs. Если статус источника в
+--     реестре опустится до warning/blocked/not-verified, тест упадёт, пока
+--     строку не уберут из allowlist; незаметно опубликовать нельзя;
+--   * строки, которые сейчас не проходят правило (EIA Brent-спот, Kraken,
+--     gold-api, goldprice.dev — статус warning; FRED — not-verified и сверка),
+--     остаются в базе и живут в live-блоках, но в публичный архив не попадают
+--     до отдельного решения владельца и правки allowlist.
+--
 -- Правила контракта:
+--   * валюта не переворачивается: ряд описывается asset_key и unit из реестра
+--     инструментов (`usd_per_eur` = «USD за 1 EUR»). Поля вида `usd-eur`,
+--     которое можно прочитать как обратную пару, контракт не отдаёт вовсе —
+--     именно из-за этой двусмысленности frontend_asset_id убран;
 --   * одно наблюдение = один инструмент + одна дата наблюдения. Ряды разных
 --     провайдеров никогда не склеиваются: золотой индекс FRED/Nasdaq ( пункты)
 --     не выдаётся за спот XAU/USD (USD за тройскую унцию), спот Brent не
@@ -20,9 +44,10 @@
 --     стоимость запроса одного ряда не зависит от объёма всего архива.
 --   * в архив попадают только завершённые UTC-дни: наблюдение текущих суток
 --     ещё формируется и показывается в live-блоке, а не в архиве.
---   * публично отдаются только включённые ряды (i.enabled = true) — та же
---     политика, что у asset_price_history_v1. Отключённые ряды (например,
---     FRED SP500/DCOILBRENTEU после перехода на Yahoo) остаются внутренними.
+--   * публично отдаются только ряды из allowlist, у которых is_primary = true и
+--     enabled = true. Отключённые и неподтверждённые ряды (сверки FRED,
+--     выбывшие активы, источники без письменного разрешения) остаются
+--     внутренними: их нет в allowlist.
 --   * сырые метаданные поставщика (raw) наружу не отдаются: публично видны
 --     только вычисленные из них маркеры observation_method / not_official_close
 --     / bar_closed, и то лишь когда писатель их записал (иначе NULL).
@@ -36,20 +61,72 @@
 --     автоматически обновляемым: публично изменить архив нельзя;
 --   * функций и SECURITY DEFINER в миграции нет — search_path не участвует.
 --
+-- Атомарность: весь файл выполняется одной транзакцией. Представления
+-- пересоздаются (drop + create), поэтому без транзакции ошибка в середине
+-- оставила бы публичную страницу без представлений: старые уже удалены, новые
+-- ещё не созданы. С явными begin/commit при ошибке откатывается всё, включая
+-- восстановление прежних определений. Вложенный begin для раннеров, которые уже
+-- оборачивают миграцию (например, psql -1), — предупреждение, а не второй
+-- уровень: наш commit завершает внешнюю транзакцию последним оператором файла.
+--
 -- Откат: supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql
 -- Проверка: scripts/pg-market-memory-v2-check.mjs (изолированная база; схема
 -- Production — scripts/pg-market-memory-v2-fixture.mjs), планы на синтетическом
 -- объёме — scripts/pg-market-memory-v2-plan.mjs.
+
+begin;
+
+-- Allowlist подтверждённых источников. Единственный источник истины по правам —
+-- реестр репозитория; здесь только его проекция на конкретные ряды.
+-- Обновление статуса в реестре без правки этой таблицы ловится тестом.
+create table if not exists public.market_memory_public_sources_v1 (
+  instrument_id text primary key references public.asset_instruments_v2(id),
+  source_id text not null,
+  registry_status text not null,
+  approved_on date not null,
+  basis text not null,
+  created_at timestamptz not null default now(),
+  constraint market_memory_public_sources_v1_status_check
+    check (registry_status = 'pass')
+);
+
+comment on table public.market_memory_public_sources_v1 is
+  'Market Memory v2: allowlist публикуемых рядов. Строка есть — ряд публикуется (при is_primary), строки нет — ряд остаётся внутренним. registry_status фиксирует статус источника в реестре на момент одобрения и может быть только pass.';
+
+comment on column public.market_memory_public_sources_v1.source_id is
+  'id источника в src/data/sourceLicenses.json; сверяется тестом tests/market-memory-publication.test.mjs.';
+
+alter table public.market_memory_public_sources_v1 enable row level security;
+revoke all on public.market_memory_public_sources_v1 from public, anon, authenticated;
+grant select on public.market_memory_public_sources_v1 to service_role;
+
+-- На 08.12.2026 правило публикации проходит ровно один ряд в Production:
+-- справочный курс ECB. EIA и Kraken — warning (письменного разрешения нет),
+-- gold-api — warning, goldprice.dev — warning, FRED — not-verified и сверка.
+insert into public.market_memory_public_sources_v1
+  (instrument_id, source_id, registry_status, approved_on, basis)
+values
+  ('eurusd_ecb_daily', 'ecb', 'pass', date '2026-12-08',
+   'Реестр src/data/sourceLicenses.json: ecb — status=pass, usage=primary, basis=public-text; ряд — справочный курс ЕЦБ, не сверочный')
+on conflict (instrument_id) do update set
+  source_id = excluded.source_id,
+  registry_status = excluded.registry_status,
+  approved_on = excluded.approved_on,
+  basis = excluded.basis;
+
+-- Представления пересоздаются, а не «or replace»: список колонок меняется
+-- (убран frontend_asset_id), а create or replace view не умеет удалять колонки.
+-- Порядок — от зависимых к базовому, чтобы не понадобился cascade.
+drop view if exists public.market_memory_summary_v2;
+drop view if exists public.market_memory_returns_v2;
+drop view if exists public.market_memory_instruments_v2;
+drop view if exists public.market_memory_observations_v2;
 
 create or replace view public.market_memory_observations_v2
 with (security_invoker = false) as
 select
   s.instrument_id,
   s.asset_key,
-  case lower(s.asset_key)
-    when 'eurusd' then 'usd-eur'
-    else lower(s.asset_key)
-  end as frontend_asset_id,
   i.provider,
   i.provider_symbol,
   i.display_name,
@@ -83,6 +160,8 @@ select
 from public.asset_price_snapshots_v2 s
 join public.asset_instruments_v2 i
   on i.id = s.instrument_id
+join public.market_memory_public_sources_v1 allowed
+  on allowed.instrument_id = i.id
 left join lateral (
   select r.revised_value, r.revision_seen_at
   from public.asset_price_revisions_v1 r
@@ -92,6 +171,8 @@ left join lateral (
   limit 1
 ) rev on true
 where i.enabled = true
+  and i.is_primary = true
+  and allowed.registry_status = 'pass'
   and s.observation_date is not null
   and s.price > 0
   and s.observation_date < (now() at time zone 'utc')::date;
@@ -104,7 +185,6 @@ with (security_invoker = false) as
 select
   o.instrument_id,
   o.asset_key,
-  o.frontend_asset_id,
   o.provider,
   o.provider_symbol,
   o.display_name,
@@ -126,7 +206,6 @@ from public.market_memory_observations_v2 o
 group by
   o.instrument_id,
   o.asset_key,
-  o.frontend_asset_id,
   o.provider,
   o.provider_symbol,
   o.display_name,
@@ -144,7 +223,6 @@ with (security_invoker = false) as
 select
   r.instrument_id,
   r.asset_key,
-  r.frontend_asset_id,
   r.provider,
   r.display_name,
   r.instrument_type,
@@ -168,7 +246,6 @@ from (
   select
     n.instrument_id,
     n.asset_key,
-    n.frontend_asset_id,
     n.provider,
     n.display_name,
     n.instrument_type,
@@ -195,7 +272,6 @@ from (
     select
       o.instrument_id,
       o.asset_key,
-      o.frontend_asset_id,
       o.provider,
       o.display_name,
       o.instrument_type,
@@ -246,3 +322,5 @@ grant select on public.market_memory_returns_v2 to anon, authenticated, service_
 grant select on public.market_memory_summary_v2 to anon, authenticated, service_role;
 
 notify pgrst, 'reload schema';
+
+commit;

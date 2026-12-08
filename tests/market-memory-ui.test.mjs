@@ -65,7 +65,7 @@ await build({
 const MarketMemory = createRequire(import.meta.url)(output.pathname).default;
 
 const goldInstrument = {
-  instrument_id: 'gold_goldprice_xau_spot_daily', asset_key: 'gold', frontend_asset_id: 'gold',
+  instrument_id: 'gold_goldprice_xau_spot_daily', asset_key: 'gold',
   provider: 'goldprice.dev', provider_symbol: 'XAU-USD-SPOT',
   display_name: 'Gold spot XAU/USD: GoldPrice.dev spot, 15-minute delayed',
   instrument_type: 'commodity_spot', currency: 'USD', unit: 'usd_per_troy_ounce', frequency: 'daily',
@@ -76,7 +76,7 @@ const goldInstrument = {
 };
 const brentInstrument = {
   ...goldInstrument,
-  instrument_id: 'brent_yahoo_bzf', asset_key: 'Brent', frontend_asset_id: 'brent',
+  instrument_id: 'brent_spot_eia_daily', asset_key: 'Brent',
   provider: 'Yahoo Finance', provider_symbol: 'BZ=F',
   display_name: 'Brent, фьючерс ближайшего месяца (Yahoo BZ=F)',
   instrument_type: 'commodity_future', unit: 'usd_per_barrel', is_primary: true,
@@ -95,7 +95,7 @@ const summaryRow = {
 function observation(instrumentId, date, price, extra = {}) {
   const instrument = instrumentId === goldInstrument.instrument_id ? goldInstrument : brentInstrument;
   return {
-    instrument_id: instrumentId, asset_key: instrument.asset_key, frontend_asset_id: instrument.frontend_asset_id,
+    instrument_id: instrumentId, asset_key: instrument.asset_key,
     provider: instrument.provider, instrument_type: instrument.instrument_type, unit: instrument.unit,
     currency: 'USD', observation_date: date, observed_at: extra.observedAt ?? null, price,
     close: null, previous_price: null, source_change_pct: null,

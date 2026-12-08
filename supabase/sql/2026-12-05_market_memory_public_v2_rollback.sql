@@ -1,7 +1,8 @@
 -- Откат миграции 20261205190000_market_memory_public_v2.
 --
 -- Что делает: удаляет четыре публичных представления контракта
--- market_memory_public_v2 и возвращает схему к состоянию до миграции.
+-- market_memory_public_v2 и allowlist публикуемых рядов
+-- (market_memory_public_sources_v1), возвращая схему к состоянию до миграции.
 --
 -- Чего НЕ делает: не трогает asset_price_snapshots_v2, asset_instruments_v2,
 -- asset_price_revisions_v1 и не удаляет ни одного наблюдения — история
@@ -18,6 +19,9 @@ drop view if exists public.market_memory_summary_v2;
 drop view if exists public.market_memory_returns_v2;
 drop view if exists public.market_memory_instruments_v2;
 drop view if exists public.market_memory_observations_v2;
+
+-- Allowlist — тоже объект миграции: без него схема не совпадает с состоянием до неё.
+drop table if exists public.market_memory_public_sources_v1;
 
 notify pgrst, 'reload schema';
 

@@ -73,7 +73,7 @@ const LOAD_SQL = (scale) => {
 INSERT INTO public.asset_instruments_v2
  (id, asset_key, provider, provider_symbol, display_name, instrument_type, currency, unit,
   frequency, is_primary, enabled)
-SELECT 'perf_daily_' || g, (ARRAY['sp500','Brent','gold','eurusd','btc','silver'])[1 + (g % 6)],
+SELECT 'perf_daily_' || g, (ARRAY['platinum','Brent','gold','eurusd','btc','silver'])[1 + (g % 6)],
        'perf', 'P' || g, 'Perf daily ' || g, 'commodity_spot', 'USD', 'usd_per_troy_ounce',
        'daily', false, true
   FROM generate_series(1, ${dailyInstruments}) g;

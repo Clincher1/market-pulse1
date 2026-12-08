@@ -92,7 +92,6 @@ globalThis.__memoryCalls = [];
 const instrumentRow = {
   instrument_id: 'gold_goldprice_xau_spot_daily',
   asset_key: 'gold',
-  frontend_asset_id: 'gold',
   provider: 'goldprice.dev',
   provider_symbol: 'XAU-USD-SPOT',
   display_name: 'Gold spot XAU/USD: GoldPrice.dev spot, 15-minute delayed',
@@ -115,7 +114,6 @@ const instrumentRow = {
 const observationRow = {
   instrument_id: 'gold_goldprice_xau_spot_daily',
   asset_key: 'gold',
-  frontend_asset_id: 'gold',
   provider: 'goldprice.dev',
   instrument_type: 'commodity_spot',
   unit: 'usd_per_troy_ounce',
@@ -318,11 +316,11 @@ test('ряд запрашивается только по своему инст�
 
   globalThis.__memoryCalls = [];
   globalThis.__memoryResponder = (state) => (state.table === 'market_memory_observations_v2'
-    ? { data: [{ ...observationRow, instrument_id: 'brent_yahoo_bzf' }], error: null }
+    ? { data: [{ ...observationRow, instrument_id: 'brent_spot_eia_daily' }], error: null }
     : { data: [], error: null });
   await assert.rejects(
     () => fetchMarketMemorySeries('gold_goldprice_xau_spot_daily'),
-    /другой инструмент: brent_yahoo_bzf/,
+    /другой инструмент: brent_spot_eia_daily/,
     'ряды разных инструментов не склеиваются',
   );
 });
@@ -333,4 +331,37 @@ test('ошибка источника превращается в исключе
 
   globalThis.__memoryResponder = () => ({ data: { unexpected: 'object' }, error: null });
   await assert.rejects(() => fetchMarketMemoryCatalog(), MarketMemoryContractError);
+});
+
+test('направление валютной пары: значение читается по unit, а не по выбывшему frontend-id', () => {
+  // ECB отдаёт USD за 1 EUR. В контракте нет frontend_asset_id, поэтому
+  // единственная подпись направления — unit реестра.
+  assert.equal(unitLabel('usd_per_eur'), 'USD за 1 EUR');
+  assert.equal(unitLabel('eurusd'), 'eurusd', 'неизвестный код единицы отдаётся как есть, а не додумывается');
+
+  const fxRow = {
+    instrument_id: 'eurusd_ecb_daily',
+    asset_key: 'eurusd',
+    provider: 'ECB',
+    instrument_type: 'fx_reference',
+    unit: 'usd_per_eur',
+    currency: 'USD',
+    observation_date: '2026-12-05',
+    observed_at: '2026-12-05T14:15:00.000Z',
+    price: '1.0840000000',
+    close: '1.0840000000',
+    previous_price: null,
+    source_change_pct: null,
+    observation_method: null,
+    not_official_close: null,
+    bar_closed: null,
+    source_url: 'https://www.ecb.europa.eu/stats/eurofxref/',
+    retrieved_at: '2026-12-05T14:20:00.000Z',
+    first_retrieved_at: '2026-12-05T14:20:00.000Z',
+  };
+  const observation = normalizeObservation(fxRow);
+  assert.equal(observation.unit, 'usd_per_eur');
+  assert.equal(observation.price, 1.084, 'значение не переворачивается: 1.084 USD за 1 EUR');
+  assert.equal(unitLabel(observation.unit), 'USD за 1 EUR');
+  assert.equal('frontendAssetId' in observation, false, 'поле, читаемое как обратная пара, из контракта убрано');
 });

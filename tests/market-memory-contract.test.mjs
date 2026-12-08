@@ -47,12 +47,24 @@ function viewDefinition(name) {
   return sqlOnly(migration.slice(start, end === undefined || end < 0 ? undefined : end));
 }
 
-test('миграция создаёт ровно четыре представления контракта и ничего больше', () => {
+test('миграция создаёт allowlist и ровно четыре представления контракта', () => {
   const created = [...migration.matchAll(/create or replace view public\.(\w+)/g)].map(([, name]) => name);
   assert.deepEqual(created, VIEWS);
-  for (const forbidden of ['create table', 'alter table', 'insert into', 'update public', 'delete from', 'drop table', 'truncate']) {
-    assert.ok(!new RegExp(forbidden, 'i').test(migrationSql), `миграция не должна содержать «${forbidden}»`);
+  const tables = [...migration.matchAll(/create table if not exists public\.(\w+)/g)].map(([, name]) => name);
+  assert.deepEqual(tables, ['market_memory_public_sources_v1'],
+    'единственная таблица миграции — allowlist публикуемых рядов');
+  assert.match(migrationSql, /insert into public\.market_memory_public_sources_v1/i,
+    'allowlist заполняется той же миграцией: разрешение нельзя «забыть» внести');
+  // Никакой записи в нижележащие таблицы: архив читает, а не сочиняет историю.
+  for (const forbidden of [
+    /insert into public\.asset_/i, /update public\.asset_/i, /delete from public\.asset_/i,
+    /drop table public\.asset_/i, /truncate/i, /create index/i,
+  ]) {
+    assert.ok(!forbidden.test(migrationSql), `миграция не должна содержать ${forbidden}`);
   }
+  // alter table допустим только для собственной таблицы allowlist (RLS).
+  const altered = [...migrationSql.matchAll(/alter table (public\.\w+)/gi)].map(([, name]) => name);
+  assert.deepEqual(altered, ['public.market_memory_public_sources_v1']);
   assert.doesNotMatch(migrationSql, /create (or replace )?function|security definer/i,
     'SECURITY DEFINER-функции не нужны: контракт читается через представления');
   assert.match(migrationSql, /notify pgrst, 'reload schema';/i);

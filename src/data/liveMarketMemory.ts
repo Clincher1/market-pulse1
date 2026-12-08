@@ -14,6 +14,9 @@ import { INSTRUMENT_UNIT_LABELS } from '@/lib/marketUnits';
  *   * NULL остаётся отсутствующим значением и никогда не становится нулём;
  *   * единица измерения приходит из реестра инструментов и показывается рядом
  *     с числом, поэтому пункты индекса не читаются как USD за унцию;
+ *   * направление валютной пары задаёт только `unit` (`usd_per_eur` = «USD за
+ *     1 EUR»): поля вида `usd-eur`, которое читается как обратная пара, в
+ *     контракте нет;
  *   * некорректный ответ источника — ошибка, а не «пустой архив».
  */
 
@@ -38,7 +41,6 @@ export interface MemorySummary {
 export interface MemoryInstrument {
   instrumentId: string;
   assetKey: string;
-  frontendAssetId: string;
   provider: string;
   providerSymbol: string | null;
   displayName: string;
@@ -62,7 +64,6 @@ export interface MemoryInstrument {
 export interface MemoryObservation {
   instrumentId: string;
   assetKey: string;
-  frontendAssetId: string;
   provider: string;
   instrumentType: string;
   unit: string;
@@ -205,7 +206,6 @@ export function normalizeInstrument(row: Row): MemoryInstrument {
   return {
     instrumentId: requiredText(row, 'instrument_id'),
     assetKey: requiredText(row, 'asset_key'),
-    frontendAssetId: requiredText(row, 'frontend_asset_id'),
     provider: requiredText(row, 'provider'),
     providerSymbol: optionalText(row.provider_symbol),
     displayName: requiredText(row, 'display_name'),
@@ -234,7 +234,6 @@ export function normalizeObservation(row: Row): MemoryObservation {
   return {
     instrumentId: requiredText(row, 'instrument_id'),
     assetKey: requiredText(row, 'asset_key'),
-    frontendAssetId: requiredText(row, 'frontend_asset_id'),
     provider: requiredText(row, 'provider'),
     instrumentType: requiredText(row, 'instrument_type'),
     unit: requiredText(row, 'unit'),
@@ -362,13 +361,13 @@ export function returnFor(series: MarketMemorySeries, observationDate: string, l
 
 const SUMMARY_COLUMNS = 'observations_total, instruments_with_history, first_observation_date, last_observation_date, latest_retrieved_at, archive_utc_date, archive_generated_at';
 const INSTRUMENT_COLUMNS = [
-  'instrument_id', 'asset_key', 'frontend_asset_id', 'provider', 'provider_symbol', 'display_name',
+  'instrument_id', 'asset_key', 'provider', 'provider_symbol', 'display_name',
   'instrument_type', 'currency', 'unit', 'frequency', 'is_primary', 'observation_count',
   'first_observation_date', 'last_observation_date', 'last_observed_at', 'earliest_first_retrieved_at',
   'latest_retrieved_at', 'not_official_close_count', 'revised_observation_count', 'source_url',
 ].join(', ');
 const OBSERVATION_COLUMNS = [
-  'instrument_id', 'asset_key', 'frontend_asset_id', 'provider', 'instrument_type', 'unit', 'currency',
+  'instrument_id', 'asset_key', 'provider', 'instrument_type', 'unit', 'currency',
   'observation_date', 'observed_at', 'price', 'close', 'previous_price', 'source_change_pct',
   'observation_method', 'not_official_close', 'bar_closed', 'source_url', 'retrieved_at',
   'first_retrieved_at', 'revised_value', 'revision_seen_at',

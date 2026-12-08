@@ -62,37 +62,43 @@ const INSTRUMENTS_SQL = `
 INSERT INTO public.asset_instruments_v2
  (id, asset_key, provider, provider_symbol, display_name, instrument_type, currency, unit,
   frequency, is_primary, enabled, notes) VALUES
- ('sp500_yahoo_gspc', 'sp500', 'Yahoo Finance', '^GSPC',
-  'S&P 500 (Yahoo Finance ^GSPC, дневное закрытие)', 'cash_index', 'USD', 'index_points', 'daily', true, true,
-  'внутренняя заметка реестра — наружу не отдаётся'),
- ('brent_yahoo_bzf', 'Brent', 'Yahoo Finance', 'BZ=F',
-  'Brent, фьючерс ближайшего месяца (Yahoo BZ=F)', 'commodity_future', 'USD', 'usd_per_barrel', 'daily', true, true, NULL),
  ('eurusd_ecb_daily', 'eurusd', 'ECB', 'USD',
-  'EUR/USD ECB daily reference', 'fx_reference', 'USD', 'usd_per_eur', 'daily', true, true, NULL),
- ('gold_api_xau_observed_daily', 'gold', 'gold-api', 'XAU',
-  'Gold spot: last observed quote per UTC day (not official close)', 'commodity_spot', 'USD',
-  'usd_per_troy_ounce', 'daily', true, true, NULL),
- ('gold_goldprice_xau_spot_daily', 'gold', 'goldprice.dev', 'XAU-USD-SPOT',
-  'Gold spot XAU/USD: GoldPrice.dev spot, 15-minute delayed', 'commodity_spot', 'USD',
-  'usd_per_troy_ounce', 'daily', false, true, NULL),
+  'EUR/USD ECB daily reference', 'fx_reference', 'USD', 'usd_per_eur', 'daily', true, true,
+  'Источник со статусом pass — единственный ряд, проходящий правило публикации'),
+ ('eurusd_bis_reference', 'eurusd', 'BIS', 'USD',
+  'BIS reference rate (вспомогательный ряд)', 'fx_reference', 'USD', 'usd_per_eur', 'daily', false, true,
+  'Источник pass, ряд в allowlist, но не primary — публиковать нельзя'),
+ ('brent_spot_eia_daily', 'Brent', 'EIA', 'RBRTE',
+  'Brent Europe spot (EIA spot)', 'commodity_spot', 'USD', 'usd_per_barrel', 'daily', true, true,
+  'Источник warning: письменного разрешения нет — в публичный архив не идёт'),
+ ('btc_fred_coinbase', 'btc', 'FRED/Coinbase', 'CBBTCUSD',
+  'Bitcoin Coinbase daily (FRED CBBTCUSD)', 'crypto_reference', 'USD', 'usd_per_btc', 'daily', false, true,
+  'Только для сверки рядов — внутренний ряд, публиковать нельзя'),
+ ('btc_kraken_xbtusd_daily', 'btc', 'Kraken', 'XBTUSD',
+  'Bitcoin / USD Kraken daily candles', 'crypto_spot', 'USD', 'usd_per_btc', 'daily', false, true,
+  'Источник warning: разрешение запрошено письмом, ответа нет'),
  ('gold_fred_nasdaq_index', 'gold', 'FRED/Nasdaq', 'NASDAQQGLDI',
   'Nasdaq Global Gold Index (FRED NASDAQQGLDI)', 'price_index', NULL,
-  'index_points_not_usd_per_ounce', 'daily', false, false, NULL),
- ('sp500_twelve_spy_quote', 'sp500', 'Twelve Data', 'SPY',
-  'SPY ETF quote (secondary)', 'ETF', 'USD', 'usd_per_share', 'intraday_snapshot', false, true, NULL);
+  'index_points_not_usd_per_ounce', 'daily', false, false,
+  'Выключен 11.11.2026: уровень индекса, а не цена спота'),
+ ('gold_goldprice_xau_spot_daily', 'gold', 'goldprice.dev', 'XAU-USD-SPOT',
+  'Gold spot XAU/USD: GoldPrice.dev spot, 15-minute delayed', 'commodity_spot', 'USD',
+  'usd_per_troy_ounce', 'daily', false, true,
+  'Источник warning и только внутридневные снимки — датированных наблюдений нет');
 `;
 
 const DAY = 86_400_000;
 const utcDay = (offsetFromToday) => new Date(Date.now() + offsetFromToday * DAY).toISOString().slice(0, 10);
-const GOLDPRICE_DATES = Array.from({ length: 22 }, (_, i) => utcDay(-23 + i)); // 22 завершённых дня
-const SP500_DATES = Array.from({ length: 5 }, (_, i) => utcDay(-6 + i));
-const BRENT_DATES = Array.from({ length: 5 }, (_, i) => utcDay(-6 + i));
-const ECB_DATES = Array.from({ length: 2 }, (_, i) => utcDay(-3 + i));
-const GOLDAPI_DATES = Array.from({ length: 3 }, (_, i) => utcDay(-4 + i));
+// 22 завершённых дня разрешённого ряда — столько нужно, чтобы проверить горизонт 21.
+const ECB_DATES = Array.from({ length: 22 }, (_, i) => utcDay(-23 + i));
+const EIA_DATES = Array.from({ length: 5 }, (_, i) => utcDay(-6 + i));
+const BIS_DATES = Array.from({ length: 2 }, (_, i) => utcDay(-3 + i));
+const FRED_BTC_DATES = Array.from({ length: 3 }, (_, i) => utcDay(-4 + i));
+const GOLD_INDEX_DATES = Array.from({ length: 3 }, (_, i) => utcDay(-4 + i));
 
 function row(instrumentId, assetKey, date, price, extra = {}) {
   const parts = [
-    `'${instrumentId}'`, `'${assetKey}'`, `'${date}'`,
+    `'${instrumentId}'`, `'${assetKey}'`, date === null ? 'NULL' : `'${date}'`,
     extra.priceTimestamp === undefined ? 'NULL' : `'${extra.priceTimestamp}'`,
     `'${instrumentId}|${date}|'`,
     String(price),
@@ -104,46 +110,50 @@ function row(instrumentId, assetKey, date, price, extra = {}) {
   return `(${parts.join(',')})`;
 }
 
+// Разрешённый ряд: 22 завершённых наблюдения с записанными маркерами и датой наблюдения.
+const ECB_ROWS = ECB_DATES.map((d, i) => row('eurusd_ecb_daily', 'eurusd', d, 1.09 - i * 0.005, {
+  // Часть строк — без close и без записанных маркеров: NULL должен остаться NULL.
+  ...(i % 4 === 3 ? {} : { close: 1.09 - i * 0.005 }),
+  ...(i % 5 === 4 ? {} : { raw: { method: 'ecb_daily_reference', not_official_close: false, is_closed: true } }),
+  priceTimestamp: `${d}T14:15:00Z`,
+  retrievedAt: `${d}T14:20:00Z`,
+  firstRetrievedAt: `${d}T14:20:00Z`,
+}).replace(/\)$/, `, 'https://www.ecb.europa.eu/stats/eurofxref/')`));
+
 const OBSERVATIONS_SQL = `
 INSERT INTO public.asset_price_snapshots_v2
  (instrument_id, asset_key, observation_date, price_timestamp, snapshot_key, price, close, raw,
   retrieved_at, first_retrieved_at, source_url) VALUES
-${GOLDPRICE_DATES.map((d, i) => row('gold_goldprice_xau_spot_daily', 'gold', d, 4000 + i * 10, {
-  close: 4000 + i * 10,
-  raw: { method: 'daily_bar_close', is_closed: true },
-  retrievedAt: `${d}T21:05:00Z`,
-  firstRetrievedAt: `${d}T21:05:00Z`,
-}).replace(/\)$/, `, 'https://api.goldprice.dev/v1/bars')`)).join(',\n')},
-${SP500_DATES.map((d, i) => row('sp500_yahoo_gspc', 'sp500', d, 7000 + i * 100, { close: 7000 + i * 100 })
-  .replace(/\)$/, `, 'https://finance.yahoo.com/quote/%5EGSPC')`)).join(',\n')},
-${BRENT_DATES.map((d, i) => row('brent_yahoo_bzf', 'Brent', d, 90 + i, { close: 90 + i })
-  .replace(/\)$/, `, 'https://finance.yahoo.com/quote/BZ%3DF')`)).join(',\n')},
-${ECB_DATES.map((d, i) => row('eurusd_ecb_daily', 'eurusd', d, 1.08 - i * 0.01, { close: 1.08 - i * 0.01 })
-  .replace(/\)$/, `, 'https://www.ecb.europa.eu/stats/eurofxref/')`)).join(',\n')},
-${GOLDAPI_DATES.map((d, i) => row('gold_api_xau_observed_daily', 'gold', d, 4050 + i * 5, {
-  priceTimestamp: `${d}T14:30:00Z`,
-  raw: { method: 'last_received_quote_per_utc_day', not_official_close: true },
-  retrievedAt: `${d}T14:31:00Z`,
-  firstRetrievedAt: `${d}T14:31:00Z`,
-}).replace(/\)$/, `, 'https://api.gold-api.com/price/XAU')`)).join(',\n')},
-${row('gold_goldprice_xau_spot_daily', 'gold', utcDay(0), 4999, { close: 4999 })
-  .replace(/\)$/, `, 'https://api.goldprice.dev/v1/bars')`)},
-${row('gold_goldprice_xau_spot_daily', 'gold', utcDay(-1), 0, { close: 0 })
-  .replace(/\)$/, `, 'https://api.goldprice.dev/v1/bars')`)},
-${GOLDAPI_DATES.map((d, i) => row('gold_fred_nasdaq_index', 'gold', d, 3000 + i, { close: 3000 + i })
-  .replace(/\)$/, `, 'https://fred.stlouisfed.org/series/NASDAQQGLDI')`)).join(',\n')};
+${ECB_ROWS.join(',\n')},
+${EIA_DATES.map((d, i) => row('brent_spot_eia_daily', 'Brent', d, 64 + i, {
+  close: 64 + i,
+  raw: { method: 'eia_spot', not_official_close: true },
+  retrievedAt: `${d}T20:00:00Z`,
+}).replace(/\)$/, `, 'https://www.eia.gov/dnav/pet/hist/RBRTEd.htm')`)).join(',\n')},
+${BIS_DATES.map((d, i) => row('eurusd_bis_reference', 'eurusd', d, 1.08 - i * 0.01, { close: 1.08 - i * 0.01 })
+  .replace(/\)$/, `, 'https://www.bis.org/statistics/')`)).join(',\n')},
+${FRED_BTC_DATES.map((d, i) => row('btc_fred_coinbase', 'btc', d, 90000 + i * 500, { close: 90000 + i * 500 })
+  .replace(/\)$/, `, 'https://fred.stlouisfed.org/series/CBBTCUSD')`)).join(',\n')},
+${GOLD_INDEX_DATES.map((d, i) => row('gold_fred_nasdaq_index', 'gold', d, 3000 + i, { close: 3000 + i })
+  .replace(/\)$/, `, 'https://fred.stlouisfed.org/series/NASDAQQGLDI')`)).join(',\n')},
+${row('eurusd_ecb_daily', 'eurusd', utcDay(0), 1.11, { close: 1.11 })
+  .replace(/\)$/, `, 'https://www.ecb.europa.eu/stats/eurofxref/')`)},
+${row('eurusd_ecb_daily', 'eurusd', utcDay(-30), 0, { close: 0 })
+  .replace(/\)$/, `, 'https://www.ecb.europa.eu/stats/eurofxref/')`)},
+${row('gold_goldprice_xau_spot_daily', 'gold', null, 4100, {
+  priceTimestamp: `${utcDay(-1)}T12:00:00Z`, close: 4100,
+}).replace(/\)$/, `, 'https://api.goldprice.dev/v1/bars')`)};
 `;
 
 const REVISIONS_SQL = `
 INSERT INTO public.asset_price_revisions_v1
  (instrument, observation_date, original_value, revised_value, first_seen_at, revision_seen_at, source, status)
 VALUES
- ('sp500_yahoo_gspc', '${SP500_DATES[1]}', 7100, 7150, '${SP500_DATES[1]}T21:00:00Z',
-  '${SP500_DATES[2]}T21:00:00Z', 'yahoo_recheck', 'accepted'),
- ('gold_api_xau_observed_daily', '${GOLDAPI_DATES[0]}', 4050, 4055, '${GOLDAPI_DATES[0]}T14:31:00Z',
-  '${GOLDAPI_DATES[1]}T14:31:00Z', 'gold_api_recheck', 'pending review');
+ ('eurusd_ecb_daily', '${ECB_DATES[1]}', ${(1.09 - 0.005).toFixed(3)}, ${(1.09 - 0.005 + 0.002).toFixed(3)},
+  '${ECB_DATES[1]}T14:20:00Z', '${ECB_DATES[2]}T14:20:00Z', 'ecb_revision', 'accepted'),
+ ('eurusd_bis_reference', '${BIS_DATES[0]}', 1.08, 1.081,
+  '${BIS_DATES[0]}T14:20:00Z', '${BIS_DATES[1]}T14:20:00Z', 'bis_recheck', 'pending review');
 `;
-
 const VIEWS = [
   'market_memory_observations_v2',
   'market_memory_instruments_v2',
@@ -199,6 +209,13 @@ try {
 
   // 1. Миграция на чистой базе и идемпотентность.
   await exec(MIGRATION_SQL);
+  // Allowlist из миграции содержит ровно один ряд Production (ECB). Для проверки
+  // правила «allowlist есть, но ряд не primary» добавляем тестовую строку BIS —
+  // она живёт только в этой одноразовой базе и удаляется вместе с ней.
+  await exec(`INSERT INTO public.market_memory_public_sources_v1
+                (instrument_id, source_id, registry_status, approved_on, basis)
+              VALUES ('eurusd_bis_reference','bis','pass',date '2026-12-08','тест: allowlist есть, ряд не primary')
+              ON CONFLICT (instrument_id) DO NOTHING`);
   const created = (await exec(
     `SELECT viewname FROM pg_views WHERE schemaname='public' AND viewname = ANY($1) ORDER BY viewname`,
     [VIEWS],
@@ -221,15 +238,81 @@ try {
   const exposed = (await exec(
     `SELECT DISTINCT instrument_id FROM public.market_memory_observations_v2 ORDER BY instrument_id`,
   )).rows.map((r) => r.instrument_id);
-  assert('отключённый ряд gold_fred_nasdaq_index не отдаётся публично',
+  assert('отключённый ряд (FRED/Nasdaq, enabled=false) не отдаётся публично',
     !exposed.includes('gold_fred_nasdaq_index'), JSON.stringify(exposed));
-  assert('ряд без датированных наблюдений (sp500_twelve_spy_quote) не отдаётся публично',
-    !exposed.includes('sp500_twelve_spy_quote'), JSON.stringify(exposed));
-  assert('включённые ряды с историей отдаются (5 инструментов)',
-    JSON.stringify(exposed) === JSON.stringify([
-      'brent_yahoo_bzf', 'eurusd_ecb_daily', 'gold_api_xau_observed_daily',
-      'gold_goldprice_xau_spot_daily', 'sp500_yahoo_gspc',
-    ]), JSON.stringify(exposed));
+  assert('ряд без датированных наблюдений (goldprice.dev, только внутридневные снимки) не отдаётся',
+    !exposed.includes('gold_goldprice_xau_spot_daily'), JSON.stringify(exposed));
+  assert('ряд со статусом warning (EIA) не отдаётся, хотя enabled и is_primary',
+    !exposed.includes('brent_spot_eia_daily'), JSON.stringify(exposed));
+  assert('ряд со статусом warning (Kraken) не отдаётся публично',
+    !exposed.includes('btc_kraken_xbtusd_daily'), JSON.stringify(exposed));
+  assert('внутренний сверочный ряд (FRED/Coinbase) не отдаётся публично',
+    !exposed.includes('btc_fred_coinbase'), JSON.stringify(exposed));
+  assert('ряд в allowlist, но не is_primary (BIS), не отдаётся публично',
+    !exposed.includes('eurusd_bis_reference'), JSON.stringify(exposed));
+  assert('публичный архив: ровно один ряд — подтверждённый первичный (ECB)',
+    JSON.stringify(exposed) === JSON.stringify(['eurusd_ecb_daily']), JSON.stringify(exposed));
+
+  // 2a. Allowlist — единственный вход в публичный архив.
+  const seedRows = (await exec(
+    `SELECT instrument_id, source_id, registry_status::text FROM public.market_memory_public_sources_v1 ORDER BY 1`,
+  )).rows;
+  assert('allowlist из миграции содержит подтверждённый ряд ECB и тестовую строку BIS',
+    seedRows.length === 2
+      && seedRows.some((r) => r.instrument_id === 'eurusd_ecb_daily' && r.source_id === 'ecb' && r.registry_status === 'pass')
+      && seedRows.some((r) => r.instrument_id === 'eurusd_bis_reference'),
+    JSON.stringify(seedRows));
+
+  await expectError(
+    'allowlist не принимает статус источника ниже pass (warning отклоняется ограничением)',
+    `INSERT INTO public.market_memory_public_sources_v1 (instrument_id, source_id, registry_status, approved_on, basis)
+     VALUES ('btc_kraken_xbtusd_daily','kraken','warning',date '2026-12-08','попытка опубликовать warning')`,
+    /market_memory_public_sources_v1_status_check|violates check constraint/i,
+  );
+
+  const anonAllowlist = await (async () => {
+    try {
+      await exec('SET ROLE anon');
+      await exec('SELECT count(*) FROM public.market_memory_public_sources_v1');
+      return 'доступ разрешён';
+    } catch (error) {
+      return /permission denied|relative permission denied/i.test(error.message) ? 'denied' : error.message;
+    } finally {
+      try { await exec('RESET ROLE'); } catch { /* роль не была установлена */ }
+    }
+  })();
+  assert('anon не читает allowlist (список разрешённых рядов — не публичные данные)', anonAllowlist === 'denied', anonAllowlist);
+
+  await exec(`DELETE FROM public.market_memory_public_sources_v1 WHERE instrument_id = 'eurusd_ecb_daily'`);
+  const afterRemoval = (await exec(
+    `SELECT count(*)::int AS n FROM public.market_memory_observations_v2`,
+  )).rows[0].n;
+  assert('удаление строки allowlist немедленно убирает ряд из всех представлений', afterRemoval === 0, String(afterRemoval));
+
+  await exec(`INSERT INTO public.market_memory_public_sources_v1
+                (instrument_id, source_id, registry_status, approved_on, basis)
+              VALUES ('eurusd_ecb_daily','ecb','pass',date '2026-12-08','восстановлено в ходе проверки')`);
+  const afterRestore = (await exec(
+    `SELECT count(*)::int AS n FROM public.market_memory_observations_v2 WHERE instrument_id='eurusd_ecb_daily'`,
+  )).rows[0].n;
+  assert('возврат строки allowlist возвращает ряд', afterRestore === 22, String(afterRestore));
+
+  // Разрешение, выданное владельцем, работает для ряда, который раньше был закрыт,
+  // и markers такого ряда становятся видимыми; отзыв возвращает всё назад.
+  await exec(`INSERT INTO public.market_memory_public_sources_v1
+                (instrument_id, source_id, registry_status, approved_on, basis)
+              VALUES ('brent_spot_eia_daily','eia','pass',date '2026-12-08','проверка: разрешение выдано')`);
+  const approvedEia = (await exec(
+    `SELECT count(*)::int AS n, bool_and(not_official_close IS TRUE)::bool AS markers
+       FROM public.market_memory_observations_v2 WHERE instrument_id='brent_spot_eia_daily'`,
+  )).rows[0];
+  assert('после выдачи разрешения primary-ряд EIA публикуется вместе со своими маркерами',
+    approvedEia.n === 5 && approvedEia.markers === true, JSON.stringify(approvedEia));
+  await exec(`DELETE FROM public.market_memory_public_sources_v1 WHERE instrument_id = 'brent_spot_eia_daily'`);
+  const revokedEia = (await exec(
+    `SELECT count(*)::int AS n FROM public.market_memory_observations_v2 WHERE instrument_id='brent_spot_eia_daily'`,
+  )).rows[0].n;
+  assert('отзыв разрешения убирает ряд и его маркеры из архива', revokedEia === 0, String(revokedEia));
 
   // 3. Незавершённые сутки и неположительные цены исключены.
   const todayRows = (await exec(
@@ -241,9 +324,10 @@ try {
   )).rows[0].n;
   assert('строка с нулевой ценой в архив не попадает (0 не выдаётся за наблюдение)', zeroRows === 0, String(zeroRows));
   const goldpriceCount = (await exec(
-    `SELECT count(*)::int AS n FROM public.market_memory_observations_v2 WHERE instrument_id='gold_goldprice_xau_spot_daily'`,
+    `SELECT count(*)::int AS n FROM public.market_memory_observations_v2 WHERE instrument_id='eurusd_ecb_daily'`,
   )).rows[0].n;
-  assert('ряд GoldPrice: 22 завершённых наблюдения (сегодня и ноль отфильтрованы)', goldpriceCount === 22, String(goldpriceCount));
+  assert('разрешённый ряд: 22 завершённых наблюдения (сегодняшние сутки и нулевая цена отфильтрованы)',
+    goldpriceCount === 22, String(goldpriceCount));
 
   // 4. NULL не подменяется нулём.
   const nullShape = (await exec(
@@ -271,32 +355,32 @@ try {
 
   // 5. Спот, фьючерс, индекс и FX не смешиваются.
   const provenance = (await exec(
-    `SELECT o.instrument_id, o.asset_key, o.frontend_asset_id, o.provider, o.instrument_type, o.unit, o.currency,
+    `SELECT o.instrument_id, o.asset_key, o.provider, o.instrument_type, o.unit, o.currency,
             i.instrument_type AS registry_type, i.unit AS registry_unit
        FROM public.market_memory_observations_v2 o
        JOIN public.asset_instruments_v2 i ON i.id = o.instrument_id
-      GROUP BY 1,2,3,4,5,6,7,8,9 ORDER BY 1`,
+      GROUP BY 1,2,3,4,5,6,7,8 ORDER BY 1`,
   )).rows;
   assert('тип инструмента и единица измерения совпадают с реестром по каждой строке',
-    provenance.length === 5 && provenance.every((r) => r.instrument_type === r.registry_type && r.unit === r.registry_unit),
+    provenance.length === 1 && provenance.every((r) => r.instrument_type === r.registry_type && r.unit === r.registry_unit),
     JSON.stringify(provenance));
-  const brent = provenance.find((r) => r.instrument_id === 'brent_yahoo_bzf');
-  const goldSpot = provenance.find((r) => r.instrument_id === 'gold_api_xau_observed_daily');
-  const spx = provenance.find((r) => r.instrument_id === 'sp500_yahoo_gspc');
-  assert('Brent подписан фьючерсом (commodity_future, usd_per_barrel), а не спотом',
-    brent?.instrument_type === 'commodity_future' && brent?.unit === 'usd_per_barrel', JSON.stringify(brent));
-  assert('золото — спот XAU/USD (commodity_spot, usd_per_troy_ounce)',
-    goldSpot?.instrument_type === 'commodity_spot' && goldSpot?.unit === 'usd_per_troy_ounce', JSON.stringify(goldSpot));
-  assert('S&P 500 — индекс в пунктах (cash_index, index_points), не цена золота',
-    spx?.instrument_type === 'cash_index' && spx?.unit === 'index_points', JSON.stringify(spx));
-  assert('EUR/USD отдаётся как USD за 1 EUR (usd_per_eur) и как frontend_asset_id usd-eur',
-    provenance.find((r) => r.instrument_id === 'eurusd_ecb_daily')?.unit === 'usd_per_eur'
-      && provenance.find((r) => r.instrument_id === 'eurusd_ecb_daily')?.frontend_asset_id === 'usd-eur',
-    JSON.stringify(provenance.find((r) => r.instrument_id === 'eurusd_ecb_daily')));
-  assert('два золотых ряда разных провайдеров остаются раздельными инструментами',
-    provenance.filter((r) => r.asset_key === 'gold').length === 2
-      && provenance.filter((r) => r.asset_key === 'gold').map((r) => r.provider).join(',') === 'gold-api,goldprice.dev',
-    JSON.stringify(provenance.filter((r) => r.asset_key === 'gold')));
+  const ecb = provenance[0];
+  assert('ряд FX подписан справочным курсом (fx_reference) и единицей usd_per_eur',
+    ecb?.instrument_type === 'fx_reference' && ecb?.unit === 'usd_per_eur', JSON.stringify(ecb));
+  // Направление пары: в контракте нет поля, которое можно прочитать как обратную пару.
+  const usdEurColumns = (await exec(
+    `SELECT column_name FROM information_schema.columns
+      WHERE table_schema='public' AND table_name = ANY($1) AND column_name = 'frontend_asset_id'`,
+    [VIEWS],
+  )).rows;
+  assert('в контракте нет frontend_asset_id: направление задаёт только unit', usdEurColumns.length === 0, JSON.stringify(usdEurColumns));
+  const ecbPrices = (await exec(
+    `SELECT min(price)::text AS lo, max(price)::text AS hi FROM public.market_memory_observations_v2
+      WHERE instrument_id='eurusd_ecb_daily' AND observation_date < '${ECB_DATES[5]}'`,
+  )).rows[0];
+  assert('значение FX — USD за 1 EUR (около 1.09), а не обратная пара (около 0.9)',
+    Number(ecbPrices.hi) > 1 && Number(ecbPrices.hi) < 2 && Number(ecbPrices.lo) > 1,
+    JSON.stringify(ecbPrices));
 
   // 6. Происхождение сохраняется.
   const provenanceNulls = (await exec(
@@ -326,30 +410,30 @@ try {
             bool_and(observed_at is not null)::bool AS all_have_observed_at,
             min(observation_method) AS method
        FROM public.market_memory_observations_v2
-      WHERE instrument_id = 'gold_api_xau_observed_daily'
+      WHERE instrument_id = 'eurusd_ecb_daily'
       GROUP BY instrument_id`,
   )).rows[0];
-  assert('ряд gold-api: not_official_close=true и observed_at сохранены (не официальный close)',
-    markers?.all_not_official === true && markers?.all_have_observed_at === true
-      && markers?.method === 'last_received_quote_per_utc_day',
+  assert('ряд ECB: записанные маркеры читаются как есть, observed_at сохранён',
+    markers?.all_have_observed_at === true && markers?.method === 'ecb_daily_reference',
     JSON.stringify(markers));
+  const leakedMarker = (await exec(
+    `SELECT count(*)::int AS n FROM public.market_memory_observations_v2 WHERE not_official_close IS TRUE`,
+  )).rows[0].n;
+  assert('маркеры неразрешённого ряда (EIA, not_official_close=true) наружу не протекают', leakedMarker === 0, String(leakedMarker));
   const unknownMarker = (await exec(
     `SELECT count(*)::int AS n FROM public.market_memory_observations_v2
       WHERE observation_method IS NULL AND not_official_close IS NULL AND bar_closed IS NULL`,
   )).rows[0].n;
   assert('незаписанные маркеры остаются NULL, а не становятся false/ложью', unknownMarker > 0, String(unknownMarker));
-  // Явный false от писателя — это false, а не NULL и не true (вторая ветвь CASE).
-  await exec(`UPDATE public.asset_price_snapshots_v2
-                 SET raw = '{"method":"daily_bar_close","is_closed":true,"not_official_close":false}'::jsonb
-               WHERE instrument_id = 'sp500_yahoo_gspc' AND observation_date = '${SP500_DATES[0]}'`);
+  // Вторая ветвь CASE: false остаётся false, is_closed читается как bool, чужая строка не меняется.
   const falseBranch = (await exec(
     `SELECT not_official_close, bar_closed, observation_method
        FROM public.market_memory_observations_v2
-      WHERE instrument_id = 'sp500_yahoo_gspc' AND observation_date = '${SP500_DATES[0]}'`,
+      WHERE instrument_id = 'eurusd_ecb_daily' AND observation_date = '${ECB_DATES[0]}'`,
   )).rows[0];
   assert('CASE-маркеры: явный false остаётся false, is_closed=true читается как true',
     falseBranch?.not_official_close === false && falseBranch?.bar_closed === true
-      && falseBranch?.observation_method === 'daily_bar_close',
+      && falseBranch?.observation_method === 'ecb_daily_reference',
     JSON.stringify(falseBranch));
 
   // 7. Исправленные значения присоединены к своей строке.
@@ -358,10 +442,11 @@ try {
        FROM public.market_memory_observations_v2
       WHERE revised_value IS NOT NULL ORDER BY 1,2`,
   )).rows;
-  assert('исправление присоединено ровно к своей строке (S&P 500 и gold-api)',
-    revisions.length === 2
-      && revisions.some((r) => r.instrument_id === 'sp500_yahoo_gspc' && r.d === SP500_DATES[1] && Number(r.revised) === 7150)
-      && revisions.some((r) => r.instrument_id === 'gold_api_xau_observed_daily' && r.d === GOLDAPI_DATES[0] && Number(r.revised) === 4055),
+  assert('исправление присоединено к своей строке, правка внутреннего ряда наружу не выходит',
+    revisions.length === 1
+      && revisions[0].instrument_id === 'eurusd_ecb_daily'
+      && revisions[0].d === ECB_DATES[1]
+      && Math.abs(Number(revisions[0].revised) - (1.09 - 0.005 + 0.002)) < 0.0000001,
     JSON.stringify(revisions));
   const revisionLeak = (await exec(
     `SELECT count(*)::int AS n FROM public.market_memory_observations_v2 o
@@ -378,14 +463,13 @@ try {
             not_official_close_count::int AS not_official
        FROM public.market_memory_instruments_v2 ORDER BY instrument_id`,
   )).rows;
-  const gp = instruments.find((r) => r.instrument_id === 'gold_goldprice_xau_spot_daily');
-  assert('покрытие GoldPrice: 22 наблюдения, первая и последняя даты ряда',
-    gp?.n === 22 && gp.first_d === GOLDPRICE_DATES[0] && gp.last_d === GOLDPRICE_DATES[21], JSON.stringify(gp));
-  const spxRow = instruments.find((r) => r.instrument_id === 'sp500_yahoo_gspc');
-  assert('покрытие S&P 500: 5 наблюдений, 1 исправленное значение',
-    spxRow?.n === 5 && spxRow.revised === 1, JSON.stringify(spxRow));
-  assert('в представлении инструментов нет отключённых и пустых рядов',
-    instruments.length === 5 && !instruments.some((r) => r.instrument_id === 'gold_fred_nasdaq_index'),
+  const gp = instruments.find((r) => r.instrument_id === 'eurusd_ecb_daily');
+  assert('покрытие разрешённого ряда: 22 наблюдения, первая и последняя даты, 1 исправление',
+    gp?.n === 22 && gp.first_d === ECB_DATES[0] && gp.last_d === ECB_DATES[21] && gp.revised === 1,
+    JSON.stringify(gp));
+  assert('в представлении инструментов только разрешённые ряды — ни отключённых, ни сверочных',
+    instruments.length === 1 && !instruments.some((r) => r.instrument_id === 'gold_fred_nasdaq_index')
+      && !instruments.some((r) => r.instrument_id === 'btc_fred_coinbase'),
     JSON.stringify(instruments.map((r) => r.instrument_id)));
   const crossCheck = (await exec(
     `SELECT count(*)::int AS n FROM public.market_memory_instruments_v2 i
@@ -420,11 +504,16 @@ try {
   )).rows[0].mismatches;
   assert('арифметика return_pct совпадает с независимой проверкой (lag по тому же ряду)', arithmetic === 0, String(arithmetic));
 
+  // Цена равна предыдущему наблюдению → доходность ровно 0 %, а не «нет данных».
+  const prevPrice = (await exec(
+    `SELECT price::text AS p FROM public.market_memory_observations_v2
+      WHERE instrument_id='eurusd_ecb_daily' ORDER BY observation_date DESC LIMIT 1`,
+  )).rows[0].p;
   await exec(
     `INSERT INTO public.asset_price_snapshots_v2
        (instrument_id, asset_key, observation_date, snapshot_key, price, close, raw, retrieved_at, first_retrieved_at, source_url)
      VALUES
-       ('eurusd_ecb_daily','eurusd','${utcDay(-1)}','eurusd_ecb_daily|${utcDay(-1)}|',1.07,1.07,'{}'::jsonb, now(), now(), 'https://www.ecb.europa.eu/stats/eurofxref/')`,
+       ('eurusd_ecb_daily','eurusd','${utcDay(-1)}','eurusd_ecb_daily|${utcDay(-1)}|',${prevPrice},${prevPrice},'{}'::jsonb, now(), now(), 'https://www.ecb.europa.eu/stats/eurofxref/')`,
   );
   const exactZero = (await exec(
     `SELECT r.return_pct::text AS value, r.status
@@ -433,6 +522,9 @@ try {
   )).rows[0];
   assert('реальный 0 % отличим от отсутствия данных: return_pct = 0.000000 при status=computed',
     exactZero?.status === 'computed' && Number(exactZero?.value) === 0, JSON.stringify(exactZero));
+  // Строка добавлена только для этой проверки: убираем, чтобы не менять ожидаемые счётчики.
+  await exec(`DELETE FROM public.asset_price_snapshots_v2
+               WHERE instrument_id='eurusd_ecb_daily' AND observation_date='${utcDay(-1)}'`);
 
   // 10. Недостаточная история → NULL, а не 0.
   const insufficient = (await exec(
@@ -452,14 +544,13 @@ try {
   const shortSeries = (await exec(
     `SELECT r.lookback_observations, r.status
        FROM public.market_memory_returns_v2 r
-      WHERE r.instrument_id='gold_api_xau_observed_daily'
-        AND r.observation_date=(SELECT max(observation_date) FROM public.market_memory_observations_v2
-                                 WHERE instrument_id='gold_api_xau_observed_daily')
+      WHERE r.instrument_id='eurusd_ecb_daily'
+        AND r.observation_date=(SELECT min(observation_date) FROM public.market_memory_observations_v2
+                                 WHERE instrument_id='eurusd_ecb_daily')
       ORDER BY 1`,
   )).rows;
-  assert('короткий ряд (3 наблюдения): 1 наблюдение — расчёт, 5 и 21 — недостаточно истории',
-    shortSeries.length === 3 && shortSeries[0].status === 'computed'
-      && shortSeries[1].status === 'insufficient_history' && shortSeries[2].status === 'insufficient_history',
+  assert('первое наблюдение ряда: 1, 5 и 21 — недостаточно истории',
+    shortSeries.length === 3 && shortSeries.every((row) => row.status === 'insufficient_history'),
     JSON.stringify(shortSeries));
 
   // 11. Базовое наблюдение всегда из того же инструмента.
@@ -487,7 +578,7 @@ try {
     'дубликат (instrument_id, observation_date) отклоняется уникальным индексом 23505',
     `INSERT INTO public.asset_price_snapshots_v2
        (instrument_id, asset_key, observation_date, snapshot_key, price, source_url)
-     VALUES ('sp500_yahoo_gspc','sp500','${SP500_DATES[0]}','sp500_yahoo_gspc|dup|',7001,'https://finance.yahoo.com/quote/%5EGSPC')`,
+     VALUES ('eurusd_ecb_daily','eurusd','${ECB_DATES[0]}','eurusd_ecb_daily|dup|',1.09,'https://www.ecb.europa.eu/stats/eurofxref/')`,
     /23505|asset_price_snapshots_v2_daily_unique/,
   );
 
@@ -610,8 +701,9 @@ try {
       ORDER BY 1`,
     [VIEWS],
   )).rows.map((r) => r.name);
-  const allowed = new Set([...VIEWS, 'asset_instruments_v2', 'asset_price_snapshots_v2', 'asset_price_revisions_v1']);
-  assert('контракт ссылается только на реестр инструментов, снимки и журнал исправлений',
+  const allowed = new Set([...VIEWS, 'asset_instruments_v2', 'asset_price_snapshots_v2', 'asset_price_revisions_v1',
+    'market_memory_public_sources_v1']);
+  assert('контракт ссылается только на реестр инструментов, снимки, журнал исправлений и allowlist',
     referenced.length > 0 && referenced.every((name) => allowed.has(name)), JSON.stringify(referenced));
 
   const functionsAdded = (await exec(
@@ -623,14 +715,14 @@ try {
   // 14. Сортировка, ограничение выборки и фильтр по инструменту.
   const ordered = (await exec(
     `SELECT observation_date::text AS d FROM public.market_memory_observations_v2
-      WHERE instrument_id='gold_goldprice_xau_spot_daily'
+      WHERE instrument_id='eurusd_ecb_daily'
       ORDER BY observation_date DESC LIMIT 3`,
   )).rows.map((r) => r.d);
   assert('фильтр по инструменту + сортировка по убыванию даты + limit работают',
-    JSON.stringify(ordered) === JSON.stringify([...GOLDPRICE_DATES].reverse().slice(0, 3)), JSON.stringify(ordered));
+    JSON.stringify(ordered) === JSON.stringify([...ECB_DATES].reverse().slice(0, 3)), JSON.stringify(ordered));
   const returnsOrdered = (await exec(
     `SELECT lookback_observations FROM public.market_memory_returns_v2
-      WHERE instrument_id='gold_goldprice_xau_spot_daily' AND observation_date='${GOLDPRICE_DATES[21]}'
+      WHERE instrument_id='eurusd_ecb_daily' AND observation_date='${ECB_DATES[21]}'
       ORDER BY lookback_observations`,
   )).rows.map((r) => r.lookback_observations);
   assert('фильтр расчётов по инструменту, дате и горизонту работает', JSON.stringify(returnsOrdered) === '[1,5,21]', JSON.stringify(returnsOrdered));
@@ -645,10 +737,10 @@ try {
             archive_generated_at::text AS archive_generated_at
        FROM public.market_memory_summary_v2`,
   )).rows[0];
-  assert('сводка архива: 5 инструментов, 38 наблюдений, последняя дата — завершённый день',
-    Number(summary.observations_total) === 38 && Number(summary.instruments_with_history) === 5
-      && summary.last_observation_date === utcDay(-1)
-      && summary.first_observation_date === GOLDPRICE_DATES[0]
+  assert('сводка архива: 1 инструмент, 22 наблюдения, последняя дата — завершённый день',
+    Number(summary.observations_total) === 22 && Number(summary.instruments_with_history) === 1
+      && summary.last_observation_date === ECB_DATES[21]
+      && summary.first_observation_date === ECB_DATES[0]
       && summary.latest_retrieved_at !== null && summary.archive_generated_at !== null,
     JSON.stringify(summary));
 
@@ -698,13 +790,17 @@ try {
     [VIEWS],
   )).rows[0].n;
   assert('откат удаляет все четыре представления', afterRollback === 0, String(afterRollback));
+  const allowlistAfterRollback = (await exec(
+    `SELECT to_regclass('public.market_memory_public_sources_v1') IS NULL AS gone`,
+  )).rows[0].gone;
+  assert('откат удаляет allowlist публикуемых рядов', allowlistAfterRollback === true, String(allowlistAfterRollback));
   const afterCounts = (await exec(
     `SELECT (SELECT count(*)::int FROM public.asset_price_snapshots_v2) AS snapshots,
             (SELECT count(*)::int FROM public.asset_instruments_v2) AS instruments,
             (SELECT count(*)::int FROM public.asset_price_revisions_v1) AS revisions`,
   )).rows[0];
   assert('откат не удаляет ни одного наблюдения, инструмента и исправления',
-    Number(afterCounts.snapshots) === Number(beforeCounts.snapshots) + 1
+    Number(afterCounts.snapshots) === Number(beforeCounts.snapshots)
       && Number(afterCounts.instruments) === Number(beforeCounts.instruments)
       && Number(afterCounts.revisions) === Number(beforeCounts.revisions),
     `${JSON.stringify(beforeCounts)} → ${JSON.stringify(afterCounts)}`);
@@ -720,7 +816,7 @@ try {
             (SELECT count(*)::int FROM public.market_memory_returns_v2 WHERE status='computed') AS computed_returns`,
   )).rows[0];
   assert('postflight: данные и расчёты на месте после отката и повторного применения',
-    Number(restoredCounts.observations) === 38 && Number(restoredCounts.instruments) === 5
+    Number(restoredCounts.observations) === 22 && Number(restoredCounts.instruments) === 1
       && Number(restoredCounts.computed_returns) > 0,
     JSON.stringify(restoredCounts));
 } catch (error) {

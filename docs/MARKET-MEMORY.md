@@ -28,8 +28,52 @@ Market Memory — публичный архив исторических рын�
 
 ## 2. Публичный контракт `market_memory_public_v2`
 
-Четыре представления. Все выполняются от владельца (`security_invoker = false`), поэтому
-анонимному ключу достаточно `SELECT` на самих представлениях.
+Allowlist подтверждённых рядов и четыре представления. Все представления выполняются от
+владельца (`security_invoker = false`), поэтому анонимному ключу достаточно `SELECT` на
+самих представлениях.
+
+### 2.0. Правило публикации и allowlist `market_memory_public_sources_v1`
+
+Решение владельца от 08.12.2026: в публичный архив попадает только ряд, у которого
+одновременно
+
+* `is_primary = true` — ряд основной для своего актива;
+* источник имеет подтверждённый статус **`pass`** в реестре оснований показа
+  `src/data/sourceLicenses.json`. `pass` — это и есть APPROVED: словарь реестра
+  (`docs/SOURCE-LICENSES.md`) определяет его как «текст разрешает нужное
+  использование», а `warning`/`not-verified`/`blocked` разрешением не являются;
+* источник работает как основной (`usage = primary`): `backup`, `transport`,
+  `crosscheck`, `candidate` и `retired` не публикуются даже при статусе `pass`
+  (пример — BIS: `pass`, но кандидат; Frankfurter: `pass`, но транспорт);
+* инструмент не является внутренним, вспомогательным или сверочным.
+
+`enabled = true` — **флаг писателя, а не разрешение на показ**. Он говорит, что в ряд
+пишут, и ничего не говорит о правах. Поэтому представления не фильтруют по `enabled`
+как по разрешению: они соединяются с allowlist.
+
+SQL не может прочитать реестр репозитория, поэтому состав публикуемых рядов задан явной
+таблицей `market_memory_public_sources_v1` (`instrument_id`, `source_id`,
+`registry_status`, `approved_on`, `basis`). Свойства:
+
+* `registry_status` ограничен значением `pass` на уровне CHECK-констрейнта — строку
+  «warning в allowlist» вставить нельзя;
+* таблица закрыта для `anon`/`authenticated` (`revoke all` + RLS, `select` только
+  `service_role`): список разрешённых рядов — не публичные данные;
+* связь с реестром держит `tests/market-memory-publication.test.mjs`: он сверяет каждый
+  `source_id` из миграции со статусом в `sourceLicenses.json` и падает, если статус
+  источника опустился ниже `pass`, а строку из allowlist не убрали. Незаметно
+  опубликовать запрещённые данные нельзя — сначала красный тест;
+* allowlist создаётся и заполняется той же миграцией; откат удаляет и его;
+* миграция выполняется одной транзакцией (`begin` … `commit`): представления
+  пересоздаются, и при ошибке в середине прежние определения остаются на месте,
+  а не исчезают. Проверено внедрением ошибки: без транзакции та же поломка
+  оставляла 0 представлений, с транзакцией — все четыре.
+
+Состояние на 08.12.2026: правило проходит ровно один ряд Production — справочный курс
+ECB (`eurusd_ecb_daily`, `source_id = ecb`). EIA, Kraken, gold-api и goldprice.dev имеют
+статус `warning` (письменного разрешения нет), FRED — `not-verified` и сверка. Эти ряды
+остаются в базе и показываются в live-блоках, но в архив не попадают до отдельного
+решения владельца и правки allowlist.
 
 ### 2.1. `market_memory_observations_v2` — наблюдения
 
@@ -38,11 +82,11 @@ Market Memory — публичный архив исторических рын�
 | Поле | Тип | Смысл |
 | --- | --- | --- |
 | `instrument_id` | text | идентификатор ряда в реестре `asset_instruments_v2` |
-| `asset_key`, `frontend_asset_id` | text | актив и его frontend-id (`eurusd` → `usd-eur`) |
+| `asset_key` | text | актив (`eurusd`, `Brent`, `gold`, …) |
 | `provider`, `provider_symbol` | text | поставщик и его символ (`BZ=F`, `XAU-USD-SPOT`) |
 | `display_name` | text | человекочитаемое имя инструмента |
 | `instrument_type` | text | `commodity_spot`, `commodity_future`, `cash_index`, `price_index`, `fx_reference`, `crypto_*`, `ETF` |
-| `currency`, `unit` | text | валюта и код единицы (`usd_per_troy_ounce`, `index_points`, …) |
+| `currency`, `unit` | text | валюта и код единицы (`usd_per_troy_ounce`, `usd_per_eur`, `index_points`, …); `unit` — единственная подпись направления пары |
 | `frequency` | text | `daily` или `intraday_snapshot` |
 | `is_primary` | boolean | основной ли ряд актива в реестре |
 | `observation_date` | date | дата наблюдения (только завершённые UTC-сутки) |
@@ -56,6 +100,13 @@ Market Memory — публичный архив исторических рын�
 | `retrieved_at` | timestamptz | время последнего получения данных |
 | `first_retrieved_at` | timestamptz | время первого получения значения за эту дату |
 | `revised_value`, `revision_seen_at` | numeric, timestamptz | последнее исправление значения, если оно было |
+
+Поля вида `frontend_asset_id` в контракте нет: `usd-eur` читается как «EUR за 1 USD», а
+значение ECB хранится как USD за 1 EUR. Двусмысленность убрана целиком, а не
+прокомментирована: направление задаёт только `unit` (`usd_per_eur` → «USD за 1 EUR»), и
+это закреплено тестами — `tests/market-memory-data.test.mjs` (подпись единицы и
+неизменность значения) и `tests/market-memory-publication.test.mjs` (в контракте нет
+`frontend_asset_id` и литерала `usd-eur`).
 
 ### 2.2. `market_memory_instruments_v2` — покрытие рядов
 
@@ -114,7 +165,9 @@ i.enabled = true
 * **Сырые метаданные.** `raw` наружу не отдаётся. Публичны только вычисленные из него
   маркеры `observation_method`, `not_official_close`, `bar_closed` — и только если писатель
   их записал; иначе NULL (не `false`).
-* **Отключённые ряды** (например, FRED SP500/DCOILBRENTEU после перехода на Yahoo) остаются
+* **Отключённые и неподтверждённые ряды** (FRED-сверки, EIA, Kraken, gold-api,
+  goldprice.dev) остаются в базе и в live-блоках, но в архив не попадают — их нет в
+  allowlist §2.0; выбывшие ряды (S&P 500, фьючерс Brent) остаются
   внутренними: та же политика, что у `asset_price_history_v1`.
 
 ## 4. Правила расчёта доходности
@@ -159,8 +212,10 @@ base_price = значение того же инструмента на N наб
   идёт перед выдачей;
 * `security_invoker = false` подтверждён у всех четырёх представлений;
 * наружу не отдаются `raw`, `raw_meta`, `notes` и внутренние поля прогнозов;
-* контракт ссылается только на три перечисленные таблицы — прогнозные, событийные и
-  новостные объекты в нём отсутствуют;
+* контракт ссылается только на реестр инструментов, снимки, журнал исправлений и
+  allowlist `market_memory_public_sources_v1` — прогнозные, событийные и новостные
+  объекты в нём отсутствуют;
+* `anon` не читает allowlist: список разрешённых рядов доступен только `service_role`;
 * миграция **не создаёт функций**, поэтому вопросов `SECURITY DEFINER` и `search_path`
   к этому контракту нет.
 
@@ -172,8 +227,12 @@ base_price = значение того же инструмента на N наб
 supabase db push            # или штатный workflow деплоя миграций
 ```
 
-Миграция идемпотентна (`create or replace view`), данные не меняет, таблиц не создаёт
-и не удаляет. После применения PostgREST получает `notify pgrst, 'reload schema'`.
+Миграция атомарна и идемпотентна: файл целиком обёрнут в `begin … commit`, поэтому
+неудачное применение откатывает и удаление прежних представлений. Представления
+пересоздаются (`drop view if exists` + `create or replace view`), allowlist создаётся через `create table if not exists` и заполняется
+`insert … on conflict do update`. Данные наблюдений миграция не меняет. Единственный
+новый объект — таблица allowlist. После применения PostgREST получает
+`notify pgrst, 'reload schema'`.
 
 Postflight-проверки после применения (только чтение):
 
@@ -190,17 +249,21 @@ select c.relname,
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
  where n.nspname = 'public' and c.relname like 'market_memory_%\_v2';
 
--- 3. Контракт отдаёт данные.
+-- 3. Allowlist: какие ряды разрешены к публикации.
+select instrument_id, source_id, registry_status, approved_on
+  from public.market_memory_public_sources_v1 order by instrument_id;
+
+-- 4. Контракт отдаёт данные.
 select * from public.market_memory_summary_v2;
 select * from public.market_memory_instruments_v2 order by asset_key, instrument_id;
 
--- 4. Прогнозный архив по-прежнему не публичен (ожидается permission denied для anon).
+-- 5. Прогнозный архив по-прежнему не публичен (ожидается permission denied для anon).
 select has_table_privilege('anon', 'public.market_memory_forecasts_v1', 'select') as must_be_false;
 ```
 
 Откат: `supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql` — удаляет четыре
-представления в порядке зависимостей (без `CASCADE`, чтобы не задеть чужие объекты) и
-переотправляет `notify pgrst`. Данные наблюдений, реестр инструментов и журнал исправлений
+представления в порядке зависимостей и таблицу allowlist (без `CASCADE`, чтобы не задеть
+чужие объекты) и переотправляет `notify pgrst`. Данные наблюдений, реестр инструментов и журнал исправлений
 не затрагиваются. После отката повторное применение миграции возвращает контракт без
 потери истории (проверено сценарием 15).
 
@@ -268,14 +331,19 @@ select has_table_privilege('anon', 'public.market_memory_forecasts_v1', 'select'
 `observation_date`, `observed_at`, `source_url`, `retrieved_at`. Внутренний API провайдера
 в контракт не протекает.
 
-Текущие источники (сверено с кодом на 05.12.2026, смены не вносились):
+Текущие источники и их статус в реестре оснований показа (сверено 08.12.2026):
 
-* XAU/USD — GoldPrice.dev (`gold_goldprice_xau_spot_daily`) и отдельный ряд
-  gold-api.com (`gold_api_xau_observed_daily`); переключение основного ряда — отдельный
-  этап по runbook `docs/DATA-CONTRACT.md` §4.4;
-* XAG/XPT/XPD — gold-api.com через Vercel proxy (`gold_api_{xag,xpt,xpd}_observed_daily`);
-* S&P 500 и Brent — Yahoo Finance (`sp500_yahoo_gspc`, `brent_yahoo_bzf`);
-* EUR/USD — ECB (`eurusd_ecb_daily`); BTC — Kraken (`btc_kraken_xbtusd_daily`).
+| Ряд | Источник | Статус в реестре | В публичном архиве |
+| --- | --- | --- | --- |
+| `eurusd_ecb_daily` | ECB | `pass` / `primary` | **да** — единственный ряд allowlist |
+| `brent-spot-eia` (спот Brent) | U.S. EIA | `warning` / `primary` | нет: письменного разрешения нет |
+| `btc_kraken_xbtusd_daily` | Kraken | `warning` / `primary` | нет: разрешение запрошено, ответа нет |
+| `gold_api_{xag,xpt,xpd}_observed_daily`, `gold_api_xau_observed_daily` | gold-api.com | `warning` / `primary` | нет: разрешение частное, публичного текста нет |
+| `gold_goldprice_xau_spot_daily` | goldprice.dev | `warning` / `primary` | нет |
+| `btc_fred_coinbase`, `eurusd_fred_dexuseu` | FRED | `not-verified` / `crosscheck` | нет — сверочные ряды не публикуются никогда |
+
+Выбывшие ряды (S&P 500, фьючерс Brent, Мосбиржа) в контракт не входят и в реестре
+описаны как выбывшие: см. `Источники API/03-Запрещённые-и-выбывшие.md`.
 
 Что нужно, чтобы заменить поставщика без переписывания Market Memory:
 
@@ -297,57 +365,69 @@ select has_table_privilege('anon', 'public.market_memory_forecasts_v1', 'select'
    `usd_per_share`, `index_points`, `index_points_not_usd_per_ounce`); для новой единицы
    добавить подпись в `INSTRUMENT_UNIT_LABELS` (`src/lib/marketUnits.ts`).
 
-Лицензии и права на распространение данных текущих источников: **NOT VERIFIED**.
-Сайт не заявляет таких прав, ключи и провайдеры в рамках этой задачи не менялись.
-Легализация поставщиков — отдельная задача владельца; она не блокирует архив, потому что
-архив сохраняет происхождение каждого значения и не приписывает себе права на данные.
+Права на показ теперь не «подразумеваются», а проверяются: публикуется только то, что
+прошло правило §2.0. Лицензии и права на распространение данных источников, которые
+сейчас в allowlist нет, остаются **NOT VERIFIED/WARNING** — они и не публикуются.
+Легализация поставщика (письменное разрешение → статус `pass` в реестре → строка в
+allowlist отдельной миграцией) — задача владельца; до неё ряд живёт в live-блоках, но не
+в архиве.
 
 ## 10. Результаты проверок
 
-Выполнено 05.12.2026 в изолированной среде (Production не затрагивался):
+Новый прогон 08.12.2026, изолированная база PostgreSQL 16.2 (Production не затрагивался):
 
 | Проверка | Результат |
 | --- | --- |
-| `scripts/pg-market-memory-v2-check.mjs` — **PostgreSQL 17.11** (изолированная база, точная схема Production затронутых таблиц из общего fixture, роли `anon`/`authenticated`/`service_role`, RLS включён; версия сервера пишется в отчёт) | PASS (59/59): применение и идемпотентность, четыре представления, NULL ≠ 0, все ветви CASE-маркеров (true/false/NULL), spot/futures/индекс/FX, происхождение, исправления, тип `numeric` и арифметика `return_pct`, реальный 0 % отличим от отсутствия данных, нехватка истории, защита от дублей 23505, `security_invoker=false`, `pg_relation_is_updatable = 0`, anon читает представления и не читает таблицы, запись невозможна, права только SELECT, отсутствие `raw`/`notes`, сортировка/limit/фильтры, паритет колонок фронтенда и SQL, откат и postflight |
-| `scripts/pg-market-memory-v2-plan.mjs` — планы на синтетическом объёме, PostgreSQL 17.11 | PASS 4/4 на 18 000 и 180 000 наблюдений архива: запросы одного ряда не зависят от ширины архива (см. §11) |
-| `npm test` | PASS (все тесты, включая `tests/market-memory-contract.test.mjs`, `tests/market-memory-data.test.mjs`, `tests/market-memory-ui.test.mjs`) |
-| `npm run typecheck` | PASS |
-| `npm run lint` | PASS |
-| `npm run build` | PASS |
+| `scripts/pg-market-memory-v2-check.mjs` — PostgreSQL **16.2** (одноразовая база, схема затронутых таблиц и роли `anon`/`authenticated`/`service_role`, RLS включён; версия сервера пишется в отчёт) | **PASS 69/69**: применение и идемпотентность, allowlist (правило публикации, отзыв и выдача разрешения, закрытость для anon, CHECK на `pass`), состав публичного архива, NULL ≠ 0, все ветви CASE-маркеров, единицы из реестра и направление валютной пары, происхождение, исправления, `numeric` и арифметика `return_pct`, реальный 0 % отличим от отсутствия данных, нехватка истории, дубли 23505, `security_invoker=false`, `pg_relation_is_updatable = 0`, anon читает представления и не читает таблицы и allowlist, запись невозможна, права только SELECT, отсутствие `raw`/`notes`, сортировка/limit/фильтры, паритет колонок фронтенда и SQL, откат (представления и allowlist) и postflight |
+| `npm test` | **PASS 887/887** — включая `tests/market-memory-contract.test.mjs`, `tests/market-memory-data.test.mjs`, `tests/market-memory-ui.test.mjs`, `tests/market-memory-publication.test.mjs`, а также сторожа выбывших рядов `retired-*-guard` |
+| `npx eslint .` | PASS (exit 0) |
+| `npx tsc --noEmit -p tsconfig.app.json` | PASS (exit 0) |
+| `scripts/pg-market-memory-v2-plan.mjs` | **NOT VERIFIED в этой редакции**: планы измерялись 05.12.2026 на PostgreSQL 17.11 (4/4). Скрипт обновлён (в синтетическом наборе больше нет выбывших активов), но заново на объёме не прогонялся |
 
-Повторить проверки (любой достижимый PostgreSQL 17, `pg` из node_modules):
+Повторить проверки (любой достижимый PostgreSQL 15+, `pg` из node_modules):
 
 ```bash
 PG_MODULE_PATH=/path/to/node_modules/pg node scripts/pg-market-memory-v2-check.mjs
-PG_MODULE_PATH=/path/to/node_modules/pg node scripts/pg-market-memory-v2-plan.mjs           # 12 рядов × 1 500 дней
-PG_MODULE_PATH=/path/to/node_modules/pg SCALE=10 COMPARE_WITH=.local/market-memory-v2-plan-results.json \
-  RESULTS_PATH=.local/market-memory-v2-plan-results-10x.json node scripts/pg-market-memory-v2-plan.mjs
+PG_MODULE_PATH=/path/to/node_modules/pg node scripts/pg-market-memory-v2-plan.mjs
 ```
+
+### 10.1. Фикстуры и что они НЕ обещают
+
+`scripts/pg-market-memory-v2-fixture.mjs` содержит **только схему** затронутых таблиц и
+кластерные роли (сверено по миграциям `20261022100000`, `20261022101000`,
+`20261123171000`, `20261128072159`, `20261205120000`, `20261205130000`,
+`20261207090000`). Это не выгрузка Production: строки создаёт вызывающий скрипт.
+
+Набор инструментов в `pg-market-memory-v2-check.mjs` — тестовый. Он специально содержит
+ряды, которые **не должны** публиковаться:
+
+| Ряд в фикстуре | Зачем |
+| --- | --- |
+| `eurusd_ecb_daily` | положительный сценарий: `pass`, `is_primary`, в allowlist |
+| `eurusd_bis_reference` | в allowlist, но `is_primary = false` → обязан быть скрыт |
+| `brent_spot_eia_daily` | `warning` + `is_primary` + `enabled = true` и маркер `not_official_close = true` → обязан быть скрыт, маркеры не должны протечь; после выдачи разрешения в ходе теста ряд появляется, после отзыва исчезает |
+| `btc_fred_coinbase` | внутренний сверочный ряд (`not-verified`, не primary) → скрыт |
+| `btc_kraken_xbtusd_daily` | `warning` → скрыт |
+| `gold_fred_nasdaq_index` | `enabled = false` → скрыт |
+| `gold_goldprice_xau_spot_daily` | только внутридневной снимок без даты наблюдения → скрыт |
+
+CHECK-констрейнт `asset_key` в фикстуре повторяет действующий в Production, поэтому
+содержит и выбывшее значение `sp500`: схема его не удаляет. Строк с этим активом
+фикстура не создаёт — это закреплено списком исключений в
+`tests/retired-sp500-guard.test.mjs` с указанной причиной.
 
 Неподтверждённые моменты (обозначены явно, а не «зелёные по умолчанию»):
 
-* **NOT VERIFIED** — проверка выполнена на PostgreSQL 17.11 (embedded-сборка
-  `@embedded-postgres/linux-x64`), но не на самом Production: данные и объём
-  Production не запрашивались, миграция в Production не применялась.
-* **NOT VERIFIED** — применение миграции в Production: запрещено без отдельного
-  разрешения владельца.
+* **NOT VERIFIED** — данные и объём Production в проверке не участвовали: миграция в
+  Production не применялась и запрещена без отдельного разрешения владельца.
 * **NOT VERIFIED** — живая интеграция с Supabase из браузера: страница и слой данных
-  проверены на реальном модуле с подменой клиента чтения, реальный HTTP-ответ
-  Production в этой задаче не запрашивался.
-* **NOT VERIFIED** — лицензии и права на распространение котировок текущих источников.
-* **NOT VERIFIED** — планы на реальных данных Production: измерены на синтетических
-  объёмах (§11); индексы не добавлялись, запросы опираются на существующие
-  (`asset_price_snapshots_v2_daily_unique`, `asset_price_revisions_v1_latest_idx`).
-* **NOT VERIFIED** — `scripts/production-audit.mjs` обновлён под публичный `/memory`,
-  но сам аудит требует Playwright и живого Production-деплоя и здесь не запускался.
-* **WARNING** — двухдневная незакоммиченная работа, описанная в задании (каталог
-  `docs/sql-candidates/market_memory_public_v2/`, ~425 файлов, тесты
-  `live-market-memory-contract` / `market-memory-ui`, изменения
-  `MarketMemory.tsx` и `liveMarketMemory.ts`), в этом checkout отсутствует: рабочая
-  копия чистая, в удалённых ветках (включая `arena/286d89f8-market-pulse1`) этих файлов
-  нет. Контракт реализован заново поверх актуального `origin/main`; сохранены и
-  использованы все закоммиченные наработки (`asset_price_history_v1`, реестр
-  инструментов, серии наблюдений металлов, журнал исправлений, `asset-history.ts`).
+  проверены на реальном модуле с подменой клиента чтения.
+* **NOT VERIFIED** — планы на реальных данных Production (см. §11): измерялись на
+  синтетических объёмах, в этой редакции не перепроверялись.
+* **NOT VERIFIED** — `scripts/production-audit.mjs` требует Playwright и живого
+  Production-деплоя и здесь не запускался.
+* **NOT VERIFIED** — права на распространение источников, которых нет в allowlist: они и
+  не публикуются, поэтому архив от этого не зависит.
 
 ## 11. Производительность
 
