@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "exportedAt": "2026-12-08T12:30:18.274721Z",
+  "exportedAt": "2026-12-08T13:00:16.531568Z",
   "items": [
     {
       "ticker": "RBRTE.D",
@@ -17,9 +17,9 @@
     {
       "ticker": "XAU",
       "instrument": "Золото, спот XAU/USD",
-      "value": "3781.9700000000",
+      "value": "3770.8600000000",
       "unit": "USD за тройскую унцию",
-      "observedAt": "2026-12-08T12:05:00.690000Z",
+      "observedAt": "2026-12-08T12:45:00.617000Z",
       "basis": "Датированное наблюдение GoldPrice.dev: закрытые дневные бары плюс последняя котировка завершённых UTC-суток, не официальный close; задержка Free-тарифа 15 минут.",
       "source": {
         "name": "goldprice.dev",
@@ -121,9 +121,9 @@
       },
       {
         "observedAt": "2026-12-08",
-        "value": "3781.9700000000"
+        "value": "3770.8600000000"
       }
     ]
   },
-  "lastSuccessfulHeartbeatAt": "2026-12-08T12:30:19.777Z"
+  "lastSuccessfulHeartbeatAt": "2026-12-08T13:00:18.156Z"
 }
