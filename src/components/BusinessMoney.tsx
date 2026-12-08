@@ -6,6 +6,7 @@ import { startPolling } from '@/lib/polling';
 import { formatPriceText } from '@/lib/price';
 import { formatObservationTimestamp } from '@/lib/dateDisplay.mjs';
 import FreshnessDot from './FreshnessDot';
+import { cbrNoPublicationExpected } from '@/lib/asOf';
 
 /**
  * «Деньги бизнеса сегодня» — четыре ориентира, с которыми сверяются договоры
@@ -357,7 +358,7 @@ export default function BusinessMoney() {
               )}
 
               <div className="market-source mt-[var(--space-2)] border-t border-slate-200 pt-[var(--space-1)] text-[11px] leading-snug text-text-secondary">
-                <FreshnessDot asOf={fact.freshnessAsOf} />
+                <FreshnessDot asOf={fact.freshnessAsOf} sourceClosed={fact.id === 'fx' && cbrNoPublicationExpected(fact.freshnessAsOf)} />
                 <span className="font-bold text-slate-700">{fact.provider}</span>
                 {fact.asOf && <> · {formatObservationTimestamp(fact.asOf) || fact.asOf}</>}
               </div>
