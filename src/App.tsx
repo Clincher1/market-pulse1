@@ -5,6 +5,7 @@ import Header from '@/components/Header';
 const DailyBrief = lazy(() => import('@/components/DailyBrief'));
 const RussiaBusiness = lazy(() => import('@/components/RussiaBusiness'));
 const KeyAssets = lazy(() => import('@/components/KeyAssets'));
+const CostOfMoney = lazy(() => import('@/components/CostOfMoney'));
 import Footer from '@/components/Footer';
 import PAGE_TITLES from '@/lib/pageTitles.json';
 import MarketTicker from '@/components/MarketTicker';
@@ -199,10 +200,13 @@ function SectionPage({ view }: { view: SectionPageView }) {
                 Глобальная экономика
               </h2>
               <p className="mt-[var(--space-1)] max-w-4xl text-sm leading-relaxed text-text-secondary sm:text-base">
-                Мировые котировки и графики с датами наблюдений. Рубль и официальные курсы Банка России находятся на отдельной странице российского контура.
+                Мировые котировки и графики с датами наблюдений, а ниже — стоимость денег: кривая доходности Казначейства США так, как её публикует издатель. Рубль и официальные курсы Банка России находятся на отдельной странице российского контура.
               </p>
             </div>
             <SectionBoundary title="Мировые рынки"><Suspense fallback={<SectionFallback title="Мировые рынки" />}><KeyAssets /></Suspense></SectionBoundary>
+            <SectionBoundary title="Стоимость денег">
+              <Suspense fallback={<SectionFallback title="Стоимость денег" />}><CostOfMoney /></Suspense>
+            </SectionBoundary>
           </section>
         </>
       );

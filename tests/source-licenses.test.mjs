@@ -17,7 +17,7 @@ const BASES = ['public-text', 'private-permission', 'none'];
 
 // Источники, которые работают не через PRICE_SOURCES (российский контур,
 // сверки и архивные ряды), но тоже обязаны иметь строку лицензии.
-const REQUIRED_NON_PRICE_SOURCE_IDS = ['cbr', 'fred'];
+const REQUIRED_NON_PRICE_SOURCE_IDS = ['cbr', 'fred', 'us-treasury'];
 // Ряды, которые сайт убрал и объяснил почему: раздел «Чего здесь сознательно нет».
 const REQUIRED_RETIRED_IDS = ['yahoo', 'stooq', 'moex', 'twelve-data', 'sp500'];
 
