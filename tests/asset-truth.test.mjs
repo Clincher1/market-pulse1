@@ -313,3 +313,43 @@ test('one completed observation is sufficient for a later gold quote comparison'
  assert.equal(verdict.checked,true);assert.equal(verdict.ok,true);assert.equal(verdict.basis,'quote');
  assert.equal(checkChangeAgainstSeries({...row,change:0}).ok,false);
 });
+
+// --- Серебро, платина, палладий: строки cached_assets с прода 08.12.2026 -----
+
+const metals = [
+  // Цена-кавычка 08.12 против закрытия 07.12; изменение считает писатель от
+  // последней датированной точки, а не от предпоследней.
+  { id: 'silver', price: '$45.99', change: 1.3075, sparkline: [46.3535, 46.924999, 45.393002], spark_dates: ['2026-12-05', '2026-12-06', '2026-12-07'], as_of: '2026-12-08 05:54:53+00' },
+  { id: 'platinum', price: '$1,377.20', change: 0.0552, sparkline: [1378.900024, 1389.290039, 1376.439941], spark_dates: ['2026-12-05', '2026-12-06', '2026-12-07'], as_of: '2026-12-08 05:54:57+00' },
+  { id: 'palladium', price: '$953.50', change: -0.4697, sparkline: [966.5, 977.5, 958], spark_dates: ['2026-12-05', '2026-12-06', '2026-12-07'], as_of: '2026-12-08 05:54:56+00' },
+];
+
+test('металлы gold-api проверяются, а не пропускаются как «неизвестный контракт»', () => {
+  // До этой правки проверка стояла красной шесть суток: три живых ряда были
+  // для неё неизвестными, и ни одно их число не сверялось.
+  for (const row of metals) {
+    const verdict = checkChangeAgainstSeries(row);
+    assert.equal(verdict.checked, true, `${row.id} не проверяется`);
+    assert.equal(verdict.basis, 'quote');
+    assert.equal(verdict.ok, true, `${row.id}: ${verdict.expected} против ${verdict.stored}`);
+  }
+  assert.equal(checkChangeAgainstSeries(metals[0]).expected.toFixed(4), '1.3152');
+  assert.equal(checkChangeAgainstSeries(metals[1]).expected.toFixed(4), '0.0552');
+  assert.equal(checkChangeAgainstSeries(metals[2]).expected.toFixed(4), '-0.4697');
+});
+
+test('неверное изменение металла краснеет: проверка не декоративная', () => {
+  for (const row of metals) {
+    const broken = checkChangeAgainstSeries({ ...row, change: 0 });
+    assert.equal(broken.checked, true);
+    assert.equal(broken.ok, false, `${row.id}: ноль прошёл как верное изменение`);
+  }
+});
+
+test('металл без дат ряда не сверяется и не выдумывает расхождение цены', () => {
+  const undated = checkChangeAgainstSeries({ ...metals[0], spark_dates: null });
+  assert.equal(undated.checked, false);
+  assert.equal(undated.ok, true);
+  assert.match(undated.reason, /дат/);
+  assert.equal(undated.priceMismatch, undefined);
+});
