@@ -15,6 +15,9 @@
 // Сценарии:
 //   1. миграция применяется на чистой базе и идемпотентна при повторе;
 //   2. отключённые ряды и ряды без датированных наблюдений наружу не отдаются;
+//   2a. allowlist связывает инструмент, провайдера и источник реестра двумя
+//       составными ключами; ecb не открывает ряд Kraken, источник без строки
+//       отображения не проходит, переименование провайдера не расходится молча;
 //   3. текущие (незавершённые) UTC-сутки и неположительные цены исключены;
 //   4. NULL не подменяется нулём (close, previous_price, not_official_close);
 //   5. спот, фьючерс, индекс и FX не смешиваются: тип инструмента и единица
@@ -212,9 +215,15 @@ try {
   // Allowlist из миграции содержит ровно один ряд Production (ECB). Для проверки
   // правила «allowlist есть, но ряд не primary» добавляем тестовую строку BIS —
   // она живёт только в этой одноразовой базе и удаляется вместе с ней.
+  // Строка BIS требует ещё и отображения источник → провайдер: без него
+  // составной ключ (source_id, provider) не пропустит вставку, и это правильно —
+  // расширить allowlist одной строкой нельзя.
+  await exec(`INSERT INTO public.market_memory_public_source_providers_v1 (source_id, provider, note)
+              VALUES ('bis', 'BIS', 'тест: отображение для строки без is_primary')
+              ON CONFLICT (source_id) DO NOTHING`);
   await exec(`INSERT INTO public.market_memory_public_sources_v1
-                (instrument_id, source_id, registry_status, approved_on, basis)
-              VALUES ('eurusd_bis_reference','bis','pass',date '2026-12-08','тест: allowlist есть, ряд не primary')
+                (instrument_id, source_id, provider, registry_status, approved_on, basis)
+              VALUES ('eurusd_bis_reference','bis','BIS','pass',date '2026-12-08','тест: allowlist есть, ряд не primary')
               ON CONFLICT (instrument_id) DO NOTHING`);
   const created = (await exec(
     `SELECT viewname FROM pg_views WHERE schemaname='public' AND viewname = ANY($1) ORDER BY viewname`,
@@ -255,33 +264,113 @@ try {
 
   // 2a. Allowlist — единственный вход в публичный архив.
   const seedRows = (await exec(
-    `SELECT instrument_id, source_id, registry_status::text FROM public.market_memory_public_sources_v1 ORDER BY 1`,
+    `SELECT instrument_id, source_id, provider, registry_status::text FROM public.market_memory_public_sources_v1 ORDER BY 1`,
   )).rows;
   assert('allowlist из миграции содержит подтверждённый ряд ECB и тестовую строку BIS',
     seedRows.length === 2
-      && seedRows.some((r) => r.instrument_id === 'eurusd_ecb_daily' && r.source_id === 'ecb' && r.registry_status === 'pass')
+      && seedRows.some((r) => r.instrument_id === 'eurusd_ecb_daily' && r.source_id === 'ecb'
+        && r.provider === 'ECB' && r.registry_status === 'pass')
       && seedRows.some((r) => r.instrument_id === 'eurusd_bis_reference'),
     JSON.stringify(seedRows));
 
+  // 2b. Связь «инструмент ↔ провайдер ↔ источник реестра» замкнута в схеме.
+  const pairShape = (await exec(
+    `SELECT allowed.provider AS allowed_provider,
+            i.provider AS instrument_provider,
+            mapped.provider AS mapped_provider
+       FROM public.market_memory_public_sources_v1 allowed
+       JOIN public.asset_instruments_v2 i ON i.id = allowed.instrument_id
+       LEFT JOIN public.market_memory_public_source_providers_v1 mapped
+              ON mapped.source_id = allowed.source_id
+      WHERE allowed.instrument_id = 'eurusd_ecb_daily'`,
+  )).rows[0];
+  assert('строка allowlist несёт провайдера, совпадающего и с инструментом, и с отображением источника',
+    pairShape && pairShape.allowed_provider === 'ECB' && pairShape.instrument_provider === 'ECB'
+      && pairShape.mapped_provider === 'ECB',
+    JSON.stringify(pairShape));
+
+  const keyConstraints = (await exec(
+    `SELECT conname FROM pg_constraint
+      WHERE conrelid = 'public.market_memory_public_sources_v1'::regclass
+        AND conname IN ('market_memory_public_sources_v1_instrument_provider_fkey',
+                        'market_memory_public_sources_v1_source_provider_fkey')
+      ORDER BY conname`,
+  )).rows.map((r) => r.conname);
+  assert('схема держит два составных ключа: инструмент↔провайдер и источник↔провайдер',
+    keyConstraints.length === 2, JSON.stringify(keyConstraints));
+
+  // Чтобы проверялся именно CHECK по статусу, а не внешний ключ, пара
+  // «инструмент ↔ провайдер ↔ источник» здесь корректна: это отдельная проба
+  // с провайдером ECB, которая в архив не попадает (is_primary = false).
+  await exec(`INSERT INTO public.asset_instruments_v2
+                (id, asset_key, provider, provider_symbol, display_name, instrument_type,
+                 currency, unit, frequency, is_primary, enabled)
+              VALUES ('eurusd_ecb_status_probe','eurusd','ECB','USD','проба CHECK по статусу',
+                      'fx_reference','USD','usd_per_eur','daily',false,true)
+              ON CONFLICT (id) DO NOTHING`);
   await expectError(
     'allowlist не принимает статус источника ниже pass (warning отклоняется ограничением)',
-    `INSERT INTO public.market_memory_public_sources_v1 (instrument_id, source_id, registry_status, approved_on, basis)
-     VALUES ('btc_kraken_xbtusd_daily','kraken','warning',date '2026-12-08','попытка опубликовать warning')`,
+    `INSERT INTO public.market_memory_public_sources_v1
+       (instrument_id, source_id, provider, registry_status, approved_on, basis)
+     VALUES ('eurusd_ecb_status_probe','ecb','ECB','warning',date '2026-12-08','попытка опубликовать warning')`,
     /market_memory_public_sources_v1_status_check|violates check constraint/i,
   );
+  // Проба удаляется сразу: проверка ниже сверяет, что откат не потерял ни одного
+  // инструмента, и лишняя строка исказила бы счёт.
+  await exec(`DELETE FROM public.asset_instruments_v2 WHERE id = 'eurusd_ecb_status_probe'`);
 
-  const anonAllowlist = await (async () => {
+  // 2c. Негативные сценарии связи «инструмент ↔ источник»: разрешённый source_id
+  // не открывает чужой ряд, а расхождение подписи провайдера не проходит молча.
+  await expectError(
+    'разрешённый source_id = ecb не открывает инструмент другого провайдера (Kraken)',
+    `INSERT INTO public.market_memory_public_sources_v1
+       (instrument_id, source_id, provider, registry_status, approved_on, basis)
+     VALUES ('btc_kraken_xbtusd_daily','ecb','ECB','pass',date '2026-12-08','попытка: ecb на ряд Kraken')`,
+    /instrument_provider_fkey/i,
+  );
+
+  await expectError(
+    'источник ecb нельзя связать с провайдером Kraken (отображение source_id → provider)',
+    `INSERT INTO public.market_memory_public_sources_v1
+       (instrument_id, source_id, provider, registry_status, approved_on, basis)
+     VALUES ('btc_kraken_xbtusd_daily','ecb','Kraken','pass',date '2026-12-08','попытка: ecb с подписью Kraken')`,
+    /source_provider_fkey/i,
+  );
+
+  await expectError(
+    'новый источник без строки отображения не проходит в allowlist даже при статусе pass',
+    `INSERT INTO public.market_memory_public_sources_v1
+       (instrument_id, source_id, provider, registry_status, approved_on, basis)
+     VALUES ('btc_kraken_xbtusd_daily','kraken','Kraken','pass',date '2026-12-08','попытка: kraken без отображения')`,
+    /source_provider_fkey/i,
+  );
+
+  await expectError(
+    'переименование провайдера инструмента не может разойтись с allowlist молча',
+    `UPDATE public.asset_instruments_v2 SET provider = 'Kraken' WHERE id = 'eurusd_ecb_daily'`,
+    /source_provider_fkey|instrument_provider_fkey/i,
+  );
+  const providerUnchanged = (await exec(
+    `SELECT provider FROM public.asset_instruments_v2 WHERE id = 'eurusd_ecb_daily'`,
+  )).rows[0].provider;
+  assert('после отклонённых попыток провайдер ряда и allowlist остались прежними',
+    providerUnchanged === 'ECB', providerUnchanged);
+
+  const anonReadOf = async (table) => {
     try {
       await exec('SET ROLE anon');
-      await exec('SELECT count(*) FROM public.market_memory_public_sources_v1');
+      await exec(`SELECT count(*) FROM public.${table}`);
       return 'доступ разрешён';
     } catch (error) {
       return /permission denied|relative permission denied/i.test(error.message) ? 'denied' : error.message;
     } finally {
       try { await exec('RESET ROLE'); } catch { /* роль не была установлена */ }
     }
-  })();
+  };
+  const anonAllowlist = await anonReadOf('market_memory_public_sources_v1');
   assert('anon не читает allowlist (список разрешённых рядов — не публичные данные)', anonAllowlist === 'denied', anonAllowlist);
+  const anonMapping = await anonReadOf('market_memory_public_source_providers_v1');
+  assert('anon не читает отображение источник → провайдер', anonMapping === 'denied', anonMapping);
 
   await exec(`DELETE FROM public.market_memory_public_sources_v1 WHERE instrument_id = 'eurusd_ecb_daily'`);
   const afterRemoval = (await exec(
@@ -290,8 +379,8 @@ try {
   assert('удаление строки allowlist немедленно убирает ряд из всех представлений', afterRemoval === 0, String(afterRemoval));
 
   await exec(`INSERT INTO public.market_memory_public_sources_v1
-                (instrument_id, source_id, registry_status, approved_on, basis)
-              VALUES ('eurusd_ecb_daily','ecb','pass',date '2026-12-08','восстановлено в ходе проверки')`);
+                (instrument_id, source_id, provider, registry_status, approved_on, basis)
+              VALUES ('eurusd_ecb_daily','ecb','ECB','pass',date '2026-12-08','восстановлено в ходе проверки')`);
   const afterRestore = (await exec(
     `SELECT count(*)::int AS n FROM public.market_memory_observations_v2 WHERE instrument_id='eurusd_ecb_daily'`,
   )).rows[0].n;
@@ -299,9 +388,21 @@ try {
 
   // Разрешение, выданное владельцем, работает для ряда, который раньше был закрыт,
   // и markers такого ряда становятся видимыми; отзыв возвращает всё назад.
+  // Выдача разрешения — две записи, а не одна: отображение источник → провайдер
+  // и строка allowlist. Одной строки схема не примет.
+  await expectError(
+    'выдача разрешения одной строкой allowlist невозможна: нужна строка отображения',
+    `INSERT INTO public.market_memory_public_sources_v1
+       (instrument_id, source_id, provider, registry_status, approved_on, basis)
+     VALUES ('brent_spot_eia_daily','eia','EIA','pass',date '2026-12-08','проверка: без отображения')`,
+    /source_provider_fkey/i,
+  );
+  await exec(`INSERT INTO public.market_memory_public_source_providers_v1 (source_id, provider, note)
+              VALUES ('eia', 'EIA', 'проверка: отображение для выдачи разрешения')
+              ON CONFLICT (source_id) DO NOTHING`);
   await exec(`INSERT INTO public.market_memory_public_sources_v1
-                (instrument_id, source_id, registry_status, approved_on, basis)
-              VALUES ('brent_spot_eia_daily','eia','pass',date '2026-12-08','проверка: разрешение выдано')`);
+                (instrument_id, source_id, provider, registry_status, approved_on, basis)
+              VALUES ('brent_spot_eia_daily','eia','EIA','pass',date '2026-12-08','проверка: разрешение выдано')`);
   const approvedEia = (await exec(
     `SELECT count(*)::int AS n, bool_and(not_official_close IS TRUE)::bool AS markers
        FROM public.market_memory_observations_v2 WHERE instrument_id='brent_spot_eia_daily'`,
@@ -794,6 +895,14 @@ try {
     `SELECT to_regclass('public.market_memory_public_sources_v1') IS NULL AS gone`,
   )).rows[0].gone;
   assert('откат удаляет allowlist публикуемых рядов', allowlistAfterRollback === true, String(allowlistAfterRollback));
+  const linkAfterRollback = (await exec(
+    `SELECT to_regclass('public.market_memory_public_source_providers_v1') IS NULL AS mapping_gone,
+            (SELECT count(*)::int FROM pg_constraint
+              WHERE conname = 'asset_instruments_v2_id_provider_key') AS key_left`,
+  )).rows[0];
+  assert('откат удаляет отображение источник → провайдер и адресный уникальный ключ',
+    linkAfterRollback.mapping_gone === true && linkAfterRollback.key_left === 0,
+    JSON.stringify(linkAfterRollback));
   const afterCounts = (await exec(
     `SELECT (SELECT count(*)::int FROM public.asset_price_snapshots_v2) AS snapshots,
             (SELECT count(*)::int FROM public.asset_instruments_v2) AS instruments,

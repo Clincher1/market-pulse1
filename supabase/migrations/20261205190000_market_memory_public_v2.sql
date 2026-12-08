@@ -26,6 +26,15 @@
 --     остаются в базе и живут в live-блоках, но в публичный архив не попадают
 --     до отдельного решения владельца и правки allowlist.
 --
+--
+-- Связь инструмента и источника проверяется схемой, а не только тестом:
+-- allowlist хранит provider (подпись провайдера ряда в asset_instruments_v2) и
+-- соединён двумя составными внешними ключами — (instrument_id, provider) на
+-- реестр инструментов и (source_id, provider) на явное отображение source_id →
+-- provider (market_memory_public_source_providers_v1). Строка «source_id = ecb,
+-- инструмент Kraken» не вставляется ни миграцией, ни вручную: цепочка
+-- инструмент → провайдер → источник реестра замкнута в базе.
+--
 -- Правила контракта:
 --   * валюта не переворачивается: ряд описывается asset_key и unit из реестра
 --     инструментов (`usd_per_eur` = «USD за 1 EUR»). Поля вида `usd-eur`,
@@ -76,7 +85,58 @@
 
 begin;
 
--- Allowlist подтверждённых источников. Единственный источник истины по правам —
+-- Связь «ряд → источник реестра → провайдер» держится схемой, а не только тестом.
+-- source_id в реестре (src/data/sourceLicenses.json) и provider в реестре
+-- инструментов — разные словари: у ЕЦБ это `ecb` против `ECB`, у Kraken —
+-- `kraken` против `Kraken`. Совпадение строк здесь было бы случайностью, поэтому
+-- соответствие задано явно таблицей ниже, а не выводится из регистра букв.
+create table if not exists public.market_memory_public_source_providers_v1 (
+  source_id text primary key,
+  provider text not null,
+  note text,
+  created_at timestamptz not null default now(),
+  constraint market_memory_public_source_providers_v1_source_provider_key
+    unique (source_id, provider),
+  constraint market_memory_public_source_providers_v1_source_id_check
+    check (source_id ~ '^[a-z0-9][a-z0-9-]*$')
+);
+
+comment on table public.market_memory_public_source_providers_v1 is
+  'Market Memory v2: явное отображение source_id реестра оснований показа на provider из asset_instruments_v2. Строка отображения сама по себе ничего не публикует: для публикации нужны и она, и строка в allowlist, и is_primary = true.';
+
+comment on column public.market_memory_public_source_providers_v1.provider is
+  'Подпись провайдера ровно в том виде, в каком она лежит в asset_instruments_v2.provider у разрешённых рядов (например ECB).';
+
+alter table public.market_memory_public_source_providers_v1 enable row level security;
+revoke all on public.market_memory_public_source_providers_v1 from public, anon, authenticated;
+grant select on public.market_memory_public_source_providers_v1 to service_role;
+
+insert into public.market_memory_public_source_providers_v1 (source_id, provider, note)
+values
+  ('ecb', 'ECB',
+   'Реестр: ecb — Европейский центральный банк; asset_instruments_v2: eurusd_ecb_daily.provider = ECB')
+on conflict (source_id) do update set
+  provider = excluded.provider,
+  note = excluded.note;
+
+-- Уникальный ключ (id, provider) — адрес составного внешнего ключа из allowlist:
+-- он связывает строку разрешения с фактическим провайдером ряда. id уже
+-- первичный ключ, поэтому ограничение не меняет данные и не может упасть на
+-- существующих строках; оно нужно только как цель ссылки.
+do $$
+begin
+  if not exists (
+    select 1
+      from pg_constraint
+     where conrelid = 'public.asset_instruments_v2'::regclass
+       and conname = 'asset_instruments_v2_id_provider_key'
+  ) then
+    alter table public.asset_instruments_v2
+      add constraint asset_instruments_v2_id_provider_key unique (id, provider);
+  end if;
+end $$;
+
+-- Allowlist подтверждённых рядов. Единственный источник истины по правам —
 -- реестр репозитория; здесь только его проекция на конкретные ряды.
 -- Обновление статуса в реестре без правки этой таблицы ловится тестом.
 create table if not exists public.market_memory_public_sources_v1 (
@@ -90,11 +150,63 @@ create table if not exists public.market_memory_public_sources_v1 (
     check (registry_status = 'pass')
 );
 
+-- Колонка provider вводится поверх предыдущей редакции этой же таблицы:
+-- добавляется, заполняется из реестра инструментов и только потом становится
+-- обязательной. На чистой базе оба шага — no-op.
+alter table public.market_memory_public_sources_v1
+  add column if not exists provider text;
+
+update public.market_memory_public_sources_v1 allowed
+   set provider = i.provider
+  from public.asset_instruments_v2 i
+ where i.id = allowed.instrument_id
+   and allowed.provider is null;
+
+alter table public.market_memory_public_sources_v1
+  alter column provider set not null;
+
+-- Два составных ключа замыкают цепочку «строка allowlist → источник реестра →
+-- провайдер инструмента»:
+--   (instrument_id, provider) — ряд принадлежит именно этому провайдеру;
+--   (source_id, provider)     — источник реестра отображается на этого провайдера.
+-- Поэтому «ecb + инструмент Kraken» и «ecb + чужая подпись провайдера» не
+-- проходят ни вставкой строки, ни переименованием провайдера в реестре
+-- инструментов: on update cascade тянет provider за собой и упирается в
+-- отображение, а не оставляет расхождение молча.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conrelid = 'public.market_memory_public_sources_v1'::regclass
+       and conname = 'market_memory_public_sources_v1_instrument_provider_fkey'
+  ) then
+    alter table public.market_memory_public_sources_v1
+      add constraint market_memory_public_sources_v1_instrument_provider_fkey
+      foreign key (instrument_id, provider)
+      references public.asset_instruments_v2 (id, provider)
+      on update cascade on delete restrict;
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+     where conrelid = 'public.market_memory_public_sources_v1'::regclass
+       and conname = 'market_memory_public_sources_v1_source_provider_fkey'
+  ) then
+    alter table public.market_memory_public_sources_v1
+      add constraint market_memory_public_sources_v1_source_provider_fkey
+      foreign key (source_id, provider)
+      references public.market_memory_public_source_providers_v1 (source_id, provider)
+      on update cascade on delete restrict;
+  end if;
+end $$;
+
 comment on table public.market_memory_public_sources_v1 is
-  'Market Memory v2: allowlist публикуемых рядов. Строка есть — ряд публикуется (при is_primary), строки нет — ряд остаётся внутренним. registry_status фиксирует статус источника в реестре на момент одобрения и может быть только pass.';
+  'Market Memory v2: allowlist публикуемых рядов. Строка есть — ряд публикуется (при is_primary), строки нет — ряд остаётся внутренним. registry_status фиксирует статус источника в реестре на момент одобрения и может быть только pass. provider связывает строку с провайдером ряда и с отображением source_id → provider (market_memory_public_source_providers_v1).';
 
 comment on column public.market_memory_public_sources_v1.source_id is
   'id источника в src/data/sourceLicenses.json; сверяется тестом tests/market-memory-publication.test.mjs.';
+
+comment on column public.market_memory_public_sources_v1.provider is
+  'Провайдер ряда в asset_instruments_v2. Связан составными ключами с инструментом и с отображением source_id → provider: строка «ecb + чужой провайдер» не вставляется.';
 
 alter table public.market_memory_public_sources_v1 enable row level security;
 revoke all on public.market_memory_public_sources_v1 from public, anon, authenticated;
@@ -104,12 +216,13 @@ grant select on public.market_memory_public_sources_v1 to service_role;
 -- справочный курс ECB. EIA и Kraken — warning (письменного разрешения нет),
 -- gold-api — warning, goldprice.dev — warning, FRED — not-verified и сверка.
 insert into public.market_memory_public_sources_v1
-  (instrument_id, source_id, registry_status, approved_on, basis)
+  (instrument_id, source_id, provider, registry_status, approved_on, basis)
 values
-  ('eurusd_ecb_daily', 'ecb', 'pass', date '2026-12-08',
-   'Реестр src/data/sourceLicenses.json: ecb — status=pass, usage=primary, basis=public-text; ряд — справочный курс ЕЦБ, не сверочный')
+  ('eurusd_ecb_daily', 'ecb', 'ECB', 'pass', date '2026-12-08',
+   'Реестр src/data/sourceLicenses.json: ecb — status=pass, usage=primary, basis=public-text; ряд — справочный курс ЕЦБ, не сверочный; провайдер ряда в asset_instruments_v2 — ECB')
 on conflict (instrument_id) do update set
   source_id = excluded.source_id,
+  provider = excluded.provider,
   registry_status = excluded.registry_status,
   approved_on = excluded.approved_on,
   basis = excluded.basis;
@@ -162,6 +275,7 @@ join public.asset_instruments_v2 i
   on i.id = s.instrument_id
 join public.market_memory_public_sources_v1 allowed
   on allowed.instrument_id = i.id
+ and allowed.provider = i.provider
 left join lateral (
   select r.revised_value, r.revision_seen_at
   from public.asset_price_revisions_v1 r

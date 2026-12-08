@@ -51,8 +51,8 @@ test('миграция создаёт allowlist и ровно четыре пр�
   const created = [...migration.matchAll(/create or replace view public\.(\w+)/g)].map(([, name]) => name);
   assert.deepEqual(created, VIEWS);
   const tables = [...migration.matchAll(/create table if not exists public\.(\w+)/g)].map(([, name]) => name);
-  assert.deepEqual(tables, ['market_memory_public_sources_v1'],
-    'единственная таблица миграции — allowlist публикуемых рядов');
+  assert.deepEqual(tables, ['market_memory_public_source_providers_v1', 'market_memory_public_sources_v1'],
+    'таблицы миграции — allowlist и явное отображение source_id → provider');
   assert.match(migrationSql, /insert into public\.market_memory_public_sources_v1/i,
     'allowlist заполняется той же миграцией: разрешение нельзя «забыть» внести');
   // Никакой записи в нижележащие таблицы: архив читает, а не сочиняет историю.
@@ -62,9 +62,19 @@ test('миграция создаёт allowlist и ровно четыре пр�
   ]) {
     assert.ok(!forbidden.test(migrationSql), `миграция не должна содержать ${forbidden}`);
   }
-  // alter table допустим только для собственной таблицы allowlist (RLS).
-  const altered = [...migrationSql.matchAll(/alter table (public\.\w+)/gi)].map(([, name]) => name);
-  assert.deepEqual(altered, ['public.market_memory_public_sources_v1']);
+  // alter table допустим только для собственных таблиц миграции и для адресного
+  // уникального ключа (id, provider) в реестре инструментов: он нужен внешнему
+  // ключу allowlist и не меняет ни одной строки.
+  const altered = [...new Set([...migrationSql.matchAll(/alter table (public\.\w+)/gi)].map(([, name]) => name))].sort();
+  assert.deepEqual(altered, [
+    'public.asset_instruments_v2',
+    'public.market_memory_public_source_providers_v1',
+    'public.market_memory_public_sources_v1',
+  ]);
+  const instrumentAlterations = [...migrationSql.matchAll(/alter table public\.asset_instruments_v2\s+([\s\S]*?);/gi)]
+    .map(([, body]) => body.replace(/\s+/g, ' ').trim());
+  assert.deepEqual(instrumentAlterations, ['add constraint asset_instruments_v2_id_provider_key unique (id, provider)'],
+    'в реестре инструментов миграция добавляет только адресный уникальный ключ');
   assert.doesNotMatch(migrationSql, /create (or replace )?function|security definer/i,
     'SECURITY DEFINER-функции не нужны: контракт читается через представления');
   assert.match(migrationSql, /notify pgrst, 'reload schema';/i);
@@ -173,9 +183,13 @@ test('откат удаляет только представления конт
   for (const name of [...VIEWS].reverse()) {
     assert.match(rollback, new RegExp(`drop view if exists public\\.${name};`), `откат не удаляет ${name}`);
   }
-  assert.doesNotMatch(rollback, /\b(drop|truncate|delete)\s+(table|from)\b[^;]*asset_/i,
+  assert.doesNotMatch(rollback, /\b(drop|truncate|delete)\s+(table|from)\b[^;]*asset_(price_snapshots|instruments|price_revisions)/i,
     'откат не удаляет таблицы и строки истории');
-  assert.doesNotMatch(rollback, /\balter\s+table\b/i, 'откат не меняет схему нижележащих таблиц');
+  const rollbackAlterations = [...rollback.matchAll(/alter\s+table\s+([\s\S]*?);/gi)]
+    .map(([, body]) => body.replace(/\s+/g, ' ').trim());
+  assert.deepEqual(rollbackAlterations,
+    ['public.asset_instruments_v2 drop constraint if exists asset_instruments_v2_id_provider_key'],
+    'откат снимает только адресный уникальный ключ и не меняет больше ничего в реестре инструментов');
   assert.match(rollback, /notify pgrst, 'reload schema';/i);
   assert.match(rollback, /postflight/i, 'откат содержит postflight-проверку');
   const order = VIEWS.map((name) => rollback.indexOf(`drop view if exists public.${name};`));
