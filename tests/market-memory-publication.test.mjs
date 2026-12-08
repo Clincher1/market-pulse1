@@ -22,7 +22,7 @@ import { readFile, readdir } from 'node:fs/promises';
 // публикуется и источник без строки отображения не проходит.
 
 const migration = await readFile(
-  new URL('../supabase/migrations/20261205190000_market_memory_public_v2.sql', import.meta.url),
+  new URL('../supabase/migrations/20261209090000_market_memory_public_v2.sql', import.meta.url),
   'utf8',
 );
 const rollback = await readFile(

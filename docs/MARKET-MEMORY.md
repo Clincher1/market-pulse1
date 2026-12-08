@@ -1,7 +1,7 @@
 # Market Memory v2: публичный архив исторических наблюдений
 
 Дата: 05.12.2026; редакция проверки — 08.12.2026. Контракт: `market_memory_public_v2`.
-Миграция: `supabase/migrations/20261205190000_market_memory_public_v2.sql`.
+Миграция: `supabase/migrations/20261209090000_market_memory_public_v2.sql`.
 Откат: `supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql`.
 Проверка: `scripts/pg-market-memory-v2-check.mjs` (изолированный PostgreSQL; схема Production —
 `scripts/pg-market-memory-v2-fixture.mjs`), планы на синтетическом объёме —
@@ -491,7 +491,9 @@ CHECK-констрейнт `asset_key` в фикстуре повторяет д
 > `source_id → provider` и составных ключей. Для текущей редакции планы **не
 > перемерялись**: `scripts/pg-market-memory-v2-plan.mjs` в этой редакции не
 > запускался. Таблица — историческая справка, а не подтверждение для текущей
-> редакции; PostgreSQL 17.11 в этой проверке не запускался (локально — 16.2).
+> редакции. На 17.11 выполнен только read-only preflight схемы Production
+> (`docs/MARKET-MEMORY-PRODUCTION-PLAN.md`, §3.9); сама миграция применялась лишь
+> на локальной PostgreSQL 16.2.
 
 Измерено 05.12.2026 на PostgreSQL 17.11 (`scripts/pg-market-memory-v2-plan.mjs`, три
 прогона на запрос, медиана). Синтетика: 12 × SCALE дневных рядов по 1 500 наблюдений

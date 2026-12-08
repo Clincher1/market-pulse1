@@ -23,7 +23,7 @@ function sqlOnly(text) {
     .join('\n');
 }
 
-const MIGRATION_PATH = 'supabase/migrations/20261205190000_market_memory_public_v2.sql';
+const MIGRATION_PATH = 'supabase/migrations/20261209090000_market_memory_public_v2.sql';
 const ROLLBACK_PATH = 'supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql';
 const VIEWS = [
   'market_memory_observations_v2',
@@ -201,7 +201,7 @@ test('изолированная PostgreSQL-проверка контракта 
   const harnessPath = 'scripts/pg-market-memory-v2-check.mjs';
   assert.ok(existsSync(harnessPath), harnessPath);
   const harness = readFileSync(harnessPath, 'utf8');
-  assert.match(harness, /supabase\/migrations\/20261205190000_market_memory_public_v2\.sql/);
+  assert.match(harness, /supabase\/migrations\/20261209090000_market_memory_public_v2\.sql/);
   assert.match(harness, /supabase\/sql\/2026-12-05_market_memory_public_v2_rollback\.sql/);
   assert.match(harness, /CREATE DATABASE/, 'проверка идёт в отдельной базе, а не в Production');
   assert.match(harness, /DROP DATABASE/, 'созданная база удаляется после прогона');

@@ -46,7 +46,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // (например, выгрузкой прежней ревизии файла через git show).
 const MIGRATION = process.env.MIGRATION_PATH
   ? resolve(process.env.MIGRATION_PATH)
-  : resolve(ROOT, 'supabase/migrations/20261205190000_market_memory_public_v2.sql');
+  : resolve(ROOT, 'supabase/migrations/20261209090000_market_memory_public_v2.sql');
 const HOST = process.env.PGHOST || '127.0.0.1';
 const PORT = Number(process.env.PGPORT || 54330);
 const USER = process.env.PGUSER || 'postgres';

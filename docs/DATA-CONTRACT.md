@@ -441,7 +441,7 @@ U.S. Energy Information Administration»). Это другой инструме�
 
 С 05.12.2026 публичный контракт Market Memory — не прогнозный архив, а архив
 исторических наблюдений: `market_memory_public_v2`
-(`supabase/migrations/20261205190000_market_memory_public_v2.sql`, страница `/memory`).
+(`supabase/migrations/20261209090000_market_memory_public_v2.sql`, страница `/memory`).
 Полное описание — `docs/MARKET-MEMORY.md`; здесь только связи с остальным контрактом.
 
 - Читаются только `asset_instruments_v2`, `asset_price_snapshots_v2` и

@@ -1,7 +1,7 @@
 # Market Memory v2: план применения в Production
 
 Дата: 08.12.2026. Контракт: `market_memory_public_v2`.
-Миграция: `supabase/migrations/20261205190000_market_memory_public_v2.sql`.
+Миграция: `supabase/migrations/20261209090000_market_memory_public_v2.sql`.
 Откат: `supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql`.
 Описание контракта: `docs/MARKET-MEMORY.md`.
 
@@ -50,6 +50,13 @@
    ожидаемое поведение, а не повод править ключи.
 5. Нет длинных транзакций, держащих `asset_instruments_v2`: `ALTER TABLE … ADD
    CONSTRAINT … UNIQUE` берёт `ACCESS EXCLUSIVE` и ждёт освобождения блокировки.
+6. Версия миграции новее последней применённой в Production. Supabase CLI
+   отказывается применять миграцию, чья версия сортируется раньше уже записанной
+   (`Found local migration files to be inserted before the last migration on remote
+   database`), и предлагает `--include-all`. Гвард обходится только флагом, который
+   для обычного деплоя не рекомендуется; правильное лечение — версия новее
+   последней применённой. На 09.12.2026 последняя применённая в Production —
+   `20261208081456`, поэтому файл называется `20261209090000_…`.
 
 ## 3. Preflight (только чтение)
 
@@ -123,13 +130,50 @@ select c.relname, c.relrowsecurity as rls,
  where n.nspname = 'public'
    and c.relname in ('asset_instruments_v2','asset_price_snapshots_v2','asset_price_revisions_v1');
 
--- 3.7. Кто держит блокировки. Ожидается: нет долгих транзакций.
+-- 3.7. Последняя применённая миграция. Версия нашей должна быть больше.
+select version, name
+  from supabase_migrations.schema_migrations
+ order by version desc
+ limit 1;
+
+-- 3.8. Кто держит блокировки. Ожидается: нет долгих транзакций.
 select pid, state, wait_event_type, now() - xact_start as xact_age, left(query, 80) as query
   from pg_stat_activity
  where datname = current_database() and pid <> pg_backend_pid()
    and state <> 'idle'
  order by xact_start;
 ```
+
+### 3.9. Preflight выполнен на Production 09.12.2026 (только чтение)
+
+Запросы выше прогнаны на проекте `hekzplfftannlzwvgwwm` («Market Pulse»).
+Ничего не изменялось: выполнялись только `select`.
+
+| Проверка | Результат |
+| --- | --- |
+| Сервер | PostgreSQL **17.11**, роль `postgres`, база `postgres` |
+| 3.2 обязательные колонки | **0 отсутствующих** — все 27 колонок на месте |
+| 3.3 коллизии имён | все шесть объектов `null`; ни одного из трёх ограничений нет |
+| 3.4 ряд ECB | `eurusd_ecb_daily` / `ECB` / `is_primary = true` / `enabled = true` / `usd_per_eur` / `daily` |
+| 3.5 объём архива | **279** завершённых наблюдений, 2025-11-04 … 2026-12-08 |
+| 3.6 закрытость таблиц | `rls = true`, `anon`/`authenticated` без `select` и `insert`, `service_role` с `select` — у всех трёх таблиц |
+| 3.7 версия | последняя применённая — `20261208081456`; наша версия после переименования выше |
+| 3.8 блокировки | активных транзакций нет |
+
+Расхождение, найденное preflight'ом и исправленное: файл миграции назывался
+`20261205190000_…`, то есть сортировался **раньше** уже применённых миграций от
+07–08.12. `supabase db push` в таком состоянии отказывается работать, а обход через
+`--include-all` меняет порядок применения. Файл переименован в
+`20261209090000_market_memory_public_v2.sql` (содержимое не изменилось); ссылки в
+коде, тестах и документации обновлены. Файл отката `supabase/sql/2026-12-05_…` — не
+миграция, порядок для него не важен.
+
+Наблюдение на будущее: подписи провайдеров в Production отличаются от тех, что
+записаны в старых seed-миграциях (`eia_brent_rbrte_d.provider = 'eia'`,
+`gold_api_* .provider = 'gold-api'`, а не `EIA`/`gold-api.com`; `eurusd_ecb_daily`
+совпадает — `ECB`). Для текущего allowlist это неважно, но при расширении allowlist
+строку отображения нужно брать из фактического значения `provider` в базе, а не из
+исторических seed-файлов.
 
 ## 4. Применение (требует отдельного разрешения владельца)
 
@@ -147,7 +191,7 @@ supabase db push
 
 # 4.3. Вариант B — psql, одной транзакцией (файл сам содержит begin … commit).
 PGOPTIONS='-c lock_timeout=5s -c statement_timeout=120s' \
-  psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261205190000_market_memory_public_v2.sql
+  psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261209090000_market_memory_public_v2.sql
 ```
 
 `lock_timeout` ограничивает ожидание `ACCESS EXCLUSIVE` на `asset_instruments_v2`:
@@ -269,8 +313,9 @@ select (select count(*) from public.asset_price_snapshots_v2)  as snapshots,
 
 | Пункт | Статус | Причина |
 | --- | --- | --- |
-| PostgreSQL 17.11 | **NOT VERIFIED** | Локально доступен только 16.2; поведение ключей, представлений и прав проверено на 16.2 |
-| Supabase-кластер (реальные роли, PostgREST, пул соединений) | **NOT VERIFIED** | Нет доступа к Production; проверка шла на схеме-двойнике `scripts/pg-market-memory-v2-fixture.mjs` с ролями `anon`/`authenticated`/`service_role` |
+| Применение миграции на PostgreSQL 17.11 | **NOT VERIFIED** | На 17.11 выполнен только read-only preflight схемы (§3.9); само применение, откат и повторное применение проверены на 16.2 |
+| Supabase-кластер: PostgREST, пул соединений, поведение под нагрузкой | **NOT VERIFIED** | Read-only preflight на реальном проекте выполнен (§3.9), но применение миграции и вызовы `/rest/v1/...` в Production не выполнялись |
+| Реальные роли и grants | **PASS (read-only)** | `has_table_privilege` на 17.11: базовые таблицы закрыты для `anon`/`authenticated`, `service_role` читает |
 | Реальные объёмы и планы запросов | **NOT VERIFIED** | Измерения 05.12.2026 (PostgreSQL 17.11) сделаны на прежней редакции; в текущей редакции `pg-market-memory-v2-plan.mjs` не прогонялся |
 | Соответствие реальной Production-схемы фикстуре | **NOT VERIFIED** | Проверяется preflight §3.2 на месте; расхождение сделает применение громко неуспешным, а не тихо неправильным |
 | Живая страница `/memory` против Production | **NOT VERIFIED** | Требует применённой миграции и деплоя; локально проверены сборка (`dist/memory.html`) и состояния интерфейса на подменённом клиенте |

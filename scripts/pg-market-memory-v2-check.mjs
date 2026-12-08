@@ -1,5 +1,5 @@
 // Изолированная проверка PostgreSQL контракта market_memory_public_v2
-// (supabase/migrations/20261205190000_market_memory_public_v2.sql).
+// (supabase/migrations/20261209090000_market_memory_public_v2.sql).
 //
 // Проверка идёт на точной схеме Production затронутых таблиц (включая
 // asset_key-check с silver/platinum/palladium, частичные уникальные индексы,
@@ -48,7 +48,7 @@ const require = createRequire(import.meta.url);
 const pg = require(process.env.PG_MODULE_PATH || 'pg');
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const MIGRATION = resolve(ROOT, 'supabase/migrations/20261205190000_market_memory_public_v2.sql');
+const MIGRATION = resolve(ROOT, 'supabase/migrations/20261209090000_market_memory_public_v2.sql');
 const ROLLBACK = resolve(ROOT, 'supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql');
 const HOST = process.env.PGHOST || '127.0.0.1';
 const PORT = Number(process.env.PGPORT || 54329);
