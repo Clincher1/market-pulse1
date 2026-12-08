@@ -122,6 +122,13 @@ _Проверка 08.12.2026, только чтение; решение по с�
 
 ## 5. Что в PR #250 завышено и как это исправлено
 
+Патч `us-treasury-250-registry.patch` теперь применяется **после** `git merge origin/main` в ветке
+`cost-of-money` (10 файлов: реестр, `treasuryYieldCurve.js`, `CostOfMoney.tsx`, `slots.ts`, `App.tsx`,
+`sourceLicenses.ts`, документы 01/02/05 и одна проверка в `tests/cost-of-money-api.test.mjs`).
+Проверено 08.12.2026 в чистом клоне: слияние main прошло без конфликтов, после правок `npm test` — 879/879,
+`eslint` и `tsc` чистые.
+
+
 В PR #250 (ветка `cost-of-money`, голова `2d2c763`) утверждения опережают доказательства. Патч
 `us-treasury-250-registry.patch` приводит их к решению `NOT VERIFIED`:
 
