@@ -1,6 +1,10 @@
 name: Encrypted backup recovery regression
 
 on:
+  # Еженедельная репетиция восстановления: механизм проверяется не только
+  # тогда, когда кто-то тронул файлы бэкапа.
+  schedule:
+    - cron: '0 4 * * 1'
   push:
     branches: [main]
     paths: ['scripts/*backup*', 'tests/backup-*', '.github/workflows/backup-*.yml', 'config/backup-recipient.pem']
@@ -40,16 +44,46 @@ jobs:
         run: |
           node --test tests/backup-envelope.test.mjs tests/backup-safety.test.mjs
           python tests/backup-diagnostics.py
+      - name: Throwaway recovery key pair (never the production recipient)
+        run: |
+          node -e "const {generateKeyPairSync}=require('node:crypto');const {writeFileSync}=require('node:fs');const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:3072,publicKeyEncoding:{type:'spki',format:'pem'},privateKeyEncoding:{type:'pkcs8',format:'pem'}});writeFileSync(process.env.RUNNER_TEMP+'/fixture-recipient.pem',publicKey);writeFileSync(process.env.RUNNER_TEMP+'/fixture-private.pem',privateKey,{mode:0o600});"
+
       - name: Restore actual synthetic PostgreSQL dump (NO production credentials)
         env:
           BACKUP_FIXTURE_ADMIN_URL: postgresql://postgres:fixture-only@127.0.0.1:5432/postgres
           SUPABASE_DB_URL: postgresql://postgres:fixture-only@127.0.0.1:5432/market_pulse_source
           BACKUP_RESTORE_URL: postgresql://postgres:fixture-only@127.0.0.1:5432/market_pulse_restore
           BACKUP_FIXTURE: '1'
+          BACKUP_RECIPIENT: ${{ runner.temp }}/fixture-recipient.pem
           BACKUP_OUTPUT: ${{ runner.temp }}/fixture-encrypted
         run: |
           python tests/backup-fixture.py
           python scripts/history-backup.py
+      - name: Recreate the disposable database for the artifact drill
+        run: |
+          python - <<'PY'
+          import psycopg
+          with psycopg.connect('postgresql://postgres:fixture-only@127.0.0.1:5432/postgres', autocommit=True) as admin:
+              admin.execute('DROP DATABASE IF EXISTS market_pulse_restore WITH (FORCE)')
+              admin.execute('CREATE DATABASE market_pulse_restore')
+          PY
+
+      - name: Recovery drill — open the sealed artifact, restore, compare fingerprints
+        env:
+          BACKUP_RESTORE_URL: postgresql://postgres:fixture-only@127.0.0.1:5432/market_pulse_restore
+          BACKUP_PRIVATE_KEY: ${{ runner.temp }}/fixture-private.pem
+          BACKUP_PG_IMAGE: postgres:17
+        run: |
+          # Без pipefail `python ... | tee` вернул бы успех tee даже при падении
+          # drill — ровно та тихая зелень, из-за которой снимок умирал шесть дней.
+          set -o pipefail
+          artifact=$(ls "$RUNNER_TEMP"/fixture-encrypted/*.mpbackup | head -1)
+          python scripts/history-backup.py --verify-artifact "$artifact" | tee "$RUNNER_TEMP/drill.json"
+          echo "### Восстановление из запечатанного артефакта" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/drill.json" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Remove synthetic encrypted files
         if: always()
-        run: rm -rf -- "$RUNNER_TEMP/fixture-encrypted"
+        run: rm -rf -- "$RUNNER_TEMP/fixture-encrypted" "$RUNNER_TEMP/fixture-private.pem"
