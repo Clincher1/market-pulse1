@@ -1,0 +1,142 @@
+--- a/src/data/sourceLicenses.json
++++ b/src/data/sourceLicenses.json
+@@ -217,21 +217,22 @@
+       "id": "us-treasury",
+       "publisher": "U.S. Department of the Treasury (Казначейство США)",
+       "usage": "primary",
+-      "takes": "Стоимость денег: дневная кривая доходности Казначейства США (par yield, CMT) по 14 срокам — доходности, изменение к предыдущему наблюдению в базисных пунктах, спреды 10Y−2Y, 10Y−3M, 30Y−10Y и линия 10Y (слот 38). Запрашивает серверная функция Vercel api/cost-of-money.js, не писатель цен.",
+-      "status": "warning",
+-      "basis": "public-text",
+-      "termsUrl": "https://fiscaldata.treasury.gov/api-documentation/",
++      "takes": "Не используется (кандидат): дневная кривая доходности Казначейства США (par yield, CMT) по 14 срокам — доходности, изменение в базисных пунктах, спреды 10Y−2Y, 10Y−3M, 30Y−10Y, линия 10Y. Показ не включён: разрешения нет.",
++      "status": "not-verified",
++      "basis": "none",
++      "termsUrl": "https://home.treasury.gov/subfooter/site-policies-and-notices",
+       "dataUrl": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives/par-yield-curve-rates-2026.xml",
+-      "checkedOn": "2026-12-07",
+-      "checkedHow": "07.12.2026 прочитаны напрямую: раздел «License and Authorization» документации Fiscal Data (fiscaldata.treasury.gov/api-documentation/) и 17 U.S.C. § 105(a) на copyright.gov. Оба адреса данных проверены живьём: годовой XML издателя (запись за 04.12.2026 обновлена 2026-12-04T20:44:48Z) и current.json (published_at 2026-12-04T20:46:57Z). Страница политик сайта и страница ряда на home.treasury.gov из песочницы не открываются.",
+-      "quote": "The U.S. Department of the Treasury, Bureau of the Fiscal Service is committed to providing open data as part of its mission to promote the financial integrity and operational efficiency of the federal government. The data is offered free, without restriction, and available to copy, adapt, redistribute, or otherwise use for non-commercial or commercial purposes.",
+-      "quoteLang": "en",
+-      "secondQuote": "17 U.S.C. § 105(a): «Copyright protection under this title is not available for any work of the United States Government, but the United States Government is not precluded from receiving and holding copyrights transferred to it by assignment, bequest, or otherwise.» Кривую считает и публикует само Казначейство — работа правительства США, выполненная сотрудником в рамках служебных обязанностей (определение § 101).",
+-      "caveat": "Заявление Казначейства относится к данным Fiscal Data (Бюро фискальной службы); сама кривая публикуется на home.treasury.gov без отдельной лицензионной пометки, а § 105 — норма закона, а не разрешение правообладателя. Поэтому WARNING, а не PASS: основание двойное (заявление ведомства об открытых данных + закон), но дословной строчки на странице ряда нет.",
+-      "acceptedRisk": "Небольшой некоммерческий сайт с видимой подписью «Source: U.S. Department of the Treasury», датой наблюдения и ссылкой на страницу ряда. Данные правительства США не охраняются авторским правом (§ 105), сторонних прав на кривую издатель не заявляет; риск оценён как низкий.",
++      "checkedOn": "2026-12-08",
++      "checkedHow": "08.12.2026 прочитаны целиком: перечень политик сайта home.treasury.gov (/subfooter/site-policies-and-notices) — 24 пункта, условий переиспользования контента нет ни одного; политика конфиденциальности (только Legal Disclaimers: Endorsements и Warranties); страница ленты /treasury-daily-interest-rate-xml-feed и Developer Notice (лента — документированный API для разработчиков, без ключа, лимиты не опубликованы); документация Fiscal Data (её заявление об открытых данных относится к наборам Fiscal Data — кривой доходности среди 56 наборов нет, /datasets/interest-rate-statistics/ редиректит на главную); 17 U.S.C. § 105(a) на copyright.gov; Terms & Conditions TreasuryDirect (31 U.S.C. § 333). Живьём 08.12.2026: current.json — published_at 2026-12-07T21:50:24Z, 10Y 5,01 %; страница ряда показывает те же 5,01 % за 12/07/2026.",
++      "quote": "17 U.S.C. § 105(a): «Copyright protection under this title is not available for any work of the United States Government, but the United States Government is not precluded from receiving and holding copyrights transferred to it by assignment, bequest, or otherwise.» (https://www.copyright.gov/title17/92chap1.html#105)",
++      "quoteLang": "en",
++      "secondQuote": "TreasuryDirect Terms & Conditions (сайты Бюро фискальной службы): «Government works generally cannot be copyrighted, though we request that we be given appropriate credit. Section 31 U.S.C. § 333 prohibits the use of names, terms, symbols, and stationery of the Department of the Treasury, as well as any colorable imitations of these items in a way that gives the false impression that Treasury is involved in their use.»",
++      "relatedQuote": "Заявление Fiscal Data (другой сайт и другие наборы — кривой доходности в их индексе нет): «The data is offered free, without restriction, and available to copy, adapt, redistribute, or otherwise use for non-commercial or commercial purposes.» На этот набор не распространяется; приведено, чтобы было видно, откуда взялось прежнее основание.",
++      "caveat": "NOT VERIFIED — пять разных вещей, которые нельзя смешивать: (1) § 105(a) — отсутствие федеральной авторской охраны у произведений правительства США; это закон, а не разрешение правообладателя, и он не решает вопрос о правах третьих лиц; (2) лицензия Fiscal Data относится к конкретным наборам Fiscal Data (кривой доходности среди них нет), а не ко всем данным Казначейства; (3) кривая публикуется на home.treasury.gov как публичная лента с документированным API, но условий переиспользования на сайте нет вообще; (4) права на сторонние компоненты данных (индикативные котировки, по которым строится кривая) не установлены — издатель их не называет; (5) письменного подтверждения Казначейства для нашего сценария нет. Отсутствие запрета разрешением не считается.",
++      "acceptedRisk": "Показ не включается: правило реестра требует текста разрешения либо письменного разрешения правообладателя — ни того, ни другого нет. Если показ включат до ответа Казначейства, риск: отсутствие разрешения при неустановленных правах на котировки, из которых строится кривая.",
+       "attribution": "Source: U.S. Department of the Treasury — Daily Treasury Par Yield Curve Rates",
+-      "attributionUrl": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve&field_tdr_date_value=2026",
+-      "todo": "Владелец открывает в браузере страницу политик сайта Казначейства (home.treasury.gov → About → Website policies) и страницу ряда, сохраняет дословную цитату в docs/source-research/ — после этого строка переводится в PASS. Письмо в Казначейство не требуется: ведомство само заявляет данные открытыми."
++      "attributionUrl": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve",
++      "todo": "Письмо в Казначейство через https://home.treasury.gov/utility/contact (черновик: docs/source-research/us-treasury-permission-inquiry-draft.md, досье: docs/source-research/us-treasury-terms-2026-12-08.md). PASS — только после утвердительного ответа (basis private-permission)."
+     },
+     {
+       "id": "world-bank",
+--- a/api/_shared/treasuryYieldCurve.js
++++ b/api/_shared/treasuryYieldCurve.js
+@@ -6,9 +6,12 @@
+  * считает и публикует само Казначейство каждый рабочий день около 15:45 по
+  * Нью-Йорку (около 20:45 UTC): это первоисточник, а не пересказ. Данные —
+  * работа правительства США (17 U.S.C. § 105: авторское право на них не
+- * распространяется), Казначейство заявляет свои данные открытыми для любого
+- * использования; сайт показывает подпись «Source: U.S. Department of the
+- * Treasury» и дату наблюдения у каждого числа.
++ * распространяется). Отдельных условий переиспользования Казначейство для этой
++ * ленты не публикует: перечень политик сайта таких условий не содержит, а
++ * заявление Fiscal Data относится к другим наборам. Поэтому основание строки
++ * реестра — закон, а не разрешение издателя, и статус источника - not-verified:
++ * без письменного ответа Казначейства показ не включается. Сайт показывает
++ * подпись «Source: U.S. Department of the Treasury» и дату наблюдения у числа.
+  *
+  * Два адреса одного издателя (проверены живьём 07.12.2026):
+  *   1. Годовой архив в Atom/XML — история за год, по одной <entry> на день:
+@@ -43,7 +46,9 @@
+ /** Страница ряда для человека: таблица за год и описание методики. */
+ export const TREASURY_DATASET_URL =
+   'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve&field_tdr_date_value=2026';
+-export const TREASURY_LICENCE_URL = 'https://fiscaldata.treasury.gov/api-documentation/';
++/** Лицензионных условий для этой ленты Казначейство не публикует: ссылка ведёт на основание — закон.
++ *  Заявление Fiscal Data (fiscaldata.treasury.gov/api-documentation/) к этому набору не относится. */
++export const TREASURY_LICENCE_URL = 'https://www.copyright.gov/title17/92chap1.html#105';
+ export const TREASURY_LAW_URL = 'https://www.copyright.gov/title17/92chap1.html#105';
+ export const TREASURY_CURRENT_JSON_URL =
+   'https://home.treasury.gov/api/rates/daily_treasury_yield_curve/current.json';
+--- a/src/components/CostOfMoney.tsx
++++ b/src/components/CostOfMoney.tsx
+@@ -287,7 +287,9 @@
+           </a>
+         </div>
+         <p className="mt-[var(--space-1)]">
+-          Правообладатель — правительство США: данные не охраняются авторским правом (17 U.S.C. § 105), Казначейство публикует их как открытые.
++          Правообладатель — правительство США: данные не охраняются авторским правом (17 U.S.C. § 105).
++          Отдельных условий переиспользования Казначейство для этой ленты не публикует; подпись рядом —
++          указание источника, а не знак одобрения. Сайт не связан с Казначейством и им не одобрен.
+           Сайт показывает числа издателя без сглаживания; источник один, замены нет.
+         </p>
+       </div>
+--- a/Источники API/01-Разрешённые-источники.md
++++ b/Источники API/01-Разрешённые-источники.md
+@@ -11,7 +11,7 @@
+ | Банк России — cbr.ru | `cbr` | официальные курсы USD/RUB, EUR/RUB, CNY/RUB; ключевая ставка; RUONIA; международные резервы; инфляция (публикация ЦБ по данным Росстата); курс — множитель для «золота в рублях» | текст разрешает | не нужен | ежедневно по рабочим дням; резервы — еженедельно; инфляция — ежемесячно; очередь 2 запроса | «Банк России» + ссылка на страницу, с которой взято число | 06.12.2026 |
+ | Европейский центральный банк — ecb.europa.eu | `ecb` | справочный курс USD/EUR (euro foreign exchange reference rates) | текст разрешает | не нужен | 24 запроса/сутки, интервал ≥ 120 мин; публикация ~16:00 CET по рабочим дням | «Источник: ЕЦБ»; изменение в % — «рассчитано на основе данных ЕЦБ» | 06.12.2026 |
+ | Frankfurter — frankfurter.dev | `frankfurter` | транспорт к курсам ЕЦБ: те же числа, что публикует ЕЦБ, только с фильтром `providers=ecb` | текст разрешает | не нужен | 24 запроса/сутки, интервал ≥ 120 мин | «Источник: ЕЦБ (транспорт — Frankfurter)» | 06.12.2026 |
+-| Казначейство США — home.treasury.gov | `us-treasury` | кривая доходности (par yield, CMT) по 14 срокам, изменения в б.п., спреды 10Y−2Y, 10Y−3M, 30Y−10Y, линия 10Y (слот 38, «Стоимость денег») | разрешение с оговоркой | не нужен | серверная функция Vercel: 2–3 запроса за прогон, кэш на краю CDN 15 минут; публикация в рабочий день около 15:45 America/New_York (≈20:45 UTC) | «Source: U.S. Department of the Treasury» + ссылка на страницу ряда, дата и время публикации | 07.12.2026 |
++| Казначейство США — home.treasury.gov | `us-treasury` | кривая доходности (par yield, CMT) по 14 срокам, изменения в б.п., спреды 10Y−2Y, 10Y−3M, 30Y−10Y, линия 10Y (слот 38, «Стоимость денег») — **показ не включён: разрешения нет** | не подтверждено | не нужен | серверная функция Vercel: 2–3 запроса за прогон, кэш на краю CDN 15 минут; публикация в рабочий день около 15:45 America/New_York (≈20:45 UTC) | «Source: U.S. Department of the Treasury» + ссылка на страницу ряда, дата и время публикации | 07.12.2026 |
+ | U.S. Energy Information Administration — eia.gov | `eia` | Brent, спот — дневной ряд RBRTE.D «Europe Brent Spot Price FOB» (слот 37) | разрешение с оговоркой | `EIA_API_KEY` (сервер) | 60 запросов/сутки, интервал ≥ 240 мин; публикация отстаёт от даты наблюдения на ~6 суток | «Source: U.S. Energy Information Administration (месяц и год публикации)» + ссылка на страницу ряда | 06.12.2026 |
+ | Kraken — kraken.com | `kraken` | BTC/USD, спот: последняя сделка и дневные свечи (слот 3) | разрешение с оговоркой | не нужен (публичные эндпоинты) | 300 запросов/сутки, интервал ≥ 5 мин | «Данные: Kraken» | 06.12.2026 |
+ | gold-api.com | `gold-api` | серебро, платина, палладий — спот XAG/XPT/XPD (слоты 34–36); золото — когда ключ GoldPrice.dev не настроен | разрешение с оговоркой | не нужен | 1200 запросов/сутки, интервал ≥ 5 мин | «gold-api.com» | 06.12.2026 |
+@@ -58,21 +58,27 @@
+   государственный продукт, но предупреждает о материалах, лицензированных частными компаниями.
+   Это спот, а не фьючерс BZ=F: другой инструмент, подпись честная.
+ 
+-### Казначейство США — `us-treasury` — разрешение с оговоркой
+-- Заявление ведомства (раздел «License and Authorization», документация Fiscal Data):
+-  https://fiscaldata.treasury.gov/api-documentation/
+-- «The U.S. Department of the Treasury, Bureau of the Fiscal Service is committed to providing open
+-  data as part of its mission to promote the financial integrity and operational efficiency of the
+-  federal government. The data is offered free, without restriction, and available to copy, adapt,
+-  redistribute, or otherwise use for non-commercial or commercial purposes.»
+-- Закон: 17 U.S.C. § 105(a) — «Copyright protection under this title is not available for any work
+-  of the United States Government …» (https://www.copyright.gov/title17/92chap1.html#105).
++### Казначейство США — `us-treasury` — не подтверждено
++- Статус: **не подтверждено**. Дословного разрешения на переиспользование у Казначейства нет ни
++  на странице ряда, ни в перечне политик сайта (https://home.treasury.gov/subfooter/site-policies-and-notices,
++  24 пункта, раздела о правах нет), ни в политике конфиденциальности.
++- Закон, а не разрешение: 17 U.S.C. § 105(a) — «Copyright protection under this title is not available for
++  any work of the United States Government, but the United States Government is not precluded from
++  receiving and holding copyrights transferred to it by assignment, bequest, or otherwise.»
++  (https://www.copyright.gov/title17/92chap1.html#105) — снимает вопрос об охране, но не является
++  разрешением правообладателя и не закрывает права третьих лиц.
++- Не про эти данные: заявление Fiscal Data (раздел «License and Authorization»,
++  https://fiscaldata.treasury.gov/api-documentation/) относится к наборам Fiscal Data — кривой
++  доходности среди них нет; основанием строки не является.
++- Ограничение оформления: 31 U.S.C. § 333 (Terms & Conditions, https://www.treasurydirect.gov/terms.htm) —
++  без печати и логотипа Treasury, с оговоркой об отсутствии связи и одобрения.
++- Путь вперёд: письмо в Казначейство (`docs/source-research/us-treasury-permission-inquiry-draft.md`),
++  досье (`docs/source-research/us-treasury-terms-2026-12-08.md`).
+ - Данные: годовой XML издателя (запись за день, обновляется в день публикации) и current.json:
+   https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives/par-yield-curve-rates-2026.xml
+   https://home.treasury.gov/api/rates/daily_treasury_yield_curve/current.json
+-- Оговорка: заявление относится к данным Fiscal Data, кривая публикуется на home.treasury.gov без
+-  отдельной пометки, а § 105 — закон, а не разрешение правообладателя. Поэтому «разрешение с
+-  оговоркой», а не «текст разрешает»; шаг до PASS — в 05, строка 6. Кривая — не цены облигаций и не
++- Почему не «разрешение с оговоркой»: любая «оговорка» здесь превращается в утверждение, что
++  разрешение есть. Его нет; показ не включается до ответа Казначейства (вопрос — 05, строка 6). Кривая — не цены облигаций и не
+   чужой ряд (ФРС, FRED, площадки): издатель один, замены нет.
+ 
+ ### Kraken — `kraken` — разрешение с оговоркой
+--- a/Источники API/05-Открытые-вопросы.md
++++ b/Источники API/05-Открытые-вопросы.md
+@@ -11,7 +11,7 @@
+ | 3 | `kraken` | нужно ли разрешение для некоммерческого показа; хранение, графики, расчёт изменений текстом не упомянуты | письмо на marketdata@kraken.com (показ с атрибуцией, хранение истории, графики, расчёт изменений, архив) | владелец | отправлено ранее, ответа нет |
+ | 4 | `cbr` | п. 3 «О сайте»: уведомить Пресс-службу о ссылках на cbr.ru как элементе содержательной структуры сайта | отправить уведомление; после ответа убрать `todo` из строки | владелец | `docs/source-research/cbr-press-service-notification-draft.md` |
+ | 5 | `gold-api` | письменное разрешение владельца сервиса есть у владельца проекта, но его нет в репозитории; первичные поставщики не названы | сохранить письмо в `docs/source-research/` без персональных данных | владелец | — |
+-| 6 | `us-treasury` | подключён 07.12.2026 (слот 38, «Стоимость денег») со статусом «разрешение с оговоркой»: заявление об открытых данных относится к Fiscal Data, на странице ряда пометки нет | открыть Website policies на home.treasury.gov и страницу ряда, сохранить цитату в `docs/source-research/` → статус PASS; заодно проверить, что ссылка «Открыть источник» (TextView) открывается | владелец или агент с браузером | — |
++| 6 | `us-treasury` | 08.12.2026 проверено: разрешения на переиспользование нет ни на одной странице Казначейства — перечень политик сайта (24 пункта) условий не содержит, в политике конфиденциальности только Endorsements и Warranties; заявление Fiscal Data относится к другим наборам; § 105 — закон, а не разрешение; сторонние компоненты (котировки, по которым строится кривая) издатель не оговаривает. Статус слотa 38 — не подтверждено, показ не включён | письмо в Казначейство через https://home.treasury.gov/utility/contact: показ, хранение и история, графики, производные показатели, автоматическое получение, права третьих лиц, подпись (черновик — `docs/source-research/us-treasury-permission-inquiry-draft.md`) | владелец | `docs/source-research/us-treasury-terms-2026-12-08.md` |
+ | 7 | `world-bank` | в реестре пересказ условий (CC BY 4.0), не цитата | снять дословную цитату с https://data.worldbank.org/summary-terms-of-use | агент | — |
+ | 8 | `bis` | лицензия закрыта, но API не прогонялся живьём | один запрос к SDMX API, разбор ответа, строка ряда при подключении | агент | — |
+ | 9 | `eia` | первичный поставщик ряда Brent — Thomson Reuters; EIA публикует ряд как государственный продукт | принято как риск; пересмотр при любом изменении страницы ряда («Data Source») | — | — |
