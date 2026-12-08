@@ -7,6 +7,7 @@
 `scripts/pg-market-memory-v2-fixture.mjs`), планы на синтетическом объёме —
 `scripts/pg-market-memory-v2-plan.mjs`.
 Страница: `/memory` → `src/components/MarketMemory.tsx` → `src/data/liveMarketMemory.ts`.
+План применения в Production (не применён): `docs/MARKET-MEMORY-PRODUCTION-PLAN.md`.
 
 ## 1. Назначение
 
