@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedOn": "2026-12-07",
+  "updatedOn": "2026-12-08",
   "policy": {
     "nonCommercial": "Сайт некоммерческий: без рекламы, платных функций и продажи данных. Это условие строк «Банк России», «Kraken» и «Мосбиржа».",
     "rules": [
@@ -217,19 +217,21 @@
       "id": "us-treasury",
       "publisher": "U.S. Department of the Treasury",
       "usage": "candidate",
-      "takes": "Кандидат: дневная кривая доходности (par yield curve), 10 лет и спред 2Y–10Y. Сейчас не используется.",
+      "takes": "Не используется (кандидат): дневная кривая доходности Казначейства США (par yield, CMT) по 14 срокам — доходности, изменение в базисных пунктах, спреды 10Y−2Y, 10Y−3M, 30Y−10Y, линия 10Y. До подключения нужно письменное подтверждение Казначейства для нашего сценария показа.",
       "status": "not-verified",
       "basis": "none",
-      "termsUrl": "https://home.treasury.gov/about/general-policies",
+      "termsUrl": "https://home.treasury.gov/subfooter/site-policies-and-notices",
       "dataUrl": "https://home.treasury.gov/api/rates/daily_treasury_yield_curve/current.json",
-      "checkedOn": "2026-12-07",
-      "checkedHow": "07.12.2026 эндпоинт current.json проверен живьём (10 Yr 5,01 % на 04.12.2026; старый XML-фид с 01.12.2026 отдаёт 404). Лицензионного текста на странице ленты нет; страница политик сайта из песочницы не открылась.",
-      "quote": "17 U.S.C. § 105: «Copyright protection under this title is not available for any work of the United States Government». Это закон, а не текст правообладателя; строку реестра он не закрывает.",
+      "checkedOn": "2026-12-08",
+      "checkedHow": "08.12.2026 прочитаны целиком: перечень политик сайта home.treasury.gov (/subfooter/site-policies-and-notices) — 24 пункта, условий переиспользования контента нет ни одного; политика конфиденциальности (только Legal Disclaimers: Endorsements и Warranties); страница ленты /treasury-daily-interest-rate-xml-feed и Developer Notice (лента — документированный API для разработчиков, без ключа, лимиты не опубликованы); документация Fiscal Data (её заявление об открытых данных относится к наборам Fiscal Data — кривой доходности среди 56 наборов нет, /datasets/interest-rate-statistics/ редиректит на главную); 17 U.S.C. § 105(a) на copyright.gov; Terms & Conditions TreasuryDirect (31 U.S.C. § 333). Живьём 08.12.2026: current.json — published_at 2026-12-07T21:50:24Z, 10Y 5,01 %; страница ряда показывает те же 5,01 % за 12/07/2026.",
+      "quote": "17 U.S.C. § 105(a): «Copyright protection under this title is not available for any work of the United States Government, but the United States Government is not precluded from receiving and holding copyrights transferred to it by assignment, bequest, or otherwise.» (https://www.copyright.gov/title17/92chap1.html#105)",
       "quoteLang": "en",
-      "acceptedRisk": "Не используется. До подключения — получить текст политики сайта Treasury.",
+      "secondQuote": "Fiscal Data, раздел «License and Authorization» (относится к наборам Fiscal Data, а не ко всем данным Казначейства): «The data is offered free, without restriction, and available to copy, adapt, redistribute, or otherwise use for non-commercial or commercial purposes.» (https://fiscaldata.treasury.gov/api-documentation/)",
+      "constraints": "31 U.S.C. § 333, Terms & Conditions TreasuryDirect: «…prohibits the use of names, terms, symbols, and stationery of the Department of the Treasury, as well as any colorable imitations of these items in a way that gives the false impression that Treasury is involved in their use.» — требование к оформлению: без печати и логотипа Treasury, с оговоркой об отсутствии связи и одобрения.",
+      "acceptedRisk": "Не используется: показ не включён. Правило реестра требует текста разрешения либо письменного разрешения правообладателя — ни того, ни другого нет, поэтому включать показ до ответа Казначейства нельзя.",
       "attribution": "Source: U.S. Department of the Treasury",
-      "attributionUrl": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView",
-      "todo": "Открыть в браузере раздел Website policies на home.treasury.gov и сохранить цитату в docs/source-research/."
+      "attributionUrl": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve",
+      "todo": "Письмо в Казначейство через https://home.treasury.gov/utility/contact (черновик: docs/source-research/us-treasury-permission-inquiry-draft.md, досье: docs/source-research/us-treasury-terms-2026-12-08.md). После утвердительного ответа — status pass, basis private-permission, письмо в docs/source-research/."
     },
     {
       "id": "world-bank",
