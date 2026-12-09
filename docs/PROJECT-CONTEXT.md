@@ -39,10 +39,13 @@ themselves proof of a single event.
 - **Daily brief and image** (`src/components/DailyBrief.tsx`, `api/brief-image.js`): values
   and comparisons from market series/snapshots, not news sentiment or an inferred causal
   narrative.
-- **Market memory** (`src/components/MarketMemory.tsx`): archived forecast records and their
-  price-series outcomes only. Event classifications, event outcomes and historical analogue
-  groups are not loaded into this public view. The archive is not a current signal and does not
-  prove a news-to-price cause.
+- **Market memory** (`src/components/MarketMemory.tsx`): the public archive of historical
+  market observations (`market_memory_public_v2`, page `/memory`, see `docs/MARKET-MEMORY.md`).
+  It shows dated observations with instrument, instrument type, source, unit, observation
+  time and retrieval time, plus returns computed from the same series and labelled as
+  calculations. Forecast records, event classifications, event outcomes, historical analogue
+  groups and news-tension data stay withdrawn from public access and are not loaded here.
+  The archive is not a current signal and proves no news-to-price cause.
 - **Methodology and system status** (`src/components/AnalyticsGuide.tsx`,
   `src/components/SystemStatus.tsx`): explain the displayed data and the public data checks.
   Internal historical checks can remain in server history without being presented as product

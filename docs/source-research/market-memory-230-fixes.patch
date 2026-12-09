@@ -1,0 +1,1493 @@
+Market Memory #230: исправления по итогам разбора (правило публикации).
+Состояние на 08.12.2026.
+
+Этот файл — не самостоятельный патч к main, а перенос исправлений в ветку PR #230.
+Ветка PR живёт в другом рабочем контуре, поэтому патч подготовлен здесь и проверен
+целиком на чистом клоне.
+
+Базовое состояние, на которое патч применяется
+----------------------------------------------
+  PR #230 head:  e8209c3d21903715bbfa04ce418078c56f79107a
+  origin/main:   09370ae (на момент проверки; позже main менялся только снапшотом)
+
+Патч НЕ применяется к e8209c3 напрямую: ветка PR конфликтует с main в четырёх файлах.
+Сначала слияние, потом патч.
+
+Порядок применения
+------------------
+  1) git fetch origin && git checkout arena/5d5321b4-market-pulse1
+  2) git merge origin/main
+     -> конфликты: docs/DATA-CONTRACT.md, src/components/Footer.tsx,
+        src/components/MarketMemory.tsx — берём версию PR (она переписывает эти файлы);
+        tests/archive-outcome-stats.test.mjs — modify/delete: файл удаляем,
+        он проверяет normalizeStats() из v1, которого в PR больше нет
+  3) git checkout --ours -- docs/DATA-CONTRACT.md src/components/Footer.tsx src/components/MarketMemory.tsx
+     git rm -f tests/archive-outcome-stats.test.mjs
+     git add -A && git commit --no-edit
+  4) git apply docs/source-research/market-memory-230-fixes.patch
+     (sha256 87e55ffc2f572746d917a56cd54374b48859fe4d5aff3605a2dcf84e482a29c9)
+  5) npm ci && npm test                       -> ожидается 897/897
+     npx eslint . && npx tsc --noEmit -p tsconfig.app.json
+  6) SQL-проверка на одноразовой базе:
+     PG_MODULE_PATH=<путь к node_modules/pg> node scripts/pg-market-memory-v2-check.mjs
+                                                -> ожидается 69/69
+  7) git commit -am "Market Memory: правило публикации, фикстуры, направление пары" && git push
+
+Что меняет патч (12 файлов, +649/-209)
+---------------------------------------
+  * supabase/migrations/20261205190000_market_memory_public_v2.sql
+      - новая таблица market_memory_public_sources_v1 — allowlist публикуемых рядов
+        (instrument_id, source_id, registry_status CHECK = 'pass', approved_on, basis),
+        RLS включён, anon/authenticated прав не имеют, select только service_role;
+      - представления пересоздаются (drop + create) и соединяются с allowlist:
+        публикуется только строка, где is_primary = true И источник в allowlist
+        со статусом pass; enabled остаётся флагом писателя, а не разрешением;
+      - из контракта убран frontend_asset_id (usd-eur читался как обратная пара);
+      - в allowlist засеян ровно один ряд Production — eurusd_ecb_daily (ecb, pass).
+  * supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql — откат удаляет и allowlist.
+  * tests/market-memory-publication.test.mjs (новый, 9 тестов) — сверяет allowlist из
+    миграции с src/data/sourceLicenses.json: статус источника обязан быть pass, строка
+    обязана ссылаться на реальный инструмент; проверяет, что представление опирается на
+    allowlist и is_primary, что allowlist закрыт для anon, что в контракте нет usd-eur.
+  * scripts/pg-market-memory-v2-check.mjs — фикстура переведена на текущие ряды
+    (EIA-спот, Kraken, BIS, FRED-сверка, FRED/Nasdaq, goldprice.dev); добавлены
+    негативные сценарии публикации и механика allowlist (выдача/отзыв разрешения,
+    запрет статуса ниже pass, скрытость для anon) — 69 сценариев вместо 59.
+  * scripts/pg-market-memory-v2-fixture.mjs — схема приведена к текущим миграциям
+    (asset_key включает brent-spot-eia), честно сказано, что набор строк — тестовый.
+  * scripts/pg-market-memory-v2-plan.mjs — в синтетическом наборе больше нет выбывших активов.
+  * src/data/liveMarketMemory.ts, tests/market-memory-{contract,data,ui}.test.mjs —
+    контракт без frontend_asset_id, тест направления валютной пары.
+  * tests/retired-sp500-guard.test.mjs — одна строка в списке исключений: фикстура
+    воспроизводит действующий CHECK-констрейнт asset_key, где значение sp500 осталось.
+  * docs/MARKET-MEMORY.md — §2.0 «Правило публикации и allowlist», безопасность,
+    применение/откат, актуальный список источников, §10 с новыми результатами
+    и §10.1 «Фикстуры и что они НЕ обещают».
+
+Чем проверено (08.12.2026, чистый клон PR-ветки + main + этот патч)
+-------------------------------------------------------------------
+  npm ci                                       -> 247 пакетов
+  npm test                                     -> 897/897 pass
+  npx eslint .                                 -> exit 0
+  npx tsc --noEmit -p tsconfig.app.json        -> exit 0
+  scripts/pg-market-memory-v2-check.mjs        -> PostgreSQL 16.2, 69/69 pass
+                                                  (одноразовая база, Production не трогали)
+
+Чего этот патч не делает
+------------------------
+  * не применяет миграцию ни в Production, ни в каком-либо общем контуре;
+  * не меняет RLS, grants, функции и данные Production;
+  * не трогает Edge Functions, cron, Vercel settings и secrets;
+  * не сливает и не закрывает PR #230;
+  * не включает публикацию архива: allowlist содержит один ряд, остальные ждут
+    разрешения владельца.
+
+diff --git a/docs/MARKET-MEMORY.md b/docs/MARKET-MEMORY.md
+index 3e5c896..7c2d215 100644
+--- a/docs/MARKET-MEMORY.md
++++ b/docs/MARKET-MEMORY.md
+@@ -28,8 +28,43 @@ Market Memory — публичный архив исторических рын
+ 
+ ## 2. Публичный контракт `market_memory_public_v2`
+ 
+-Четыре представления. Все выполняются от владельца (`security_invoker = false`), поэтому
+-анонимному ключу достаточно `SELECT` на самих представлениях.
++Allowlist подтверждённых рядов и четыре представления. Все представления выполняются от
++владельца (`security_invoker = false`), поэтому анонимному ключу достаточно `SELECT` на
++самих представлениях.
++
++### 2.0. Правило публикации и allowlist `market_memory_public_sources_v1`
++
++Решение владельца от 08.12.2026: в публичный архив попадает только ряд, у которого
++одновременно
++
++* `is_primary = true` — ряд основной для своего актива;
++* источник имеет подтверждённый статус **`pass`** в реестре оснований показа
++  `src/data/sourceLicenses.json`;
++* инструмент не является внутренним, вспомогательным или сверочным.
++
++`enabled = true` — **флаг писателя, а не разрешение на показ**. Он говорит, что в ряд
++пишут, и ничего не говорит о правах. Поэтому представления не фильтруют по `enabled`
++как по разрешению: они соединяются с allowlist.
++
++SQL не может прочитать реестр репозитория, поэтому состав публикуемых рядов задан явной
++таблицей `market_memory_public_sources_v1` (`instrument_id`, `source_id`,
++`registry_status`, `approved_on`, `basis`). Свойства:
++
++* `registry_status` ограничен значением `pass` на уровне CHECK-констрейнта — строку
++  «warning в allowlist» вставить нельзя;
++* таблица закрыта для `anon`/`authenticated` (`revoke all` + RLS, `select` только
++  `service_role`): список разрешённых рядов — не публичные данные;
++* связь с реестром держит `tests/market-memory-publication.test.mjs`: он сверяет каждый
++  `source_id` из миграции со статусом в `sourceLicenses.json` и падает, если статус
++  источника опустился ниже `pass`, а строку из allowlist не убрали. Незаметно
++  опубликовать запрещённые данные нельзя — сначала красный тест;
++* allowlist создаётся и заполняется той же миграцией; откат удаляет и его.
++
++Состояние на 08.12.2026: правило проходит ровно один ряд Production — справочный курс
++ECB (`eurusd_ecb_daily`, `source_id = ecb`). EIA, Kraken, gold-api и goldprice.dev имеют
++статус `warning` (письменного разрешения нет), FRED — `not-verified` и сверка. Эти ряды
++остаются в базе и показываются в live-блоках, но в архив не попадают до отдельного
++решения владельца и правки allowlist.
+ 
+ ### 2.1. `market_memory_observations_v2` — наблюдения
+ 
+@@ -38,11 +73,11 @@ Market Memory — публичный архив исторических рын
+ | Поле | Тип | Смысл |
+ | --- | --- | --- |
+ | `instrument_id` | text | идентификатор ряда в реестре `asset_instruments_v2` |
+-| `asset_key`, `frontend_asset_id` | text | актив и его frontend-id (`eurusd` → `usd-eur`) |
++| `asset_key` | text | актив (`eurusd`, `Brent`, `gold`, …) |
+ | `provider`, `provider_symbol` | text | поставщик и его символ (`BZ=F`, `XAU-USD-SPOT`) |
+ | `display_name` | text | человекочитаемое имя инструмента |
+ | `instrument_type` | text | `commodity_spot`, `commodity_future`, `cash_index`, `price_index`, `fx_reference`, `crypto_*`, `ETF` |
+-| `currency`, `unit` | text | валюта и код единицы (`usd_per_troy_ounce`, `index_points`, …) |
++| `currency`, `unit` | text | валюта и код единицы (`usd_per_troy_ounce`, `usd_per_eur`, `index_points`, …); `unit` — единственная подпись направления пары |
+ | `frequency` | text | `daily` или `intraday_snapshot` |
+ | `is_primary` | boolean | основной ли ряд актива в реестре |
+ | `observation_date` | date | дата наблюдения (только завершённые UTC-сутки) |
+@@ -57,6 +92,13 @@ Market Memory — публичный архив исторических рын
+ | `first_retrieved_at` | timestamptz | время первого получения значения за эту дату |
+ | `revised_value`, `revision_seen_at` | numeric, timestamptz | последнее исправление значения, если оно было |
+ 
++Поля вида `frontend_asset_id` в контракте нет: `usd-eur` читается как «EUR за 1 USD», а
++значение ECB хранится как USD за 1 EUR. Двусмысленность убрана целиком, а не
++прокомментирована: направление задаёт только `unit` (`usd_per_eur` → «USD за 1 EUR»), и
++это закреплено тестами — `tests/market-memory-data.test.mjs` (подпись единицы и
++неизменность значения) и `tests/market-memory-publication.test.mjs` (в контракте нет
++`frontend_asset_id` и литерала `usd-eur`).
++
+ ### 2.2. `market_memory_instruments_v2` — покрытие рядов
+ 
+ Одна строка на включённый инструмент, у которого есть хотя бы одно датированное
+@@ -114,7 +156,9 @@ i.enabled = true
+ * **Сырые метаданные.** `raw` наружу не отдаётся. Публичны только вычисленные из него
+   маркеры `observation_method`, `not_official_close`, `bar_closed` — и только если писатель
+   их записал; иначе NULL (не `false`).
+-* **Отключённые ряды** (например, FRED SP500/DCOILBRENTEU после перехода на Yahoo) остаются
++* **Отключённые и неподтверждённые ряды** (FRED-сверки, EIA, Kraken, gold-api,
++  goldprice.dev) остаются в базе и в live-блоках, но в архив не попадают — их нет в
++  allowlist §2.0; выбывшие ряды (S&P 500, фьючерс Brent) остаются
+   внутренними: та же политика, что у `asset_price_history_v1`.
+ 
+ ## 4. Правила расчёта доходности
+@@ -159,8 +203,10 @@ base_price = значение того же инструмента на N наб
+   идёт перед выдачей;
+ * `security_invoker = false` подтверждён у всех четырёх представлений;
+ * наружу не отдаются `raw`, `raw_meta`, `notes` и внутренние поля прогнозов;
+-* контракт ссылается только на три перечисленные таблицы — прогнозные, событийные и
+-  новостные объекты в нём отсутствуют;
++* контракт ссылается только на реестр инструментов, снимки, журнал исправлений и
++  allowlist `market_memory_public_sources_v1` — прогнозные, событийные и новостные
++  объекты в нём отсутствуют;
++* `anon` не читает allowlist: список разрешённых рядов доступен только `service_role`;
+ * миграция **не создаёт функций**, поэтому вопросов `SECURITY DEFINER` и `search_path`
+   к этому контракту нет.
+ 
+@@ -172,8 +218,11 @@ base_price = значение того же инструмента на N наб
+ supabase db push            # или штатный workflow деплоя миграций
+ ```
+ 
+-Миграция идемпотентна (`create or replace view`), данные не меняет, таблиц не создаёт
+-и не удаляет. После применения PostgREST получает `notify pgrst, 'reload schema'`.
++Миграция идемпотентна: представления пересоздаются (`drop view if exists` + `create or
++replace view`), allowlist создаётся через `create table if not exists` и заполняется
++`insert … on conflict do update`. Данные наблюдений миграция не меняет. Единственный
++новый объект — таблица allowlist. После применения PostgREST получает
++`notify pgrst, 'reload schema'`.
+ 
+ Postflight-проверки после применения (только чтение):
+ 
+@@ -190,17 +239,21 @@ select c.relname,
+   from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relname like 'market_memory_%\_v2';
+ 
+--- 3. Контракт отдаёт данные.
++-- 3. Allowlist: какие ряды разрешены к публикации.
++select instrument_id, source_id, registry_status, approved_on
++  from public.market_memory_public_sources_v1 order by instrument_id;
++
++-- 4. Контракт отдаёт данные.
+ select * from public.market_memory_summary_v2;
+ select * from public.market_memory_instruments_v2 order by asset_key, instrument_id;
+ 
+--- 4. Прогнозный архив по-прежнему не публичен (ожидается permission denied для anon).
++-- 5. Прогнозный архив по-прежнему не публичен (ожидается permission denied для anon).
+ select has_table_privilege('anon', 'public.market_memory_forecasts_v1', 'select') as must_be_false;
+ ```
+ 
+ Откат: `supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql` — удаляет четыре
+-представления в порядке зависимостей (без `CASCADE`, чтобы не задеть чужие объекты) и
+-переотправляет `notify pgrst`. Данные наблюдений, реестр инструментов и журнал исправлений
++представления в порядке зависимостей и таблицу allowlist (без `CASCADE`, чтобы не задеть
++чужие объекты) и переотправляет `notify pgrst`. Данные наблюдений, реестр инструментов и журнал исправлений
+ не затрагиваются. После отката повторное применение миграции возвращает контракт без
+ потери истории (проверено сценарием 15).
+ 
+@@ -268,14 +321,19 @@ select has_table_privilege('anon', 'public.market_memory_forecasts_v1', 'select'
+ `observation_date`, `observed_at`, `source_url`, `retrieved_at`. Внутренний API провайдера
+ в контракт не протекает.
+ 
+-Текущие источники (сверено с кодом на 05.12.2026, смены не вносились):
++Текущие источники и их статус в реестре оснований показа (сверено 08.12.2026):
+ 
+-* XAU/USD — GoldPrice.dev (`gold_goldprice_xau_spot_daily`) и отдельный ряд
+-  gold-api.com (`gold_api_xau_observed_daily`); переключение основного ряда — отдельный
+-  этап по runbook `docs/DATA-CONTRACT.md` §4.4;
+-* XAG/XPT/XPD — gold-api.com через Vercel proxy (`gold_api_{xag,xpt,xpd}_observed_daily`);
+-* S&P 500 и Brent — Yahoo Finance (`sp500_yahoo_gspc`, `brent_yahoo_bzf`);
+-* EUR/USD — ECB (`eurusd_ecb_daily`); BTC — Kraken (`btc_kraken_xbtusd_daily`).
++| Ряд | Источник | Статус в реестре | В публичном архиве |
++| --- | --- | --- | --- |
++| `eurusd_ecb_daily` | ECB | `pass` / `primary` | **да** — единственный ряд allowlist |
++| `brent-spot-eia` (спот Brent) | U.S. EIA | `warning` / `primary` | нет: письменного разрешения нет |
++| `btc_kraken_xbtusd_daily` | Kraken | `warning` / `primary` | нет: разрешение запрошено, ответа нет |
++| `gold_api_{xag,xpt,xpd}_observed_daily`, `gold_api_xau_observed_daily` | gold-api.com | `warning` / `primary` | нет: разрешение частное, публичного текста нет |
++| `gold_goldprice_xau_spot_daily` | goldprice.dev | `warning` / `primary` | нет |
++| `btc_fred_coinbase`, `eurusd_fred_dexuseu` | FRED | `not-verified` / `crosscheck` | нет — сверочные ряды не публикуются никогда |
++
++Выбывшие ряды (S&P 500, фьючерс Brent, Мосбиржа) в контракт не входят и в реестре
++описаны как выбывшие: см. `Источники API/03-Запрещённые-и-выбывшие.md`.
+ 
+ Что нужно, чтобы заменить поставщика без переписывания Market Memory:
+ 
+@@ -297,57 +355,69 @@ select has_table_privilege('anon', 'public.market_memory_forecasts_v1', 'select'
+    `usd_per_share`, `index_points`, `index_points_not_usd_per_ounce`); для новой единицы
+    добавить подпись в `INSTRUMENT_UNIT_LABELS` (`src/lib/marketUnits.ts`).
+ 
+-Лицензии и права на распространение данных текущих источников: **NOT VERIFIED**.
+-Сайт не заявляет таких прав, ключи и провайдеры в рамках этой задачи не менялись.
+-Легализация поставщиков — отдельная задача владельца; она не блокирует архив, потому что
+-архив сохраняет происхождение каждого значения и не приписывает себе права на данные.
++Права на показ теперь не «подразумеваются», а проверяются: публикуется только то, что
++прошло правило §2.0. Лицензии и права на распространение данных источников, которые
++сейчас в allowlist нет, остаются **NOT VERIFIED/WARNING** — они и не публикуются.
++Легализация поставщика (письменное разрешение → статус `pass` в реестре → строка в
++allowlist отдельной миграцией) — задача владельца; до неё ряд живёт в live-блоках, но не
++в архиве.
+ 
+ ## 10. Результаты проверок
+ 
+-Выполнено 05.12.2026 в изолированной среде (Production не затрагивался):
++Новый прогон 08.12.2026, изолированная база PostgreSQL 16.2 (Production не затрагивался):
+ 
+ | Проверка | Результат |
+ | --- | --- |
+-| `scripts/pg-market-memory-v2-check.mjs` — **PostgreSQL 17.11** (изолированная база, точная схема Production затронутых таблиц из общего fixture, роли `anon`/`authenticated`/`service_role`, RLS включён; версия сервера пишется в отчёт) | PASS (59/59): применение и идемпотентность, четыре представления, NULL ≠ 0, все ветви CASE-маркеров (true/false/NULL), spot/futures/индекс/FX, происхождение, исправления, тип `numeric` и арифметика `return_pct`, реальный 0 % отличим от отсутствия данных, нехватка истории, защита от дублей 23505, `security_invoker=false`, `pg_relation_is_updatable = 0`, anon читает представления и не читает таблицы, запись невозможна, права только SELECT, отсутствие `raw`/`notes`, сортировка/limit/фильтры, паритет колонок фронтенда и SQL, откат и postflight |
+-| `scripts/pg-market-memory-v2-plan.mjs` — планы на синтетическом объёме, PostgreSQL 17.11 | PASS 4/4 на 18 000 и 180 000 наблюдений архива: запросы одного ряда не зависят от ширины архива (см. §11) |
+-| `npm test` | PASS (все тесты, включая `tests/market-memory-contract.test.mjs`, `tests/market-memory-data.test.mjs`, `tests/market-memory-ui.test.mjs`) |
+-| `npm run typecheck` | PASS |
+-| `npm run lint` | PASS |
+-| `npm run build` | PASS |
++| `scripts/pg-market-memory-v2-check.mjs` — PostgreSQL **16.2** (одноразовая база, схема затронутых таблиц и роли `anon`/`authenticated`/`service_role`, RLS включён; версия сервера пишется в отчёт) | **PASS 69/69**: применение и идемпотентность, allowlist (правило публикации, отзыв и выдача разрешения, закрытость для anon, CHECK на `pass`), состав публичного архива, NULL ≠ 0, все ветви CASE-маркеров, единицы из реестра и направление валютной пары, происхождение, исправления, `numeric` и арифметика `return_pct`, реальный 0 % отличим от отсутствия данных, нехватка истории, дубли 23505, `security_invoker=false`, `pg_relation_is_updatable = 0`, anon читает представления и не читает таблицы и allowlist, запись невозможна, права только SELECT, отсутствие `raw`/`notes`, сортировка/limit/фильтры, паритет колонок фронтенда и SQL, откат (представления и allowlist) и postflight |
++| `npm test` | **PASS 887/887** — включая `tests/market-memory-contract.test.mjs`, `tests/market-memory-data.test.mjs`, `tests/market-memory-ui.test.mjs`, `tests/market-memory-publication.test.mjs`, а также сторожа выбывших рядов `retired-*-guard` |
++| `npx eslint .` | PASS (exit 0) |
++| `npx tsc --noEmit -p tsconfig.app.json` | PASS (exit 0) |
++| `scripts/pg-market-memory-v2-plan.mjs` | **NOT VERIFIED в этой редакции**: планы измерялись 05.12.2026 на PostgreSQL 17.11 (4/4). Скрипт обновлён (в синтетическом наборе больше нет выбывших активов), но заново на объёме не прогонялся |
+ 
+-Повторить проверки (любой достижимый PostgreSQL 17, `pg` из node_modules):
++Повторить проверки (любой достижимый PostgreSQL 15+, `pg` из node_modules):
+ 
+ ```bash
+ PG_MODULE_PATH=/path/to/node_modules/pg node scripts/pg-market-memory-v2-check.mjs
+-PG_MODULE_PATH=/path/to/node_modules/pg node scripts/pg-market-memory-v2-plan.mjs           # 12 рядов × 1 500 дней
+-PG_MODULE_PATH=/path/to/node_modules/pg SCALE=10 COMPARE_WITH=.local/market-memory-v2-plan-results.json \
+-  RESULTS_PATH=.local/market-memory-v2-plan-results-10x.json node scripts/pg-market-memory-v2-plan.mjs
++PG_MODULE_PATH=/path/to/node_modules/pg node scripts/pg-market-memory-v2-plan.mjs
+ ```
+ 
++### 10.1. Фикстуры и что они НЕ обещают
++
++`scripts/pg-market-memory-v2-fixture.mjs` содержит **только схему** затронутых таблиц и
++кластерные роли (сверено по миграциям `20261022100000`, `20261022101000`,
++`20261123171000`, `20261128072159`, `20261205120000`, `20261205130000`,
++`20261207090000`). Это не выгрузка Production: строки создаёт вызывающий скрипт.
++
++Набор инструментов в `pg-market-memory-v2-check.mjs` — тестовый. Он специально содержит
++ряды, которые **не должны** публиковаться:
++
++| Ряд в фикстуре | Зачем |
++| --- | --- |
++| `eurusd_ecb_daily` | положительный сценарий: `pass`, `is_primary`, в allowlist |
++| `eurusd_bis_reference` | в allowlist, но `is_primary = false` → обязан быть скрыт |
++| `brent_spot_eia_daily` | `warning` + `is_primary` + `enabled = true` и маркер `not_official_close = true` → обязан быть скрыт, маркеры не должны протечь; после выдачи разрешения в ходе теста ряд появляется, после отзыва исчезает |
++| `btc_fred_coinbase` | внутренний сверочный ряд (`not-verified`, не primary) → скрыт |
++| `btc_kraken_xbtusd_daily` | `warning` → скрыт |
++| `gold_fred_nasdaq_index` | `enabled = false` → скрыт |
++| `gold_goldprice_xau_spot_daily` | только внутридневной снимок без даты наблюдения → скрыт |
++
++CHECK-констрейнт `asset_key` в фикстуре повторяет действующий в Production, поэтому
++содержит и выбывшее значение `sp500`: схема его не удаляет. Строк с этим активом
++фикстура не создаёт — это закреплено списком исключений в
++`tests/retired-sp500-guard.test.mjs` с указанной причиной.
++
+ Неподтверждённые моменты (обозначены явно, а не «зелёные по умолчанию»):
+ 
+-* **NOT VERIFIED** — проверка выполнена на PostgreSQL 17.11 (embedded-сборка
+-  `@embedded-postgres/linux-x64`), но не на самом Production: данные и объём
+-  Production не запрашивались, миграция в Production не применялась.
+-* **NOT VERIFIED** — применение миграции в Production: запрещено без отдельного
+-  разрешения владельца.
++* **NOT VERIFIED** — данные и объём Production в проверке не участвовали: миграция в
++  Production не применялась и запрещена без отдельного разрешения владельца.
+ * **NOT VERIFIED** — живая интеграция с Supabase из браузера: страница и слой данных
+-  проверены на реальном модуле с подменой клиента чтения, реальный HTTP-ответ
+-  Production в этой задаче не запрашивался.
+-* **NOT VERIFIED** — лицензии и права на распространение котировок текущих источников.
+-* **NOT VERIFIED** — планы на реальных данных Production: измерены на синтетических
+-  объёмах (§11); индексы не добавлялись, запросы опираются на существующие
+-  (`asset_price_snapshots_v2_daily_unique`, `asset_price_revisions_v1_latest_idx`).
+-* **NOT VERIFIED** — `scripts/production-audit.mjs` обновлён под публичный `/memory`,
+-  но сам аудит требует Playwright и живого Production-деплоя и здесь не запускался.
+-* **WARNING** — двухдневная незакоммиченная работа, описанная в задании (каталог
+-  `docs/sql-candidates/market_memory_public_v2/`, ~425 файлов, тесты
+-  `live-market-memory-contract` / `market-memory-ui`, изменения
+-  `MarketMemory.tsx` и `liveMarketMemory.ts`), в этом checkout отсутствует: рабочая
+-  копия чистая, в удалённых ветках (включая `arena/286d89f8-market-pulse1`) этих файлов
+-  нет. Контракт реализован заново поверх актуального `origin/main`; сохранены и
+-  использованы все закоммиченные наработки (`asset_price_history_v1`, реестр
+-  инструментов, серии наблюдений металлов, журнал исправлений, `asset-history.ts`).
++  проверены на реальном модуле с подменой клиента чтения.
++* **NOT VERIFIED** — планы на реальных данных Production (см. §11): измерялись на
++  синтетических объёмах, в этой редакции не перепроверялись.
++* **NOT VERIFIED** — `scripts/production-audit.mjs` требует Playwright и живого
++  Production-деплоя и здесь не запускался.
++* **NOT VERIFIED** — права на распространение источников, которых нет в allowlist: они и
++  не публикуются, поэтому архив от этого не зависит.
+ 
+ ## 11. Производительность
+ 
+diff --git a/scripts/pg-market-memory-v2-check.mjs b/scripts/pg-market-memory-v2-check.mjs
+index df57056..ffaeb4e 100644
+--- a/scripts/pg-market-memory-v2-check.mjs
++++ b/scripts/pg-market-memory-v2-check.mjs
+@@ -62,37 +62,43 @@ const INSTRUMENTS_SQL = `
+ INSERT INTO public.asset_instruments_v2
+  (id, asset_key, provider, provider_symbol, display_name, instrument_type, currency, unit,
+   frequency, is_primary, enabled, notes) VALUES
+- ('sp500_yahoo_gspc', 'sp500', 'Yahoo Finance', '^GSPC',
+-  'S&P 500 (Yahoo Finance ^GSPC, дневное закрытие)', 'cash_index', 'USD', 'index_points', 'daily', true, true,
+-  'внутренняя заметка реестра — наружу не отдаётся'),
+- ('brent_yahoo_bzf', 'Brent', 'Yahoo Finance', 'BZ=F',
+-  'Brent, фьючерс ближайшего месяца (Yahoo BZ=F)', 'commodity_future', 'USD', 'usd_per_barrel', 'daily', true, true, NULL),
+  ('eurusd_ecb_daily', 'eurusd', 'ECB', 'USD',
+-  'EUR/USD ECB daily reference', 'fx_reference', 'USD', 'usd_per_eur', 'daily', true, true, NULL),
+- ('gold_api_xau_observed_daily', 'gold', 'gold-api', 'XAU',
+-  'Gold spot: last observed quote per UTC day (not official close)', 'commodity_spot', 'USD',
+-  'usd_per_troy_ounce', 'daily', true, true, NULL),
+- ('gold_goldprice_xau_spot_daily', 'gold', 'goldprice.dev', 'XAU-USD-SPOT',
+-  'Gold spot XAU/USD: GoldPrice.dev spot, 15-minute delayed', 'commodity_spot', 'USD',
+-  'usd_per_troy_ounce', 'daily', false, true, NULL),
++  'EUR/USD ECB daily reference', 'fx_reference', 'USD', 'usd_per_eur', 'daily', true, true,
++  'Источник со статусом pass — единственный ряд, проходящий правило публикации'),
++ ('eurusd_bis_reference', 'eurusd', 'BIS', 'USD',
++  'BIS reference rate (вспомогательный ряд)', 'fx_reference', 'USD', 'usd_per_eur', 'daily', false, true,
++  'Источник pass, ряд в allowlist, но не primary — публиковать нельзя'),
++ ('brent_spot_eia_daily', 'Brent', 'EIA', 'RBRTE',
++  'Brent Europe spot (EIA spot)', 'commodity_spot', 'USD', 'usd_per_barrel', 'daily', true, true,
++  'Источник warning: письменного разрешения нет — в публичный архив не идёт'),
++ ('btc_fred_coinbase', 'btc', 'FRED/Coinbase', 'CBBTCUSD',
++  'Bitcoin Coinbase daily (FRED CBBTCUSD)', 'crypto_reference', 'USD', 'usd_per_btc', 'daily', false, true,
++  'Только для сверки рядов — внутренний ряд, публиковать нельзя'),
++ ('btc_kraken_xbtusd_daily', 'btc', 'Kraken', 'XBTUSD',
++  'Bitcoin / USD Kraken daily candles', 'crypto_spot', 'USD', 'usd_per_btc', 'daily', false, true,
++  'Источник warning: разрешение запрошено письмом, ответа нет'),
+  ('gold_fred_nasdaq_index', 'gold', 'FRED/Nasdaq', 'NASDAQQGLDI',
+   'Nasdaq Global Gold Index (FRED NASDAQQGLDI)', 'price_index', NULL,
+-  'index_points_not_usd_per_ounce', 'daily', false, false, NULL),
+- ('sp500_twelve_spy_quote', 'sp500', 'Twelve Data', 'SPY',
+-  'SPY ETF quote (secondary)', 'ETF', 'USD', 'usd_per_share', 'intraday_snapshot', false, true, NULL);
++  'index_points_not_usd_per_ounce', 'daily', false, false,
++  'Выключен 11.11.2026: уровень индекса, а не цена спота'),
++ ('gold_goldprice_xau_spot_daily', 'gold', 'goldprice.dev', 'XAU-USD-SPOT',
++  'Gold spot XAU/USD: GoldPrice.dev spot, 15-minute delayed', 'commodity_spot', 'USD',
++  'usd_per_troy_ounce', 'daily', false, true,
++  'Источник warning и только внутридневные снимки — датированных наблюдений нет');
+ `;
+ 
+ const DAY = 86_400_000;
+ const utcDay = (offsetFromToday) => new Date(Date.now() + offsetFromToday * DAY).toISOString().slice(0, 10);
+-const GOLDPRICE_DATES = Array.from({ length: 22 }, (_, i) => utcDay(-23 + i)); // 22 завершённых дня
+-const SP500_DATES = Array.from({ length: 5 }, (_, i) => utcDay(-6 + i));
+-const BRENT_DATES = Array.from({ length: 5 }, (_, i) => utcDay(-6 + i));
+-const ECB_DATES = Array.from({ length: 2 }, (_, i) => utcDay(-3 + i));
+-const GOLDAPI_DATES = Array.from({ length: 3 }, (_, i) => utcDay(-4 + i));
++// 22 завершённых дня разрешённого ряда — столько нужно, чтобы проверить горизонт 21.
++const ECB_DATES = Array.from({ length: 22 }, (_, i) => utcDay(-23 + i));
++const EIA_DATES = Array.from({ length: 5 }, (_, i) => utcDay(-6 + i));
++const BIS_DATES = Array.from({ length: 2 }, (_, i) => utcDay(-3 + i));
++const FRED_BTC_DATES = Array.from({ length: 3 }, (_, i) => utcDay(-4 + i));
++const GOLD_INDEX_DATES = Array.from({ length: 3 }, (_, i) => utcDay(-4 + i));
+ 
+ function row(instrumentId, assetKey, date, price, extra = {}) {
+   const parts = [
+-    `'${instrumentId}'`, `'${assetKey}'`, `'${date}'`,
++    `'${instrumentId}'`, `'${assetKey}'`, date === null ? 'NULL' : `'${date}'`,
+     extra.priceTimestamp === undefined ? 'NULL' : `'${extra.priceTimestamp}'`,
+     `'${instrumentId}|${date}|'`,
+     String(price),
+@@ -104,46 +110,50 @@ function row(instrumentId, assetKey, date, price, extra = {}) {
+   return `(${parts.join(',')})`;
+ }
+ 
++// Разрешённый ряд: 22 завершённых наблюдения с записанными маркерами и датой наблюдения.
++const ECB_ROWS = ECB_DATES.map((d, i) => row('eurusd_ecb_daily', 'eurusd', d, 1.09 - i * 0.005, {
++  // Часть строк — без close и без записанных маркеров: NULL должен остаться NULL.
++  ...(i % 4 === 3 ? {} : { close: 1.09 - i * 0.005 }),
++  ...(i % 5 === 4 ? {} : { raw: { method: 'ecb_daily_reference', not_official_close: false, is_closed: true } }),
++  priceTimestamp: `${d}T14:15:00Z`,
++  retrievedAt: `${d}T14:20:00Z`,
++  firstRetrievedAt: `${d}T14:20:00Z`,
++}).replace(/\)$/, `, 'https://www.ecb.europa.eu/stats/eurofxref/')`));
++
+ const OBSERVATIONS_SQL = `
+ INSERT INTO public.asset_price_snapshots_v2
+  (instrument_id, asset_key, observation_date, price_timestamp, snapshot_key, price, close, raw,
+   retrieved_at, first_retrieved_at, source_url) VALUES
+-${GOLDPRICE_DATES.map((d, i) => row('gold_goldprice_xau_spot_daily', 'gold', d, 4000 + i * 10, {
+-  close: 4000 + i * 10,
+-  raw: { method: 'daily_bar_close', is_closed: true },
+-  retrievedAt: `${d}T21:05:00Z`,
+-  firstRetrievedAt: `${d}T21:05:00Z`,
+-}).replace(/\)$/, `, 'https://api.goldprice.dev/v1/bars')`)).join(',\n')},
+-${SP500_DATES.map((d, i) => row('sp500_yahoo_gspc', 'sp500', d, 7000 + i * 100, { close: 7000 + i * 100 })
+-  .replace(/\)$/, `, 'https://finance.yahoo.com/quote/%5EGSPC')`)).join(',\n')},
+-${BRENT_DATES.map((d, i) => row('brent_yahoo_bzf', 'Brent', d, 90 + i, { close: 90 + i })
+-  .replace(/\)$/, `, 'https://finance.yahoo.com/quote/BZ%3DF')`)).join(',\n')},
+-${ECB_DATES.map((d, i) => row('eurusd_ecb_daily', 'eurusd', d, 1.08 - i * 0.01, { close: 1.08 - i * 0.01 })
+-  .replace(/\)$/, `, 'https://www.ecb.europa.eu/stats/eurofxref/')`)).join(',\n')},
+-${GOLDAPI_DATES.map((d, i) => row('gold_api_xau_observed_daily', 'gold', d, 4050 + i * 5, {
+-  priceTimestamp: `${d}T14:30:00Z`,
+-  raw: { method: 'last_received_quote_per_utc_day', not_official_close: true },
+-  retrievedAt: `${d}T14:31:00Z`,
+-  firstRetrievedAt: `${d}T14:31:00Z`,
+-}).replace(/\)$/, `, 'https://api.gold-api.com/price/XAU')`)).join(',\n')},
+-${row('gold_goldprice_xau_spot_daily', 'gold', utcDay(0), 4999, { close: 4999 })
+-  .replace(/\)$/, `, 'https://api.goldprice.dev/v1/bars')`)},
+-${row('gold_goldprice_xau_spot_daily', 'gold', utcDay(-1), 0, { close: 0 })
+-  .replace(/\)$/, `, 'https://api.goldprice.dev/v1/bars')`)},
+-${GOLDAPI_DATES.map((d, i) => row('gold_fred_nasdaq_index', 'gold', d, 3000 + i, { close: 3000 + i })
+-  .replace(/\)$/, `, 'https://fred.stlouisfed.org/series/NASDAQQGLDI')`)).join(',\n')};
++${ECB_ROWS.join(',\n')},
++${EIA_DATES.map((d, i) => row('brent_spot_eia_daily', 'Brent', d, 64 + i, {
++  close: 64 + i,
++  raw: { method: 'eia_spot', not_official_close: true },
++  retrievedAt: `${d}T20:00:00Z`,
++}).replace(/\)$/, `, 'https://www.eia.gov/dnav/pet/hist/RBRTEd.htm')`)).join(',\n')},
++${BIS_DATES.map((d, i) => row('eurusd_bis_reference', 'eurusd', d, 1.08 - i * 0.01, { close: 1.08 - i * 0.01 })
++  .replace(/\)$/, `, 'https://www.bis.org/statistics/')`)).join(',\n')},
++${FRED_BTC_DATES.map((d, i) => row('btc_fred_coinbase', 'btc', d, 90000 + i * 500, { close: 90000 + i * 500 })
++  .replace(/\)$/, `, 'https://fred.stlouisfed.org/series/CBBTCUSD')`)).join(',\n')},
++${GOLD_INDEX_DATES.map((d, i) => row('gold_fred_nasdaq_index', 'gold', d, 3000 + i, { close: 3000 + i })
++  .replace(/\)$/, `, 'https://fred.stlouisfed.org/series/NASDAQQGLDI')`)).join(',\n')},
++${row('eurusd_ecb_daily', 'eurusd', utcDay(0), 1.11, { close: 1.11 })
++  .replace(/\)$/, `, 'https://www.ecb.europa.eu/stats/eurofxref/')`)},
++${row('eurusd_ecb_daily', 'eurusd', utcDay(-30), 0, { close: 0 })
++  .replace(/\)$/, `, 'https://www.ecb.europa.eu/stats/eurofxref/')`)},
++${row('gold_goldprice_xau_spot_daily', 'gold', null, 4100, {
++  priceTimestamp: `${utcDay(-1)}T12:00:00Z`, close: 4100,
++}).replace(/\)$/, `, 'https://api.goldprice.dev/v1/bars')`)};
+ `;
+ 
+ const REVISIONS_SQL = `
+ INSERT INTO public.asset_price_revisions_v1
+  (instrument, observation_date, original_value, revised_value, first_seen_at, revision_seen_at, source, status)
+ VALUES
+- ('sp500_yahoo_gspc', '${SP500_DATES[1]}', 7100, 7150, '${SP500_DATES[1]}T21:00:00Z',
+-  '${SP500_DATES[2]}T21:00:00Z', 'yahoo_recheck', 'accepted'),
+- ('gold_api_xau_observed_daily', '${GOLDAPI_DATES[0]}', 4050, 4055, '${GOLDAPI_DATES[0]}T14:31:00Z',
+-  '${GOLDAPI_DATES[1]}T14:31:00Z', 'gold_api_recheck', 'pending review');
++ ('eurusd_ecb_daily', '${ECB_DATES[1]}', ${(1.09 - 0.005).toFixed(3)}, ${(1.09 - 0.005 + 0.002).toFixed(3)},
++  '${ECB_DATES[1]}T14:20:00Z', '${ECB_DATES[2]}T14:20:00Z', 'ecb_revision', 'accepted'),
++ ('eurusd_bis_reference', '${BIS_DATES[0]}', 1.08, 1.081,
++  '${BIS_DATES[0]}T14:20:00Z', '${BIS_DATES[1]}T14:20:00Z', 'bis_recheck', 'pending review');
+ `;
+-
+ const VIEWS = [
+   'market_memory_observations_v2',
+   'market_memory_instruments_v2',
+@@ -199,6 +209,13 @@ try {
+ 
+   // 1. Миграция на чистой базе и идемпотентность.
+   await exec(MIGRATION_SQL);
++  // Allowlist из миграции содержит ровно один ряд Production (ECB). Для проверки
++  // правила «allowlist есть, но ряд не primary» добавляем тестовую строку BIS —
++  // она живёт только в этой одноразовой базе и удаляется вместе с ней.
++  await exec(`INSERT INTO public.market_memory_public_sources_v1
++                (instrument_id, source_id, registry_status, approved_on, basis)
++              VALUES ('eurusd_bis_reference','bis','pass',date '2026-12-08','тест: allowlist есть, ряд не primary')
++              ON CONFLICT (instrument_id) DO NOTHING`);
+   const created = (await exec(
+     `SELECT viewname FROM pg_views WHERE schemaname='public' AND viewname = ANY($1) ORDER BY viewname`,
+     [VIEWS],
+@@ -221,15 +238,81 @@ try {
+   const exposed = (await exec(
+     `SELECT DISTINCT instrument_id FROM public.market_memory_observations_v2 ORDER BY instrument_id`,
+   )).rows.map((r) => r.instrument_id);
+-  assert('отключённый ряд gold_fred_nasdaq_index не отдаётся публично',
++  assert('отключённый ряд (FRED/Nasdaq, enabled=false) не отдаётся публично',
+     !exposed.includes('gold_fred_nasdaq_index'), JSON.stringify(exposed));
+-  assert('ряд без датированных наблюдений (sp500_twelve_spy_quote) не отдаётся публично',
+-    !exposed.includes('sp500_twelve_spy_quote'), JSON.stringify(exposed));
+-  assert('включённые ряды с историей отдаются (5 инструментов)',
+-    JSON.stringify(exposed) === JSON.stringify([
+-      'brent_yahoo_bzf', 'eurusd_ecb_daily', 'gold_api_xau_observed_daily',
+-      'gold_goldprice_xau_spot_daily', 'sp500_yahoo_gspc',
+-    ]), JSON.stringify(exposed));
++  assert('ряд без датированных наблюдений (goldprice.dev, только внутридневные снимки) не отдаётся',
++    !exposed.includes('gold_goldprice_xau_spot_daily'), JSON.stringify(exposed));
++  assert('ряд со статусом warning (EIA) не отдаётся, хотя enabled и is_primary',
++    !exposed.includes('brent_spot_eia_daily'), JSON.stringify(exposed));
++  assert('ряд со статусом warning (Kraken) не отдаётся публично',
++    !exposed.includes('btc_kraken_xbtusd_daily'), JSON.stringify(exposed));
++  assert('внутренний сверочный ряд (FRED/Coinbase) не отдаётся публично',
++    !exposed.includes('btc_fred_coinbase'), JSON.stringify(exposed));
++  assert('ряд в allowlist, но не is_primary (BIS), не отдаётся публично',
++    !exposed.includes('eurusd_bis_reference'), JSON.stringify(exposed));
++  assert('публичный архив: ровно один ряд — подтверждённый первичный (ECB)',
++    JSON.stringify(exposed) === JSON.stringify(['eurusd_ecb_daily']), JSON.stringify(exposed));
++
++  // 2a. Allowlist — единственный вход в публичный архив.
++  const seedRows = (await exec(
++    `SELECT instrument_id, source_id, registry_status::text FROM public.market_memory_public_sources_v1 ORDER BY 1`,
++  )).rows;
++  assert('allowlist из миграции содержит подтверждённый ряд ECB и тестовую строку BIS',
++    seedRows.length === 2
++      && seedRows.some((r) => r.instrument_id === 'eurusd_ecb_daily' && r.source_id === 'ecb' && r.registry_status === 'pass')
++      && seedRows.some((r) => r.instrument_id === 'eurusd_bis_reference'),
++    JSON.stringify(seedRows));
++
++  await expectError(
++    'allowlist не принимает статус источника ниже pass (warning отклоняется ограничением)',
++    `INSERT INTO public.market_memory_public_sources_v1 (instrument_id, source_id, registry_status, approved_on, basis)
++     VALUES ('btc_kraken_xbtusd_daily','kraken','warning',date '2026-12-08','попытка опубликовать warning')`,
++    /market_memory_public_sources_v1_status_check|violates check constraint/i,
++  );
++
++  const anonAllowlist = await (async () => {
++    try {
++      await exec('SET ROLE anon');
++      await exec('SELECT count(*) FROM public.market_memory_public_sources_v1');
++      return 'доступ разрешён';
++    } catch (error) {
++      return /permission denied|relative permission denied/i.test(error.message) ? 'denied' : error.message;
++    } finally {
++      try { await exec('RESET ROLE'); } catch { /* роль не была установлена */ }
++    }
++  })();
++  assert('anon не читает allowlist (список разрешённых рядов — не публичные данные)', anonAllowlist === 'denied', anonAllowlist);
++
++  await exec(`DELETE FROM public.market_memory_public_sources_v1 WHERE instrument_id = 'eurusd_ecb_daily'`);
++  const afterRemoval = (await exec(
++    `SELECT count(*)::int AS n FROM public.market_memory_observations_v2`,
++  )).rows[0].n;
++  assert('удаление строки allowlist немедленно убирает ряд из всех представлений', afterRemoval === 0, String(afterRemoval));
++
++  await exec(`INSERT INTO public.market_memory_public_sources_v1
++                (instrument_id, source_id, registry_status, approved_on, basis)
++              VALUES ('eurusd_ecb_daily','ecb','pass',date '2026-12-08','восстановлено в ходе проверки')`);
++  const afterRestore = (await exec(
++    `SELECT count(*)::int AS n FROM public.market_memory_observations_v2 WHERE instrument_id='eurusd_ecb_daily'`,
++  )).rows[0].n;
++  assert('возврат строки allowlist возвращает ряд', afterRestore === 22, String(afterRestore));
++
++  // Разрешение, выданное владельцем, работает для ряда, который раньше был закрыт,
++  // и markers такого ряда становятся видимыми; отзыв возвращает всё назад.
++  await exec(`INSERT INTO public.market_memory_public_sources_v1
++                (instrument_id, source_id, registry_status, approved_on, basis)
++              VALUES ('brent_spot_eia_daily','eia','pass',date '2026-12-08','проверка: разрешение выдано')`);
++  const approvedEia = (await exec(
++    `SELECT count(*)::int AS n, bool_and(not_official_close IS TRUE)::bool AS markers
++       FROM public.market_memory_observations_v2 WHERE instrument_id='brent_spot_eia_daily'`,
++  )).rows[0];
++  assert('после выдачи разрешения primary-ряд EIA публикуется вместе со своими маркерами',
++    approvedEia.n === 5 && approvedEia.markers === true, JSON.stringify(approvedEia));
++  await exec(`DELETE FROM public.market_memory_public_sources_v1 WHERE instrument_id = 'brent_spot_eia_daily'`);
++  const revokedEia = (await exec(
++    `SELECT count(*)::int AS n FROM public.market_memory_observations_v2 WHERE instrument_id='brent_spot_eia_daily'`,
++  )).rows[0].n;
++  assert('отзыв разрешения убирает ряд и его маркеры из архива', revokedEia === 0, String(revokedEia));
+ 
+   // 3. Незавершённые сутки и неположительные цены исключены.
+   const todayRows = (await exec(
+@@ -241,9 +324,10 @@ try {
+   )).rows[0].n;
+   assert('строка с нулевой ценой в архив не попадает (0 не выдаётся за наблюдение)', zeroRows === 0, String(zeroRows));
+   const goldpriceCount = (await exec(
+-    `SELECT count(*)::int AS n FROM public.market_memory_observations_v2 WHERE instrument_id='gold_goldprice_xau_spot_daily'`,
++    `SELECT count(*)::int AS n FROM public.market_memory_observations_v2 WHERE instrument_id='eurusd_ecb_daily'`,
+   )).rows[0].n;
+-  assert('ряд GoldPrice: 22 завершённых наблюдения (сегодня и ноль отфильтрованы)', goldpriceCount === 22, String(goldpriceCount));
++  assert('разрешённый ряд: 22 завершённых наблюдения (сегодняшние сутки и нулевая цена отфильтрованы)',
++    goldpriceCount === 22, String(goldpriceCount));
+ 
+   // 4. NULL не подменяется нулём.
+   const nullShape = (await exec(
+@@ -271,32 +355,32 @@ try {
+ 
+   // 5. Спот, фьючерс, индекс и FX не смешиваются.
+   const provenance = (await exec(
+-    `SELECT o.instrument_id, o.asset_key, o.frontend_asset_id, o.provider, o.instrument_type, o.unit, o.currency,
++    `SELECT o.instrument_id, o.asset_key, o.provider, o.instrument_type, o.unit, o.currency,
+             i.instrument_type AS registry_type, i.unit AS registry_unit
+        FROM public.market_memory_observations_v2 o
+        JOIN public.asset_instruments_v2 i ON i.id = o.instrument_id
+-      GROUP BY 1,2,3,4,5,6,7,8,9 ORDER BY 1`,
++      GROUP BY 1,2,3,4,5,6,7,8 ORDER BY 1`,
+   )).rows;
+   assert('тип инструмента и единица измерения совпадают с реестром по каждой строке',
+-    provenance.length === 5 && provenance.every((r) => r.instrument_type === r.registry_type && r.unit === r.registry_unit),
++    provenance.length === 1 && provenance.every((r) => r.instrument_type === r.registry_type && r.unit === r.registry_unit),
+     JSON.stringify(provenance));
+-  const brent = provenance.find((r) => r.instrument_id === 'brent_yahoo_bzf');
+-  const goldSpot = provenance.find((r) => r.instrument_id === 'gold_api_xau_observed_daily');
+-  const spx = provenance.find((r) => r.instrument_id === 'sp500_yahoo_gspc');
+-  assert('Brent подписан фьючерсом (commodity_future, usd_per_barrel), а не спотом',
+-    brent?.instrument_type === 'commodity_future' && brent?.unit === 'usd_per_barrel', JSON.stringify(brent));
+-  assert('золото — спот XAU/USD (commodity_spot, usd_per_troy_ounce)',
+-    goldSpot?.instrument_type === 'commodity_spot' && goldSpot?.unit === 'usd_per_troy_ounce', JSON.stringify(goldSpot));
+-  assert('S&P 500 — индекс в пунктах (cash_index, index_points), не цена золота',
+-    spx?.instrument_type === 'cash_index' && spx?.unit === 'index_points', JSON.stringify(spx));
+-  assert('EUR/USD отдаётся как USD за 1 EUR (usd_per_eur) и как frontend_asset_id usd-eur',
+-    provenance.find((r) => r.instrument_id === 'eurusd_ecb_daily')?.unit === 'usd_per_eur'
+-      && provenance.find((r) => r.instrument_id === 'eurusd_ecb_daily')?.frontend_asset_id === 'usd-eur',
+-    JSON.stringify(provenance.find((r) => r.instrument_id === 'eurusd_ecb_daily')));
+-  assert('два золотых ряда разных провайдеров остаются раздельными инструментами',
+-    provenance.filter((r) => r.asset_key === 'gold').length === 2
+-      && provenance.filter((r) => r.asset_key === 'gold').map((r) => r.provider).join(',') === 'gold-api,goldprice.dev',
+-    JSON.stringify(provenance.filter((r) => r.asset_key === 'gold')));
++  const ecb = provenance[0];
++  assert('ряд FX подписан справочным курсом (fx_reference) и единицей usd_per_eur',
++    ecb?.instrument_type === 'fx_reference' && ecb?.unit === 'usd_per_eur', JSON.stringify(ecb));
++  // Направление пары: в контракте нет поля, которое можно прочитать как обратную пару.
++  const usdEurColumns = (await exec(
++    `SELECT column_name FROM information_schema.columns
++      WHERE table_schema='public' AND table_name = ANY($1) AND column_name = 'frontend_asset_id'`,
++    [VIEWS],
++  )).rows;
++  assert('в контракте нет frontend_asset_id: направление задаёт только unit', usdEurColumns.length === 0, JSON.stringify(usdEurColumns));
++  const ecbPrices = (await exec(
++    `SELECT min(price)::text AS lo, max(price)::text AS hi FROM public.market_memory_observations_v2
++      WHERE instrument_id='eurusd_ecb_daily' AND observation_date < '${ECB_DATES[5]}'`,
++  )).rows[0];
++  assert('значение FX — USD за 1 EUR (около 1.09), а не обратная пара (около 0.9)',
++    Number(ecbPrices.hi) > 1 && Number(ecbPrices.hi) < 2 && Number(ecbPrices.lo) > 1,
++    JSON.stringify(ecbPrices));
+ 
+   // 6. Происхождение сохраняется.
+   const provenanceNulls = (await exec(
+@@ -326,30 +410,30 @@ try {
+             bool_and(observed_at is not null)::bool AS all_have_observed_at,
+             min(observation_method) AS method
+        FROM public.market_memory_observations_v2
+-      WHERE instrument_id = 'gold_api_xau_observed_daily'
++      WHERE instrument_id = 'eurusd_ecb_daily'
+       GROUP BY instrument_id`,
+   )).rows[0];
+-  assert('ряд gold-api: not_official_close=true и observed_at сохранены (не официальный close)',
+-    markers?.all_not_official === true && markers?.all_have_observed_at === true
+-      && markers?.method === 'last_received_quote_per_utc_day',
++  assert('ряд ECB: записанные маркеры читаются как есть, observed_at сохранён',
++    markers?.all_have_observed_at === true && markers?.method === 'ecb_daily_reference',
+     JSON.stringify(markers));
++  const leakedMarker = (await exec(
++    `SELECT count(*)::int AS n FROM public.market_memory_observations_v2 WHERE not_official_close IS TRUE`,
++  )).rows[0].n;
++  assert('маркеры неразрешённого ряда (EIA, not_official_close=true) наружу не протекают', leakedMarker === 0, String(leakedMarker));
+   const unknownMarker = (await exec(
+     `SELECT count(*)::int AS n FROM public.market_memory_observations_v2
+       WHERE observation_method IS NULL AND not_official_close IS NULL AND bar_closed IS NULL`,
+   )).rows[0].n;
+   assert('незаписанные маркеры остаются NULL, а не становятся false/ложью', unknownMarker > 0, String(unknownMarker));
+-  // Явный false от писателя — это false, а не NULL и не true (вторая ветвь CASE).
+-  await exec(`UPDATE public.asset_price_snapshots_v2
+-                 SET raw = '{"method":"daily_bar_close","is_closed":true,"not_official_close":false}'::jsonb
+-               WHERE instrument_id = 'sp500_yahoo_gspc' AND observation_date = '${SP500_DATES[0]}'`);
++  // Вторая ветвь CASE: false остаётся false, is_closed читается как bool, чужая строка не меняется.
+   const falseBranch = (await exec(
+     `SELECT not_official_close, bar_closed, observation_method
+        FROM public.market_memory_observations_v2
+-      WHERE instrument_id = 'sp500_yahoo_gspc' AND observation_date = '${SP500_DATES[0]}'`,
++      WHERE instrument_id = 'eurusd_ecb_daily' AND observation_date = '${ECB_DATES[0]}'`,
+   )).rows[0];
+   assert('CASE-маркеры: явный false остаётся false, is_closed=true читается как true',
+     falseBranch?.not_official_close === false && falseBranch?.bar_closed === true
+-      && falseBranch?.observation_method === 'daily_bar_close',
++      && falseBranch?.observation_method === 'ecb_daily_reference',
+     JSON.stringify(falseBranch));
+ 
+   // 7. Исправленные значения присоединены к своей строке.
+@@ -358,10 +442,11 @@ try {
+        FROM public.market_memory_observations_v2
+       WHERE revised_value IS NOT NULL ORDER BY 1,2`,
+   )).rows;
+-  assert('исправление присоединено ровно к своей строке (S&P 500 и gold-api)',
+-    revisions.length === 2
+-      && revisions.some((r) => r.instrument_id === 'sp500_yahoo_gspc' && r.d === SP500_DATES[1] && Number(r.revised) === 7150)
+-      && revisions.some((r) => r.instrument_id === 'gold_api_xau_observed_daily' && r.d === GOLDAPI_DATES[0] && Number(r.revised) === 4055),
++  assert('исправление присоединено к своей строке, правка внутреннего ряда наружу не выходит',
++    revisions.length === 1
++      && revisions[0].instrument_id === 'eurusd_ecb_daily'
++      && revisions[0].d === ECB_DATES[1]
++      && Math.abs(Number(revisions[0].revised) - (1.09 - 0.005 + 0.002)) < 0.0000001,
+     JSON.stringify(revisions));
+   const revisionLeak = (await exec(
+     `SELECT count(*)::int AS n FROM public.market_memory_observations_v2 o
+@@ -378,14 +463,13 @@ try {
+             not_official_close_count::int AS not_official
+        FROM public.market_memory_instruments_v2 ORDER BY instrument_id`,
+   )).rows;
+-  const gp = instruments.find((r) => r.instrument_id === 'gold_goldprice_xau_spot_daily');
+-  assert('покрытие GoldPrice: 22 наблюдения, первая и последняя даты ряда',
+-    gp?.n === 22 && gp.first_d === GOLDPRICE_DATES[0] && gp.last_d === GOLDPRICE_DATES[21], JSON.stringify(gp));
+-  const spxRow = instruments.find((r) => r.instrument_id === 'sp500_yahoo_gspc');
+-  assert('покрытие S&P 500: 5 наблюдений, 1 исправленное значение',
+-    spxRow?.n === 5 && spxRow.revised === 1, JSON.stringify(spxRow));
+-  assert('в представлении инструментов нет отключённых и пустых рядов',
+-    instruments.length === 5 && !instruments.some((r) => r.instrument_id === 'gold_fred_nasdaq_index'),
++  const gp = instruments.find((r) => r.instrument_id === 'eurusd_ecb_daily');
++  assert('покрытие разрешённого ряда: 22 наблюдения, первая и последняя даты, 1 исправление',
++    gp?.n === 22 && gp.first_d === ECB_DATES[0] && gp.last_d === ECB_DATES[21] && gp.revised === 1,
++    JSON.stringify(gp));
++  assert('в представлении инструментов только разрешённые ряды — ни отключённых, ни сверочных',
++    instruments.length === 1 && !instruments.some((r) => r.instrument_id === 'gold_fred_nasdaq_index')
++      && !instruments.some((r) => r.instrument_id === 'btc_fred_coinbase'),
+     JSON.stringify(instruments.map((r) => r.instrument_id)));
+   const crossCheck = (await exec(
+     `SELECT count(*)::int AS n FROM public.market_memory_instruments_v2 i
+@@ -420,11 +504,16 @@ try {
+   )).rows[0].mismatches;
+   assert('арифметика return_pct совпадает с независимой проверкой (lag по тому же ряду)', arithmetic === 0, String(arithmetic));
+ 
++  // Цена равна предыдущему наблюдению → доходность ровно 0 %, а не «нет данных».
++  const prevPrice = (await exec(
++    `SELECT price::text AS p FROM public.market_memory_observations_v2
++      WHERE instrument_id='eurusd_ecb_daily' ORDER BY observation_date DESC LIMIT 1`,
++  )).rows[0].p;
+   await exec(
+     `INSERT INTO public.asset_price_snapshots_v2
+        (instrument_id, asset_key, observation_date, snapshot_key, price, close, raw, retrieved_at, first_retrieved_at, source_url)
+      VALUES
+-       ('eurusd_ecb_daily','eurusd','${utcDay(-1)}','eurusd_ecb_daily|${utcDay(-1)}|',1.07,1.07,'{}'::jsonb, now(), now(), 'https://www.ecb.europa.eu/stats/eurofxref/')`,
++       ('eurusd_ecb_daily','eurusd','${utcDay(-1)}','eurusd_ecb_daily|${utcDay(-1)}|',${prevPrice},${prevPrice},'{}'::jsonb, now(), now(), 'https://www.ecb.europa.eu/stats/eurofxref/')`,
+   );
+   const exactZero = (await exec(
+     `SELECT r.return_pct::text AS value, r.status
+@@ -433,6 +522,9 @@ try {
+   )).rows[0];
+   assert('реальный 0 % отличим от отсутствия данных: return_pct = 0.000000 при status=computed',
+     exactZero?.status === 'computed' && Number(exactZero?.value) === 0, JSON.stringify(exactZero));
++  // Строка добавлена только для этой проверки: убираем, чтобы не менять ожидаемые счётчики.
++  await exec(`DELETE FROM public.asset_price_snapshots_v2
++               WHERE instrument_id='eurusd_ecb_daily' AND observation_date='${utcDay(-1)}'`);
+ 
+   // 10. Недостаточная история → NULL, а не 0.
+   const insufficient = (await exec(
+@@ -452,14 +544,13 @@ try {
+   const shortSeries = (await exec(
+     `SELECT r.lookback_observations, r.status
+        FROM public.market_memory_returns_v2 r
+-      WHERE r.instrument_id='gold_api_xau_observed_daily'
+-        AND r.observation_date=(SELECT max(observation_date) FROM public.market_memory_observations_v2
+-                                 WHERE instrument_id='gold_api_xau_observed_daily')
++      WHERE r.instrument_id='eurusd_ecb_daily'
++        AND r.observation_date=(SELECT min(observation_date) FROM public.market_memory_observations_v2
++                                 WHERE instrument_id='eurusd_ecb_daily')
+       ORDER BY 1`,
+   )).rows;
+-  assert('короткий ряд (3 наблюдения): 1 наблюдение — расчёт, 5 и 21 — недостаточно истории',
+-    shortSeries.length === 3 && shortSeries[0].status === 'computed'
+-      && shortSeries[1].status === 'insufficient_history' && shortSeries[2].status === 'insufficient_history',
++  assert('первое наблюдение ряда: 1, 5 и 21 — недостаточно истории',
++    shortSeries.length === 3 && shortSeries.every((row) => row.status === 'insufficient_history'),
+     JSON.stringify(shortSeries));
+ 
+   // 11. Базовое наблюдение всегда из того же инструмента.
+@@ -487,7 +578,7 @@ try {
+     'дубликат (instrument_id, observation_date) отклоняется уникальным индексом 23505',
+     `INSERT INTO public.asset_price_snapshots_v2
+        (instrument_id, asset_key, observation_date, snapshot_key, price, source_url)
+-     VALUES ('sp500_yahoo_gspc','sp500','${SP500_DATES[0]}','sp500_yahoo_gspc|dup|',7001,'https://finance.yahoo.com/quote/%5EGSPC')`,
++     VALUES ('eurusd_ecb_daily','eurusd','${ECB_DATES[0]}','eurusd_ecb_daily|dup|',1.09,'https://www.ecb.europa.eu/stats/eurofxref/')`,
+     /23505|asset_price_snapshots_v2_daily_unique/,
+   );
+ 
+@@ -610,8 +701,9 @@ try {
+       ORDER BY 1`,
+     [VIEWS],
+   )).rows.map((r) => r.name);
+-  const allowed = new Set([...VIEWS, 'asset_instruments_v2', 'asset_price_snapshots_v2', 'asset_price_revisions_v1']);
+-  assert('контракт ссылается только на реестр инструментов, снимки и журнал исправлений',
++  const allowed = new Set([...VIEWS, 'asset_instruments_v2', 'asset_price_snapshots_v2', 'asset_price_revisions_v1',
++    'market_memory_public_sources_v1']);
++  assert('контракт ссылается только на реестр инструментов, снимки, журнал исправлений и allowlist',
+     referenced.length > 0 && referenced.every((name) => allowed.has(name)), JSON.stringify(referenced));
+ 
+   const functionsAdded = (await exec(
+@@ -623,14 +715,14 @@ try {
+   // 14. Сортировка, ограничение выборки и фильтр по инструменту.
+   const ordered = (await exec(
+     `SELECT observation_date::text AS d FROM public.market_memory_observations_v2
+-      WHERE instrument_id='gold_goldprice_xau_spot_daily'
++      WHERE instrument_id='eurusd_ecb_daily'
+       ORDER BY observation_date DESC LIMIT 3`,
+   )).rows.map((r) => r.d);
+   assert('фильтр по инструменту + сортировка по убыванию даты + limit работают',
+-    JSON.stringify(ordered) === JSON.stringify([...GOLDPRICE_DATES].reverse().slice(0, 3)), JSON.stringify(ordered));
++    JSON.stringify(ordered) === JSON.stringify([...ECB_DATES].reverse().slice(0, 3)), JSON.stringify(ordered));
+   const returnsOrdered = (await exec(
+     `SELECT lookback_observations FROM public.market_memory_returns_v2
+-      WHERE instrument_id='gold_goldprice_xau_spot_daily' AND observation_date='${GOLDPRICE_DATES[21]}'
++      WHERE instrument_id='eurusd_ecb_daily' AND observation_date='${ECB_DATES[21]}'
+       ORDER BY lookback_observations`,
+   )).rows.map((r) => r.lookback_observations);
+   assert('фильтр расчётов по инструменту, дате и горизонту работает', JSON.stringify(returnsOrdered) === '[1,5,21]', JSON.stringify(returnsOrdered));
+@@ -645,10 +737,10 @@ try {
+             archive_generated_at::text AS archive_generated_at
+        FROM public.market_memory_summary_v2`,
+   )).rows[0];
+-  assert('сводка архива: 5 инструментов, 38 наблюдений, последняя дата — завершённый день',
+-    Number(summary.observations_total) === 38 && Number(summary.instruments_with_history) === 5
+-      && summary.last_observation_date === utcDay(-1)
+-      && summary.first_observation_date === GOLDPRICE_DATES[0]
++  assert('сводка архива: 1 инструмент, 22 наблюдения, последняя дата — завершённый день',
++    Number(summary.observations_total) === 22 && Number(summary.instruments_with_history) === 1
++      && summary.last_observation_date === ECB_DATES[21]
++      && summary.first_observation_date === ECB_DATES[0]
+       && summary.latest_retrieved_at !== null && summary.archive_generated_at !== null,
+     JSON.stringify(summary));
+ 
+@@ -698,13 +790,17 @@ try {
+     [VIEWS],
+   )).rows[0].n;
+   assert('откат удаляет все четыре представления', afterRollback === 0, String(afterRollback));
++  const allowlistAfterRollback = (await exec(
++    `SELECT to_regclass('public.market_memory_public_sources_v1') IS NULL AS gone`,
++  )).rows[0].gone;
++  assert('откат удаляет allowlist публикуемых рядов', allowlistAfterRollback === true, String(allowlistAfterRollback));
+   const afterCounts = (await exec(
+     `SELECT (SELECT count(*)::int FROM public.asset_price_snapshots_v2) AS snapshots,
+             (SELECT count(*)::int FROM public.asset_instruments_v2) AS instruments,
+             (SELECT count(*)::int FROM public.asset_price_revisions_v1) AS revisions`,
+   )).rows[0];
+   assert('откат не удаляет ни одного наблюдения, инструмента и исправления',
+-    Number(afterCounts.snapshots) === Number(beforeCounts.snapshots) + 1
++    Number(afterCounts.snapshots) === Number(beforeCounts.snapshots)
+       && Number(afterCounts.instruments) === Number(beforeCounts.instruments)
+       && Number(afterCounts.revisions) === Number(beforeCounts.revisions),
+     `${JSON.stringify(beforeCounts)} → ${JSON.stringify(afterCounts)}`);
+@@ -720,7 +816,7 @@ try {
+             (SELECT count(*)::int FROM public.market_memory_returns_v2 WHERE status='computed') AS computed_returns`,
+   )).rows[0];
+   assert('postflight: данные и расчёты на месте после отката и повторного применения',
+-    Number(restoredCounts.observations) === 38 && Number(restoredCounts.instruments) === 5
++    Number(restoredCounts.observations) === 22 && Number(restoredCounts.instruments) === 1
+       && Number(restoredCounts.computed_returns) > 0,
+     JSON.stringify(restoredCounts));
+ } catch (error) {
+diff --git a/scripts/pg-market-memory-v2-fixture.mjs b/scripts/pg-market-memory-v2-fixture.mjs
+index e3c9997..f82f240 100644
+--- a/scripts/pg-market-memory-v2-fixture.mjs
++++ b/scripts/pg-market-memory-v2-fixture.mjs
+@@ -1,6 +1,13 @@
+-// Точная схема Production таблиц, которых касается контракт market_memory_public_v2
++// Схема Production таблиц, которых касается контракт market_memory_public_v2
+ // (сверено по миграциям 20261022100000, 20261022101000, 20261123171000,
+-// 20261128072159 и 20261205130000), и кластерные роли Supabase.
++// 20261128072159, 20261205120000, 20261205130000 и 20261207090000), и кластерные
++// роли Supabase.
++//
++// Отличие от Production, которое нельзя не назвать: здесь только схема и роли.
++// Состав инструментов и наблюдений задаёт вызывающий скрипт, и он тестовый —
++// это не выгрузка Production. CHECK-констрейнт asset_key повторяет действующий
++// в Production, поэтому содержит и выбывшее значение `sp500`: схема его не
++// удаляет, но ни одна проверка строк с этим активом не создаёт.
+ //
+ // Общий fixture для scripts/pg-market-memory-v2-check.mjs (контракт) и
+ // scripts/pg-market-memory-v2-plan.mjs (планы на синтетическом объёме):
+@@ -25,7 +32,7 @@ CREATE TABLE public.asset_instruments_v2 (
+   created_at timestamptz NOT NULL DEFAULT now(),
+   updated_at timestamptz NOT NULL DEFAULT now(),
+   CONSTRAINT asset_instruments_v2_asset_key_check
+-    CHECK (asset_key = ANY (ARRAY['sp500','btc','Brent','gold','eurusd','silver','platinum','palladium'])),
++    CHECK (asset_key = ANY (ARRAY['sp500','btc','Brent','gold','eurusd','silver','platinum','palladium','brent-spot-eia'])),
+   CONSTRAINT asset_instruments_v2_frequency_check
+     CHECK (frequency = ANY (ARRAY['daily','intraday_snapshot']))
+ );
+@@ -55,7 +62,7 @@ CREATE TABLE public.asset_price_snapshots_v2 (
+   created_at timestamptz NOT NULL DEFAULT now(),
+   updated_at timestamptz NOT NULL DEFAULT now(),
+   CONSTRAINT asset_price_snapshots_v2_asset_key_check
+-    CHECK (asset_key = ANY (ARRAY['sp500','btc','Brent','gold','eurusd','silver','platinum','palladium'])),
++    CHECK (asset_key = ANY (ARRAY['sp500','btc','Brent','gold','eurusd','silver','platinum','palladium','brent-spot-eia'])),
+   CONSTRAINT asset_price_snapshots_v2_time_present
+     CHECK (observation_date IS NOT NULL OR price_timestamp IS NOT NULL)
+ );
+diff --git a/scripts/pg-market-memory-v2-plan.mjs b/scripts/pg-market-memory-v2-plan.mjs
+index 8acb357..6e2cf61 100644
+--- a/scripts/pg-market-memory-v2-plan.mjs
++++ b/scripts/pg-market-memory-v2-plan.mjs
+@@ -73,7 +73,7 @@ const LOAD_SQL = (scale) => {
+ INSERT INTO public.asset_instruments_v2
+  (id, asset_key, provider, provider_symbol, display_name, instrument_type, currency, unit,
+   frequency, is_primary, enabled)
+-SELECT 'perf_daily_' || g, (ARRAY['sp500','Brent','gold','eurusd','btc','silver'])[1 + (g % 6)],
++SELECT 'perf_daily_' || g, (ARRAY['platinum','Brent','gold','eurusd','btc','silver'])[1 + (g % 6)],
+        'perf', 'P' || g, 'Perf daily ' || g, 'commodity_spot', 'USD', 'usd_per_troy_ounce',
+        'daily', false, true
+   FROM generate_series(1, ${dailyInstruments}) g;
+diff --git a/src/data/liveMarketMemory.ts b/src/data/liveMarketMemory.ts
+index 2f08da4..fb5aaa4 100644
+--- a/src/data/liveMarketMemory.ts
++++ b/src/data/liveMarketMemory.ts
+@@ -14,6 +14,9 @@ import { INSTRUMENT_UNIT_LABELS } from '@/lib/marketUnits';
+  *   * NULL остаётся отсутствующим значением и никогда не становится нулём;
+  *   * единица измерения приходит из реестра инструментов и показывается рядом
+  *     с числом, поэтому пункты индекса не читаются как USD за унцию;
++ *   * направление валютной пары задаёт только `unit` (`usd_per_eur` = «USD за
++ *     1 EUR»): поля вида `usd-eur`, которое читается как обратная пара, в
++ *     контракте нет;
+  *   * некорректный ответ источника — ошибка, а не «пустой архив».
+  */
+ 
+@@ -38,7 +41,6 @@ export interface MemorySummary {
+ export interface MemoryInstrument {
+   instrumentId: string;
+   assetKey: string;
+-  frontendAssetId: string;
+   provider: string;
+   providerSymbol: string | null;
+   displayName: string;
+@@ -62,7 +64,6 @@ export interface MemoryInstrument {
+ export interface MemoryObservation {
+   instrumentId: string;
+   assetKey: string;
+-  frontendAssetId: string;
+   provider: string;
+   instrumentType: string;
+   unit: string;
+@@ -205,7 +206,6 @@ export function normalizeInstrument(row: Row): MemoryInstrument {
+   return {
+     instrumentId: requiredText(row, 'instrument_id'),
+     assetKey: requiredText(row, 'asset_key'),
+-    frontendAssetId: requiredText(row, 'frontend_asset_id'),
+     provider: requiredText(row, 'provider'),
+     providerSymbol: optionalText(row.provider_symbol),
+     displayName: requiredText(row, 'display_name'),
+@@ -234,7 +234,6 @@ export function normalizeObservation(row: Row): MemoryObservation {
+   return {
+     instrumentId: requiredText(row, 'instrument_id'),
+     assetKey: requiredText(row, 'asset_key'),
+-    frontendAssetId: requiredText(row, 'frontend_asset_id'),
+     provider: requiredText(row, 'provider'),
+     instrumentType: requiredText(row, 'instrument_type'),
+     unit: requiredText(row, 'unit'),
+@@ -362,13 +361,13 @@ export function returnFor(series: MarketMemorySeries, observationDate: string, l
+ 
+ const SUMMARY_COLUMNS = 'observations_total, instruments_with_history, first_observation_date, last_observation_date, latest_retrieved_at, archive_utc_date, archive_generated_at';
+ const INSTRUMENT_COLUMNS = [
+-  'instrument_id', 'asset_key', 'frontend_asset_id', 'provider', 'provider_symbol', 'display_name',
++  'instrument_id', 'asset_key', 'provider', 'provider_symbol', 'display_name',
+   'instrument_type', 'currency', 'unit', 'frequency', 'is_primary', 'observation_count',
+   'first_observation_date', 'last_observation_date', 'last_observed_at', 'earliest_first_retrieved_at',
+   'latest_retrieved_at', 'not_official_close_count', 'revised_observation_count', 'source_url',
+ ].join(', ');
+ const OBSERVATION_COLUMNS = [
+-  'instrument_id', 'asset_key', 'frontend_asset_id', 'provider', 'instrument_type', 'unit', 'currency',
++  'instrument_id', 'asset_key', 'provider', 'instrument_type', 'unit', 'currency',
+   'observation_date', 'observed_at', 'price', 'close', 'previous_price', 'source_change_pct',
+   'observation_method', 'not_official_close', 'bar_closed', 'source_url', 'retrieved_at',
+   'first_retrieved_at', 'revised_value', 'revision_seen_at',
+diff --git a/supabase/migrations/20261205190000_market_memory_public_v2.sql b/supabase/migrations/20261205190000_market_memory_public_v2.sql
+index 09a7c32..a57b245 100644
+--- a/supabase/migrations/20261205190000_market_memory_public_v2.sql
++++ b/supabase/migrations/20261205190000_market_memory_public_v2.sql
+@@ -1,12 +1,36 @@
+ -- Market Memory v2: публичный архив исторических рыночных наблюдений.
+ --
+--- Контракт `market_memory_public_v2` — четыре представления:
++-- Контракт `market_memory_public_v2` — allowlist публикуемых рядов и четыре
++-- представления, которые его соблюдают:
+ --   market_memory_observations_v2 — датированные наблюдения с происхождением;
+ --   market_memory_instruments_v2  — покрытие истории по инструментам;
+ --   market_memory_returns_v2      — расчётные доходности (только при достаточных данных);
+ --   market_memory_summary_v2      — сводные показатели архива.
+ --
++-- Правило публикации (решение владельца, 08.12.2026):
++--   * публикуется только ряд, у которого одновременно is_primary = true,
++--     источник имеет подтверждённый статус `pass` в реестре оснований показа
++--     (src/data/sourceLicenses.json), а инструмент не является внутренним,
++--     вспомогательным или сверочным;
++--   * `enabled = true` — флаг писателя, а не разрешение на показ: он говорит,
++--     что в ряд пишут, и ничего не говорит о правах;
++--   * состав публикуемых рядов задан явно таблицей
++--     market_memory_public_sources_v1 (allowlist), а не вычисляется из данных:
++--     SQL не может прочитать реестр репозитория, поэтому единственный
++--     безопасный вариант — перечислить разрешённые ряды и проверять список
++--     тестом tests/market-memory-publication.test.mjs. Если статус источника в
++--     реестре опустится до warning/blocked/not-verified, тест упадёт, пока
++--     строку не уберут из allowlist; незаметно опубликовать нельзя;
++--   * строки, которые сейчас не проходят правило (EIA Brent-спот, Kraken,
++--     gold-api, goldprice.dev — статус warning; FRED — not-verified и сверка),
++--     остаются в базе и живут в live-блоках, но в публичный архив не попадают
++--     до отдельного решения владельца и правки allowlist.
++--
+ -- Правила контракта:
++--   * валюта не переворачивается: ряд описывается asset_key и unit из реестра
++--     инструментов (`usd_per_eur` = «USD за 1 EUR»). Поля вида `usd-eur`,
++--     которое можно прочитать как обратную пару, контракт не отдаёт вовсе —
++--     именно из-за этой двусмысленности frontend_asset_id убран;
+ --   * одно наблюдение = один инструмент + одна дата наблюдения. Ряды разных
+ --     провайдеров никогда не склеиваются: золотой индекс FRED/Nasdaq ( пункты)
+ --     не выдаётся за спот XAU/USD (USD за тройскую унцию), спот Brent не
+@@ -41,15 +65,57 @@
+ -- Production — scripts/pg-market-memory-v2-fixture.mjs), планы на синтетическом
+ -- объёме — scripts/pg-market-memory-v2-plan.mjs.
+ 
++-- Allowlist подтверждённых источников. Единственный источник истины по правам —
++-- реестр репозитория; здесь только его проекция на конкретные ряды.
++-- Обновление статуса в реестре без правки этой таблицы ловится тестом.
++create table if not exists public.market_memory_public_sources_v1 (
++  instrument_id text primary key references public.asset_instruments_v2(id),
++  source_id text not null,
++  registry_status text not null,
++  approved_on date not null,
++  basis text not null,
++  created_at timestamptz not null default now(),
++  constraint market_memory_public_sources_v1_status_check
++    check (registry_status = 'pass')
++);
++
++comment on table public.market_memory_public_sources_v1 is
++  'Market Memory v2: allowlist публикуемых рядов. Строка есть — ряд публикуется (при is_primary), строки нет — ряд остаётся внутренним. registry_status фиксирует статус источника в реестре на момент одобрения и может быть только pass.';
++
++comment on column public.market_memory_public_sources_v1.source_id is
++  'id источника в src/data/sourceLicenses.json; сверяется тестом tests/market-memory-publication.test.mjs.';
++
++alter table public.market_memory_public_sources_v1 enable row level security;
++revoke all on public.market_memory_public_sources_v1 from public, anon, authenticated;
++grant select on public.market_memory_public_sources_v1 to service_role;
++
++-- На 08.12.2026 правило публикации проходит ровно один ряд в Production:
++-- справочный курс ECB. EIA и Kraken — warning (письменного разрешения нет),
++-- gold-api — warning, goldprice.dev — warning, FRED — not-verified и сверка.
++insert into public.market_memory_public_sources_v1
++  (instrument_id, source_id, registry_status, approved_on, basis)
++values
++  ('eurusd_ecb_daily', 'ecb', 'pass', date '2026-12-08',
++   'Реестр src/data/sourceLicenses.json: ecb — status=pass, usage=primary, basis=public-text; ряд — справочный курс ЕЦБ, не сверочный')
++on conflict (instrument_id) do update set
++  source_id = excluded.source_id,
++  registry_status = excluded.registry_status,
++  approved_on = excluded.approved_on,
++  basis = excluded.basis;
++
++-- Представления пересоздаются, а не «or replace»: список колонок меняется
++-- (убран frontend_asset_id), а create or replace view не умеет удалять колонки.
++-- Порядок — от зависимых к базовому, чтобы не понадобился cascade.
++drop view if exists public.market_memory_summary_v2;
++drop view if exists public.market_memory_returns_v2;
++drop view if exists public.market_memory_instruments_v2;
++drop view if exists public.market_memory_observations_v2;
++
+ create or replace view public.market_memory_observations_v2
+ with (security_invoker = false) as
+ select
+   s.instrument_id,
+   s.asset_key,
+-  case lower(s.asset_key)
+-    when 'eurusd' then 'usd-eur'
+-    else lower(s.asset_key)
+-  end as frontend_asset_id,
+   i.provider,
+   i.provider_symbol,
+   i.display_name,
+@@ -83,6 +149,8 @@ select
+ from public.asset_price_snapshots_v2 s
+ join public.asset_instruments_v2 i
+   on i.id = s.instrument_id
++join public.market_memory_public_sources_v1 allowed
++  on allowed.instrument_id = i.id
+ left join lateral (
+   select r.revised_value, r.revision_seen_at
+   from public.asset_price_revisions_v1 r
+@@ -92,6 +160,8 @@ left join lateral (
+   limit 1
+ ) rev on true
+ where i.enabled = true
++  and i.is_primary = true
++  and allowed.registry_status = 'pass'
+   and s.observation_date is not null
+   and s.price > 0
+   and s.observation_date < (now() at time zone 'utc')::date;
+@@ -104,7 +174,6 @@ with (security_invoker = false) as
+ select
+   o.instrument_id,
+   o.asset_key,
+-  o.frontend_asset_id,
+   o.provider,
+   o.provider_symbol,
+   o.display_name,
+@@ -126,7 +195,6 @@ from public.market_memory_observations_v2 o
+ group by
+   o.instrument_id,
+   o.asset_key,
+-  o.frontend_asset_id,
+   o.provider,
+   o.provider_symbol,
+   o.display_name,
+@@ -144,7 +212,6 @@ with (security_invoker = false) as
+ select
+   r.instrument_id,
+   r.asset_key,
+-  r.frontend_asset_id,
+   r.provider,
+   r.display_name,
+   r.instrument_type,
+@@ -168,7 +235,6 @@ from (
+   select
+     n.instrument_id,
+     n.asset_key,
+-    n.frontend_asset_id,
+     n.provider,
+     n.display_name,
+     n.instrument_type,
+@@ -195,7 +261,6 @@ from (
+     select
+       o.instrument_id,
+       o.asset_key,
+-      o.frontend_asset_id,
+       o.provider,
+       o.display_name,
+       o.instrument_type,
+diff --git a/supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql b/supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql
+index 44c858e..dbdaaa2 100644
+--- a/supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql
++++ b/supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql
+@@ -1,7 +1,8 @@
+ -- Откат миграции 20261205190000_market_memory_public_v2.
+ --
+ -- Что делает: удаляет четыре публичных представления контракта
+--- market_memory_public_v2 и возвращает схему к состоянию до миграции.
++-- market_memory_public_v2 и allowlist публикуемых рядов
++-- (market_memory_public_sources_v1), возвращая схему к состоянию до миграции.
+ --
+ -- Чего НЕ делает: не трогает asset_price_snapshots_v2, asset_instruments_v2,
+ -- asset_price_revisions_v1 и не удаляет ни одного наблюдения — история
+@@ -19,6 +20,9 @@ drop view if exists public.market_memory_returns_v2;
+ drop view if exists public.market_memory_instruments_v2;
+ drop view if exists public.market_memory_observations_v2;
+ 
++-- Allowlist — тоже объект миграции: без него схема не совпадает с состоянием до неё.
++drop table if exists public.market_memory_public_sources_v1;
++
+ notify pgrst, 'reload schema';
+ 
+ -- Postflight-проверка отката (только чтение). Ожидаемый результат: 0 строк.
+diff --git a/tests/market-memory-contract.test.mjs b/tests/market-memory-contract.test.mjs
+index 82c30f4..bdf55d5 100644
+--- a/tests/market-memory-contract.test.mjs
++++ b/tests/market-memory-contract.test.mjs
+@@ -47,12 +47,24 @@ function viewDefinition(name) {
+   return sqlOnly(migration.slice(start, end === undefined || end < 0 ? undefined : end));
+ }
+ 
+-test('миграция создаёт ровно четыре представления контракта и ничего больше', () => {
++test('миграция создаёт allowlist и ровно четыре представления контракта', () => {
+   const created = [...migration.matchAll(/create or replace view public\.(\w+)/g)].map(([, name]) => name);
+   assert.deepEqual(created, VIEWS);
+-  for (const forbidden of ['create table', 'alter table', 'insert into', 'update public', 'delete from', 'drop table', 'truncate']) {
+-    assert.ok(!new RegExp(forbidden, 'i').test(migrationSql), `миграция не должна содержать «${forbidden}»`);
++  const tables = [...migration.matchAll(/create table if not exists public\.(\w+)/g)].map(([, name]) => name);
++  assert.deepEqual(tables, ['market_memory_public_sources_v1'],
++    'единственная таблица миграции — allowlist публикуемых рядов');
++  assert.match(migrationSql, /insert into public\.market_memory_public_sources_v1/i,
++    'allowlist заполняется той же миграцией: разрешение нельзя «забыть» внести');
++  // Никакой записи в нижележащие таблицы: архив читает, а не сочиняет историю.
++  for (const forbidden of [
++    /insert into public\.asset_/i, /update public\.asset_/i, /delete from public\.asset_/i,
++    /drop table public\.asset_/i, /truncate/i, /create index/i,
++  ]) {
++    assert.ok(!forbidden.test(migrationSql), `миграция не должна содержать ${forbidden}`);
+   }
++  // alter table допустим только для собственной таблицы allowlist (RLS).
++  const altered = [...migrationSql.matchAll(/alter table (public\.\w+)/gi)].map(([, name]) => name);
++  assert.deepEqual(altered, ['public.market_memory_public_sources_v1']);
+   assert.doesNotMatch(migrationSql, /create (or replace )?function|security definer/i,
+     'SECURITY DEFINER-функции не нужны: контракт читается через представления');
+   assert.match(migrationSql, /notify pgrst, 'reload schema';/i);
+diff --git a/tests/market-memory-data.test.mjs b/tests/market-memory-data.test.mjs
+index f3714f3..e278fdb 100644
+--- a/tests/market-memory-data.test.mjs
++++ b/tests/market-memory-data.test.mjs
+@@ -92,7 +92,6 @@ globalThis.__memoryCalls = [];
+ const instrumentRow = {
+   instrument_id: 'gold_goldprice_xau_spot_daily',
+   asset_key: 'gold',
+-  frontend_asset_id: 'gold',
+   provider: 'goldprice.dev',
+   provider_symbol: 'XAU-USD-SPOT',
+   display_name: 'Gold spot XAU/USD: GoldPrice.dev spot, 15-minute delayed',
+@@ -115,7 +114,6 @@ const instrumentRow = {
+ const observationRow = {
+   instrument_id: 'gold_goldprice_xau_spot_daily',
+   asset_key: 'gold',
+-  frontend_asset_id: 'gold',
+   provider: 'goldprice.dev',
+   instrument_type: 'commodity_spot',
+   unit: 'usd_per_troy_ounce',
+@@ -318,11 +316,11 @@ test('ряд запрашивается только по своему инст
+ 
+   globalThis.__memoryCalls = [];
+   globalThis.__memoryResponder = (state) => (state.table === 'market_memory_observations_v2'
+-    ? { data: [{ ...observationRow, instrument_id: 'brent_yahoo_bzf' }], error: null }
++    ? { data: [{ ...observationRow, instrument_id: 'brent_spot_eia_daily' }], error: null }
+     : { data: [], error: null });
+   await assert.rejects(
+     () => fetchMarketMemorySeries('gold_goldprice_xau_spot_daily'),
+-    /другой инструмент: brent_yahoo_bzf/,
++    /другой инструмент: brent_spot_eia_daily/,
+     'ряды разных инструментов не склеиваются',
+   );
+ });
+@@ -334,3 +332,36 @@ test('ошибка источника превращается в исключе
+   globalThis.__memoryResponder = () => ({ data: { unexpected: 'object' }, error: null });
+   await assert.rejects(() => fetchMarketMemoryCatalog(), MarketMemoryContractError);
+ });
++
++test('направление валютной пары: значение читается по unit, а не по выбывшему frontend-id', () => {
++  // ECB отдаёт USD за 1 EUR. В контракте нет frontend_asset_id, поэтому
++  // единственная подпись направления — unit реестра.
++  assert.equal(unitLabel('usd_per_eur'), 'USD за 1 EUR');
++  assert.equal(unitLabel('eurusd'), 'eurusd', 'неизвестный код единицы отдаётся как есть, а не додумывается');
++
++  const fxRow = {
++    instrument_id: 'eurusd_ecb_daily',
++    asset_key: 'eurusd',
++    provider: 'ECB',
++    instrument_type: 'fx_reference',
++    unit: 'usd_per_eur',
++    currency: 'USD',
++    observation_date: '2026-12-05',
++    observed_at: '2026-12-05T14:15:00.000Z',
++    price: '1.0840000000',
++    close: '1.0840000000',
++    previous_price: null,
++    source_change_pct: null,
++    observation_method: null,
++    not_official_close: null,
++    bar_closed: null,
++    source_url: 'https://www.ecb.europa.eu/stats/eurofxref/',
++    retrieved_at: '2026-12-05T14:20:00.000Z',
++    first_retrieved_at: '2026-12-05T14:20:00.000Z',
++  };
++  const observation = normalizeObservation(fxRow);
++  assert.equal(observation.unit, 'usd_per_eur');
++  assert.equal(observation.price, 1.084, 'значение не переворачивается: 1.084 USD за 1 EUR');
++  assert.equal(unitLabel(observation.unit), 'USD за 1 EUR');
++  assert.equal('frontendAssetId' in observation, false, 'поле, читаемое как обратная пара, из контракта убрано');
++});
+diff --git a/tests/market-memory-publication.test.mjs b/tests/market-memory-publication.test.mjs
+new file mode 100644
+index 0000000..7b61f16
+--- /dev/null
++++ b/tests/market-memory-publication.test.mjs
+@@ -0,0 +1,155 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { readFile, readdir } from 'node:fs/promises';
++
++// Сторож правила публикации Market Memory v2 (решение владельца, 08.12.2026):
++//
++//   публикуется только ряд, у которого одновременно is_primary = true,
++//   источник имеет подтверждённый статус `pass` в реестре оснований показа,
++//   а инструмент не является внутренним, вспомогательным или сверочным.
++//
++// SQL не умеет читать `src/data/sourceLicenses.json`, поэтому состав публикуемых
++// рядов задан явной таблицей `market_memory_public_sources_v1` в миграции.
++// Этот тест держит связь между двумя источниками истины: миграцией и реестром.
++// Если статус источника в реестре опустится до warning/blocked/not-verified,
++// тест упадёт, пока строку не уберут из allowlist, — незаметно опубликовать
++// запрещённые данные нельзя.
++
++const migration = await readFile(
++  new URL('../supabase/migrations/20261205190000_market_memory_public_v2.sql', import.meta.url),
++  'utf8',
++);
++const rollback = await readFile(
++  new URL('../supabase/sql/2026-12-05_market_memory_public_v2_rollback.sql', import.meta.url),
++  'utf8',
++);
++const registry = JSON.parse(
++  await readFile(new URL('../src/data/sourceLicenses.json', import.meta.url), 'utf8'),
++);
++const dataLayer = await readFile(
++  new URL('../src/data/liveMarketMemory.ts', import.meta.url),
++  'utf8',
++);
++
++const migrationsDirectory = new URL('../supabase/migrations/', import.meta.url);
++const migrationFiles = (await readdir(migrationsDirectory)).filter((name) => name.endsWith('.sql'));
++const allMigrations = (
++  await Promise.all(migrationFiles.map((name) => readFile(new URL(name, migrationsDirectory), 'utf8')))
++).join('\n');
++
++const STATUS_BY_SOURCE = new Map(registry.sources.map((entry) => [entry.id, entry.status]));
++const USAGE_BY_SOURCE = new Map(registry.sources.map((entry) => [entry.id, entry.usage]));
++
++/** Строки, которые миграция кладёт в allowlist: (instrument_id, source_id, status, ...). */
++function allowlistSeed(sql) {
++  const block = sql.slice(sql.indexOf('insert into public.market_memory_public_sources_v1'));
++  const body = block.slice(0, block.indexOf('on conflict'));
++  return [...body.matchAll(/\(\s*'([a-z0-9_-]+)',\s*'([a-z0-9.-]+)',\s*'([a-z-]+)'/g)].map(([, instrument, source, status]) => ({
++    instrument,
++    source,
++    status,
++  }));
++}
++
++/** Определение представления без шапки-комментария. */
++function viewBody(sql, name) {
++  const start = sql.search(new RegExp(`create or replace view public\\.${name}\\b`));
++  assert.ok(start >= 0, `представление ${name} не найдено в миграции`);
++  const rest = sql.slice(start);
++  const end = rest.indexOf('comment on view');
++  return end === -1 ? rest : rest.slice(0, end);
++}
++
++test('allowlist не пуст и каждая строка ссылается на источник со статусом pass', () => {
++  const seed = allowlistSeed(migration);
++  assert.ok(seed.length > 0, 'allowlist обязан содержать хотя бы один подтверждённый ряд');
++  for (const entry of seed) {
++    assert.ok(STATUS_BY_SOURCE.has(entry.source), `источник ${entry.source} отсутствует в реестре лицензий`);
++    assert.equal(
++      STATUS_BY_SOURCE.get(entry.source),
++      'pass',
++      `источник ${entry.source} имеет статус ${STATUS_BY_SOURCE.get(entry.source)}: warning/blocked/not-verified — не разрешение на показ`,
++    );
++    assert.equal(entry.status, 'pass', 'в allowlist допустим только статус pass');
++  }
++});
++
++test('в allowlist нет источников со статусом ниже pass и внутренних сверок', () => {
++  const seed = allowlistSeed(migration);
++  const allowedSources = seed.map((entry) => entry.source);
++  for (const [id, status] of STATUS_BY_SOURCE) {
++    if (status === 'pass') continue;
++    assert.ok(!allowedSources.includes(id), `источник ${id} (${status}) не может быть в allowlist`);
++  }
++  // Сверочные ряды не публикуются, даже когда их источник когда-нибудь получит pass.
++  for (const entry of seed) {
++    assert.notEqual(USAGE_BY_SOURCE.get(entry.source), 'crosscheck', `сверочный источник ${entry.source} не публикуется`);
++  }
++});
++
++test('каждый ряд allowlist — реальный инструмент из миграций репозитория', () => {
++  for (const entry of allowlistSeed(migration)) {
++    assert.match(
++      allMigrations,
++      new RegExp(`'${entry.instrument}'`),
++      `инструмент ${entry.instrument} не заводится ни одной миграцией — строка allowlist повиснет на внешнем ключе`,
++    );
++  }
++});
++
++test('представление наблюдений публикует только primary-ряды из allowlist', () => {
++  const body = viewBody(migration, 'market_memory_observations_v2');
++  assert.match(body, /join public\.market_memory_public_sources_v1 allowed\s+on allowed\.instrument_id = i\.id/,
++    'публикация обязана опираться на allowlist, а не только на enabled');
++  assert.match(body, /allowed\.registry_status = 'pass'/, 'статус источника проверяется в самом представлении');
++  assert.match(body, /i\.is_primary = true/, 'не-primary ряд не публикуется');
++  assert.match(body, /i\.enabled = true/, 'выключенный ряд не публикуется');
++  assert.doesNotMatch(body, /is_primary\s*=\s*false/, 'условие is_primary не должно быть инвертировано');
++});
++
++test('enabled сам по себе не является разрешением: без allowlist строка не публикуется', () => {
++  const body = viewBody(migration, 'market_memory_observations_v2');
++  assert.ok(!/where\s+i\.enabled = true\s*;/i.test(body), 'фильтр не может заканчиваться на enabled');
++  const allowedJoin = body.indexOf('market_memory_public_sources_v1');
++  const where = body.indexOf('where i.enabled = true');
++  assert.ok(allowedJoin > 0 && where > allowedJoin, 'allowlist обязан участвовать в соединении до фильтра');
++});
++
++test('allowlist закрыт для anon: список разрешённых рядов не публичные данные', () => {
++  assert.match(migration, /alter table public\.market_memory_public_sources_v1 enable row level security;/);
++  assert.match(migration, /revoke all on public\.market_memory_public_sources_v1 from public, anon, authenticated;/);
++  assert.match(migration, /grant select on public\.market_memory_public_sources_v1 to service_role;/);
++  assert.doesNotMatch(migration, /grant [^;]*on public\.market_memory_public_sources_v1 to [^;]*anon/i);
++});
++
++test('статус в allowlist ограничен значением pass на уровне схемы', () => {
++  assert.match(migration, /constraint market_memory_public_sources_v1_status_check\s+check \(registry_status = 'pass'\)/);
++});
++
++test('направление валютной пары задаётся только unit: поля usd-eur в контракте нет', () => {
++  // Комментарии объясняют, почему поле убрано, — проверяем только исполняемый SQL.
++  const sqlOnly = migration
++    .split('\n')
++    .filter((line) => !line.trim().startsWith('--'))
++    .join('\n');
++  assert.doesNotMatch(sqlOnly, /frontend_asset_id/, 'поле, читаемое как обратная пара, из контракта убрано');
++  assert.doesNotMatch(sqlOnly, /'usd-eur'/i, 'литерал usd-eur в публичном контракте недопустим');
++  const dataLayerCode = dataLayer
++    .split('\n')
++    .filter((line) => {
++      const trimmed = line.trim();
++      return !trimmed.startsWith('//') && !trimmed.startsWith('*') && !trimmed.startsWith('/*');
++    })
++    .join('\n');
++  assert.doesNotMatch(dataLayerCode, /frontend_asset_id/, 'слой данных не запрашивает frontend_asset_id');
++  assert.doesNotMatch(dataLayerCode, /usd-eur/i, 'слой данных не переворачивает валюту сам');
++});
++
++test('откат удаляет и представления, и allowlist', () => {
++  for (const view of ['market_memory_summary_v2', 'market_memory_returns_v2', 'market_memory_instruments_v2', 'market_memory_observations_v2']) {
++    assert.match(rollback, new RegExp(`drop view if exists public\\.${view};`));
++  }
++  assert.match(rollback, /drop table if exists public\.market_memory_public_sources_v1;/);
++  assert.doesNotMatch(rollback, /drop table[^;]*asset_(price_snapshots|instruments|price_revisions)/i,
++    'откат не удаляет данные наблюдений');
++});
+diff --git a/tests/market-memory-ui.test.mjs b/tests/market-memory-ui.test.mjs
+index a73cf73..5305e44 100644
+--- a/tests/market-memory-ui.test.mjs
++++ b/tests/market-memory-ui.test.mjs
+@@ -65,7 +65,7 @@ await build({
+ const MarketMemory = createRequire(import.meta.url)(output.pathname).default;
+ 
+ const goldInstrument = {
+-  instrument_id: 'gold_goldprice_xau_spot_daily', asset_key: 'gold', frontend_asset_id: 'gold',
++  instrument_id: 'gold_goldprice_xau_spot_daily', asset_key: 'gold',
+   provider: 'goldprice.dev', provider_symbol: 'XAU-USD-SPOT',
+   display_name: 'Gold spot XAU/USD: GoldPrice.dev spot, 15-minute delayed',
+   instrument_type: 'commodity_spot', currency: 'USD', unit: 'usd_per_troy_ounce', frequency: 'daily',
+@@ -76,7 +76,7 @@ const goldInstrument = {
+ };
+ const brentInstrument = {
+   ...goldInstrument,
+-  instrument_id: 'brent_yahoo_bzf', asset_key: 'Brent', frontend_asset_id: 'brent',
++  instrument_id: 'brent_spot_eia_daily', asset_key: 'Brent',
+   provider: 'Yahoo Finance', provider_symbol: 'BZ=F',
+   display_name: 'Brent, фьючерс ближайшего месяца (Yahoo BZ=F)',
+   instrument_type: 'commodity_future', unit: 'usd_per_barrel', is_primary: true,
+@@ -95,7 +95,7 @@ const summaryRow = {
+ function observation(instrumentId, date, price, extra = {}) {
+   const instrument = instrumentId === goldInstrument.instrument_id ? goldInstrument : brentInstrument;
+   return {
+-    instrument_id: instrumentId, asset_key: instrument.asset_key, frontend_asset_id: instrument.frontend_asset_id,
++    instrument_id: instrumentId, asset_key: instrument.asset_key,
+     provider: instrument.provider, instrument_type: instrument.instrument_type, unit: instrument.unit,
+     currency: 'USD', observation_date: date, observed_at: extra.observedAt ?? null, price,
+     close: null, previous_price: null, source_change_pct: null,
+diff --git a/tests/retired-sp500-guard.test.mjs b/tests/retired-sp500-guard.test.mjs
+index 76f3675..6ded19f 100644
+--- a/tests/retired-sp500-guard.test.mjs
++++ b/tests/retired-sp500-guard.test.mjs
+@@ -59,6 +59,7 @@ const ALLOWED_ASSET_ID = {
+   'supabase/functions/classify-events-v2-shadow/index.ts': 'теневой классификатор новостей: словарь влияния, котировки не запрашивает и не показывает',
+   'scripts/update-static-snapshot.mjs': 'см. sp500_yahoo_gspc',
+   'scripts/pg-gold-switch-check.mjs': 'см. sp500_yahoo_gspc',
++  'scripts/pg-market-memory-v2-fixture.mjs': 'воспроизводит действующий в Production CHECK-констрейнт asset_key: значение sp500 схема хранит и после выбытия слота 2, строк с этим активом фикстура не создаёт',
+ };
+ 
+ function relativePath(path) {
