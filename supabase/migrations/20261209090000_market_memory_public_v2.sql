@@ -60,6 +60,11 @@
 --   * сырые метаданные поставщика (raw) наружу не отдаются: публично видны
 --     только вычисленные из них маркеры observation_method / not_official_close
 --     / bar_closed, и то лишь когда писатель их записал (иначе NULL).
+--   * исправление (revised_value) публикуется только в статусе 'accepted'.
+--     'pending review' — ещё не проверенное значение, оно остаётся внутренним;
+--     неизвестный статус тоже не публикуется, потому что фильтр — белый список.
+--     Если допустимого исправления нет, revised_value и revision_seen_at = NULL:
+--     наблюдение показывается как есть, без подмены исходного значения исправленным.
 --
 -- Модель безопасности:
 --   * нижележащие таблицы доступны только service_role: RLS включён, grants
@@ -277,10 +282,17 @@ join public.market_memory_public_sources_v1 allowed
   on allowed.instrument_id = i.id
  and allowed.provider = i.provider
 left join lateral (
+  -- Публикуется только проверенная ревизия: у asset_price_revisions_v1 два
+  -- статуса — 'accepted' и 'pending review'. Фильтр — белый список, а не
+  -- «всё, кроме pending review»: статус, которого контракт не знает
+  -- ('rejected', 'superseded', что угодно), наружу не попадёт, даже если
+  -- ограничение таблицы когда-нибудь расширят. Нет допустимой ревизии —
+  -- NULL, а не исходное значение, выданное за исправленное.
   select r.revised_value, r.revision_seen_at
   from public.asset_price_revisions_v1 r
   where r.instrument = s.instrument_id
     and r.observation_date = s.observation_date
+    and r.status = 'accepted'
   order by r.revision_seen_at desc, r.id desc
   limit 1
 ) rev on true
@@ -292,7 +304,7 @@ where i.enabled = true
   and s.observation_date < (now() at time zone 'utc')::date;
 
 comment on view public.market_memory_observations_v2 is
-  'Market Memory v2: датированные наблюдения включённых инструментов с провайдером, единицей измерения, временем наблюдения, временем получения и маркерами происхождения. Только завершённые UTC-дни. Пропуски остаются NULL.';
+  'Market Memory v2: датированные наблюдения включённых инструментов с провайдером, единицей измерения, временем наблюдения, временем получения и маркерами происхождения. Только завершённые UTC-дни. Пропуски остаются NULL. Исправление публикуется только в статусе accepted; при отсутствии допустимой ревизии revised_value и revision_seen_at остаются NULL.';
 
 create or replace view public.market_memory_instruments_v2
 with (security_invoker = false) as

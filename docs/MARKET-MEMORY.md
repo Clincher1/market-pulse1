@@ -123,7 +123,7 @@ ECB`). EIA, Kraken, gold-api и goldprice.dev имеют
 | `source_url` | text | адрес, откуда получено значение |
 | `retrieved_at` | timestamptz | время последнего получения данных |
 | `first_retrieved_at` | timestamptz | время первого получения значения за эту дату |
-| `revised_value`, `revision_seen_at` | numeric, timestamptz | последнее исправление значения, если оно было |
+| `revised_value`, `revision_seen_at` | numeric, timestamptz | последнее **проверенное** исправление значения (ревизия со статусом `accepted`); NULL, если такого исправления нет |
 
 Поля вида `frontend_asset_id` в контракте нет: `usd-eur` читается как «EUR за 1 USD», а
 значение ECB хранится как USD за 1 EUR. Двусмысленность убрана целиком, а не
@@ -162,7 +162,8 @@ ECB`). EIA, Kraken, gold-api и goldprice.dev имеют
 
 * `asset_instruments_v2` — реестр инструментов (тип, валюта, единица, частота, `is_primary`, `enabled`, `provider`);
 * `asset_price_snapshots_v2` — датированные наблюдения (`snapshot_key` — детерминированный ключ upsert);
-* `asset_price_revisions_v1` — append-only журнал исправлений закрытых дневных значений;
+* `asset_price_revisions_v1` — append-only журнал исправлений закрытых дневных значений
+  (статусы `accepted` и `pending review`); публикуется только `accepted`;
 * `market_memory_public_sources_v1` — allowlist разрешённых рядов (§2.0);
 * `market_memory_public_source_providers_v1` — отображение `source_id` реестра на `provider` инструмента (§2.0).
 
@@ -185,6 +186,19 @@ i.is_primary = true
 `allowed.provider = i.provider` — не украшение: представление требует совпадения
 провайдера, а не только идентификатора ряда, поэтому строка allowlist, заведённая на
 чужого провайдера, не отдаёт данные даже в обход внешних ключей.
+
+Ревизии отбираются белым списком: в боковом соединении стоит
+`and r.status = 'accepted'`, а не отрицание одного статуса. Причина в том, что
+`asset_price_revisions_v1` сегодня допускает ровно два статуса — `accepted` и
+`pending review`, — но `check` можно расширить (`rejected`, `superseded`, что угодно),
+и чёрный список «всё, кроме pending review» молча начал бы публиковать отклонённые
+правки. Проверенная ревизия — та, что записана со статусом `accepted`; если её нет,
+`revised_value`/`revision_seen_at` остаются NULL: наблюдение показывается как есть,
+исходное значение за исправленное не выдаётся и ноль не подставляется.
+Закреплено тестами: `scripts/pg-market-memory-v2-check.mjs` (пять сценариев —
+`pending review`, `rejected`, неизвестный статус, `accepted`, отсутствие допустимой
+ревизии) и `tests/market-memory-{publication,contract}.test.mjs` (фильтр в самом SQL,
+отсутствие чёрного списка и подстановки нуля).
 
 Правила происхождения:
 
@@ -403,7 +417,8 @@ provider` (без `CASCADE`, чтобы не задеть чужие объек�
    `retrieved_at`, `first_retrieved_at`, `raw` (служебные метаданные: метод,
    `not_official_close`, `is_closed`).
 3. Исправления закрытых значений писать только добавлением строк в
-   `asset_price_revisions_v1` (append-only).
+   `asset_price_revisions_v1` (append-only) со статусом `accepted` — публикуется
+   только он; `pending review` и любые будущие статусы в архив не попадают.
 4. Старый ряд не удалять: снять `enabled`/`is_primary`, история остаётся доказательством.
 5. Тип инструмента и единица измерения должны соответствовать действительности:
    фьючерс — `commodity_future`, спот — `commodity_spot`, индекс — `cash_index`/

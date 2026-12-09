@@ -19,7 +19,7 @@
 | `market_memory_public_source_providers_v1` | новая таблица | отображение `source_id` реестра лицензий → `provider` реестра инструментов (`ecb` → `ECB`) |
 | `market_memory_public_sources_v1` | новая таблица | allowlist публикуемых рядов; сейчас одна строка — `eurusd_ecb_daily` / `ecb` / `ECB` / `pass` |
 | `asset_instruments_v2_id_provider_key` | новое ограничение `UNIQUE (id, provider)` на существующей таблице | адрес составного внешнего ключа; `id` уже первичный ключ, данные не меняются |
-| `market_memory_observations_v2` | новое представление | датированные наблюдения с происхождением |
+| `market_memory_observations_v2` | новое представление | датированные наблюдения с происхождением; исправление публикуется только из ревизии со статусом `accepted` |
 | `market_memory_instruments_v2` | новое представление | покрытие истории по инструментам |
 | `market_memory_returns_v2` | новое представление | расчётные доходности 1/5/21 |
 | `market_memory_summary_v2` | новое представление | сводка архива |
@@ -34,7 +34,9 @@
 создаёт. PostgREST получает `notify pgrst, 'reload schema'` в конце файла.
 
 Проверено на изолированном PostgreSQL 16.2 (`scripts/pg-market-memory-v2-check.mjs`,
-79/79): применение, идемпотентность при повторе, откат и повторное применение.
+84/84): применение, идемпотентность при повторе, откат и повторное применение,
+а также отбор ревизий по статусу (принятая, `pending review`, `rejected`,
+неизвестный статус, отсутствие допустимой ревизии).
 
 ## 2. Предусловия (что должно быть верно до применения)
 
@@ -168,6 +170,12 @@ select pid, state, wait_event_type, now() - xact_start as xact_age, left(query, 
 коде, тестах и документации обновлены. Файл отката `supabase/sql/2026-12-05_…` — не
 миграция, порядок для него не важен.
 
+Ревизии в Production (read-only, 09.12.2026): `eurusd_ecb_daily` — **ни одной**;
+`brent_yahoo_bzf` — 2 `accepted` (03–04.12) и 4 `pending review` (27.11–02.12);
+`sp500_yahoo_gspc` — 4 `accepted` (01–04.12). Оба ряда с ревизиями вне allowlist,
+поэтому новый фильтр статуса на видимый архив сейчас не влияет — но контракт от него
+не зависит и останется верным, когда allowlist расширят.
+
 Наблюдение на будущее: подписи провайдеров в Production отличаются от тех, что
 записаны в старых seed-миграциях (`eia_brent_rbrte_d.provider = 'eia'`,
 `gold_api_* .provider = 'gold-api'`, а не `EIA`/`gold-api.com`; `eurusd_ecb_daily`
@@ -234,6 +242,17 @@ select conname from pg_constraint
 select * from public.market_memory_summary_v2;
 select instrument_id, observation_count, first_observation_date, last_observation_date
   from public.market_memory_instruments_v2;
+
+-- 5.6a. Публикуются только проверенные ревизии: ожидается 0.
+--       (Сейчас у allowlist-ряда ECB ревизий нет, поэтому ноль ожидается и без фильтра;
+--        запрос нужен на будущее, когда allowlist расширят.)
+select count(*) as revised_without_accepted
+  from public.market_memory_observations_v2 o
+  join public.asset_price_revisions_v1 r
+    on r.instrument = o.instrument_id
+   and r.observation_date = o.observation_date
+ where o.revised_value is not null
+   and r.status <> 'accepted';
 
 -- 5.6. Прогнозный архив по-прежнему не публичен: ожидается false
 --      (null — если этой вьюхи в схеме уже нет; тогда проверка неприменима).
@@ -318,6 +337,7 @@ select (select count(*) from public.asset_price_snapshots_v2)  as snapshots,
 | Реальные роли и grants | **PASS (read-only)** | `has_table_privilege` на 17.11: базовые таблицы закрыты для `anon`/`authenticated`, `service_role` читает |
 | Реальные объёмы и планы запросов | **NOT VERIFIED** | Измерения 05.12.2026 (PostgreSQL 17.11) сделаны на прежней редакции; в текущей редакции `pg-market-memory-v2-plan.mjs` не прогонялся |
 | Соответствие реальной Production-схемы фикстуре | **NOT VERIFIED** | Проверяется preflight §3.2 на месте; расхождение сделает применение громко неуспешным, а не тихо неправильным |
+| Фильтр ревизий на реальных данных Production | **PASS (read-only) + NOT VERIFIED** | На 09.12 `eurusd_ecb_daily` ревизий не имеет, у `brent_yahoo_bzf`/`sp500_yahoo_gspc` они есть, но эти ряды вне allowlist; поведение фильтра проверено на 16.2 пятью сценариями, на 17.11 — только чтением |
 | Живая страница `/memory` против Production | **NOT VERIFIED** | Требует применённой миграции и деплоя; локально проверены сборка (`dist/memory.html`) и состояния интерфейса на подменённом клиенте |
 
 ## 9. Границы

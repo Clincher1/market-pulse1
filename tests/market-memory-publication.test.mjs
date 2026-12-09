@@ -21,8 +21,20 @@ import { readFile, readdir } from 'node:fs/promises';
 // источник `ecb` не открывает ряд Kraken, `usage = transport/candidate` не
 // публикуется и источник без строки отображения не проходит.
 
+/** SQL без комментариев: проверки не должны срабатывать на пояснения. */
+function sqlOnly(text) {
+  return text
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('--'))
+    .join('\n');
+}
+
 const migration = await readFile(
   new URL('../supabase/migrations/20261209090000_market_memory_public_v2.sql', import.meta.url),
+  'utf8',
+);
+const revisionsMigration = await readFile(
+  new URL('../supabase/migrations/20261128072159_asset_price_revisions_v1.sql', import.meta.url),
   'utf8',
 );
 const rollback = await readFile(
@@ -300,6 +312,30 @@ test('enabled сам по себе не является разрешением:
   const allowedJoin = body.indexOf('market_memory_public_sources_v1');
   const where = body.indexOf('where i.enabled = true');
   assert.ok(allowedJoin > 0 && where > allowedJoin, 'allowlist обязан участвовать в соединении до фильтра');
+});
+
+test('публикуется только проверенная ревизия: белый список статусов, а не «всё, кроме pending review»', () => {
+  const body = viewBody(migration, 'market_memory_observations_v2');
+  assert.match(body, /and r\.status = 'accepted'/, 'ревизия попадает в публикацию только со статусом accepted');
+  assert.doesNotMatch(body, /status\s+is\s+distinct\s+from\s+'pending review'/i,
+    'чёрный список «всё, кроме pending review» пропустил бы rejected и будущие статусы');
+  assert.doesNotMatch(body, /status\s*(<>|!=)\s*'pending review'/i, 'фильтр не может быть отрицанием одного статуса');
+  assert.doesNotMatch(body, /status\s+not\s+in\s*\(/i, 'перечисление запрещённых статусов устаревает молча');
+});
+
+test('статус accepted — тот же, что разрешает сама таблица ревизий', () => {
+  const check = revisionsMigration.match(/check \(status in \(([^)]*)\)\)/i);
+  assert.ok(check, 'у таблицы ревизий обязан быть явный список допустимых статусов');
+  const allowed = [...check[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.ok(allowed.includes('accepted'), `в контракте ревизий нет статуса accepted: ${allowed.join(', ')}`);
+  assert.ok(!allowed.includes('rejected'), 'отклонённая ревизия не должна попадать в допустимые статусы таблицы');
+});
+
+test('без проверенной ревизии публикуется NULL, а не ноль и не исходное значение', () => {
+  const body = viewBody(migration, 'market_memory_observations_v2');
+  assert.doesNotMatch(body, /coalesce\s*\(\s*r\.revised_value/i, 'отсутствие ревизии нельзя подменять числом');
+  assert.doesNotMatch(sqlOnly(body), /r\.original_value/, 'исходное значение не выдаётся за исправленное');
+  assert.doesNotMatch(body, /revised_value\s*\*\s*0|0\s*as\s+revised_value/i, 'ноль — не признак отсутствия ревизии');
 });
 
 test('allowlist закрыт для anon: список разрешённых рядов не публичные данные', () => {

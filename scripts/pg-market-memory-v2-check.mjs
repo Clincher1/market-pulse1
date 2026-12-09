@@ -557,6 +557,80 @@ try {
   )).rows[0].n;
   assert('исправления не протекают в чужие строки', revisionLeak === 0, String(revisionLeak));
 
+  // 7a. Публикуется только проверенная ревизия. Проверка идёт в транзакции,
+  // которая откатывается: таблица ревизий append-only, и добавленные ниже
+  // строки не должны пережить проверку (счётчики сверяются после отката).
+  const ecbPrice = (index) => (1.09 - index * 0.005).toFixed(3);
+  const revisionRow = (date, revisionSeenAt, revised, source, status) =>
+    `('eurusd_ecb_daily', '${date}', ${ecbPrice(ECB_DATES.indexOf(date))}, ${revised},`
+    + ` '${date}T14:20:00Z', '${revisionSeenAt}', '${source}', '${status}')`;
+  await exec('BEGIN');
+  try {
+    // «Ожидает проверки» пришла позже принятой — наружу обязан выйти accepted.
+    await exec(`INSERT INTO public.asset_price_revisions_v1
+                  (instrument, observation_date, original_value, revised_value,
+                   first_seen_at, revision_seen_at, source, status)
+                VALUES ${revisionRow(ECB_DATES[1], `${ECB_DATES[21]}T23:59:00Z`,
+                   (1.09 - 0.005 + 0.004).toFixed(3), 'ecb_revision_pending', 'pending review')}`);
+    // Дата, у которой есть только «ожидающая проверку» ревизия.
+    await exec(`INSERT INTO public.asset_price_revisions_v1
+                  (instrument, observation_date, original_value, revised_value,
+                   first_seen_at, revision_seen_at, source, status)
+                VALUES ${revisionRow(ECB_DATES[5], `${ECB_DATES[21]}T23:58:00Z`,
+                   (1.09 - 0.025 + 0.003).toFixed(3), 'ecb_revision_pending', 'pending review')}`);
+
+    const pendingSee = (await exec(
+      `SELECT observation_date::text AS d, revised_value::text AS revised,
+              revision_seen_at = '${ECB_DATES[2]}T14:20:00Z'::timestamptz AS seen_is_accepted,
+              revision_seen_at IS NULL AS seen_is_null
+         FROM public.market_memory_observations_v2
+        WHERE observation_date IN ('${ECB_DATES[1]}', '${ECB_DATES[5]}')
+        ORDER BY 1`,
+    )).rows;
+    const acceptedDay = pendingSee.find((r) => r.d === ECB_DATES[1]);
+    const pendingOnlyDay = pendingSee.find((r) => r.d === ECB_DATES[5]);
+    assert('ревизия «pending review» не публикуется: побеждает более ранняя accepted',
+      acceptedDay
+        && Math.abs(Number(acceptedDay.revised) - (1.09 - 0.005 + 0.002)) < 0.0000001
+        && acceptedDay.seen_is_accepted === true,
+      JSON.stringify(pendingSee));
+    assert('если допустимой ревизии нет, публикуется NULL, а не «ожидающее» значение',
+      pendingOnlyDay && pendingOnlyDay.revised === null && pendingOnlyDay.seen_is_null === true,
+      JSON.stringify(pendingOnlyDay));
+
+    // 'rejected' и неизвестный статус контракт не знает; проверяем белый список
+    // при ослабленном ограничении таблицы — так видно, что защита не в CHECK.
+    await exec('ALTER TABLE public.asset_price_revisions_v1 DROP CONSTRAINT asset_price_revisions_v1_status_check');
+    await exec(`INSERT INTO public.asset_price_revisions_v1
+                  (instrument, observation_date, original_value, revised_value,
+                   first_seen_at, revision_seen_at, source, status)
+                VALUES ${revisionRow(ECB_DATES[7], `${ECB_DATES[21]}T23:57:00Z`,
+                   (1.09 - 0.035 + 0.004).toFixed(3), 'ecb_revision_rejected', 'rejected')},
+                       ${revisionRow(ECB_DATES[7], `${ECB_DATES[21]}T23:56:00Z`,
+                   (1.09 - 0.035 + 0.006).toFixed(3), 'ecb_revision_unknown', 'superseded')}`);
+    const rejectedDay = (await exec(
+      `SELECT revised_value::text AS revised, revision_seen_at::text AS seen
+         FROM public.market_memory_observations_v2 WHERE observation_date = '${ECB_DATES[7]}'`,
+    )).rows[0];
+    assert('ревизии «rejected» и неизвестного статуса не публикуются (белый список, а не чёрный)',
+      rejectedDay && rejectedDay.revised === null && rejectedDay.seen === null,
+      JSON.stringify(rejectedDay));
+    const acceptedStillWins = (await exec(
+      `SELECT revised_value::text AS revised FROM public.market_memory_observations_v2
+        WHERE observation_date = '${ECB_DATES[1]}'`,
+    )).rows[0];
+    assert('поздние ревизии с недопустимым статусом не вытесняют опубликованную accepted',
+      acceptedStillWins && Math.abs(Number(acceptedStillWins.revised) - (1.09 - 0.005 + 0.002)) < 0.0000001,
+      JSON.stringify(acceptedStillWins));
+  } finally {
+    await exec('ROLLBACK');
+  }
+  const revisionsAfterRollback = (await exec(
+    `SELECT count(*)::int AS n FROM public.asset_price_revisions_v1`,
+  )).rows[0].n;
+  assert('проверка статусов ревизий не оставила следов в таблице (append-only не нарушен)',
+    revisionsAfterRollback === 2, String(revisionsAfterRollback));
+
   // 8. Покрытие по инструментам.
   const instruments = (await exec(
     `SELECT instrument_id, observation_count::int AS n, first_observation_date::text AS first_d,

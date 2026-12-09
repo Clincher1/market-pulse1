@@ -141,6 +141,17 @@ test('расчёт доходности типизирован как numeric и
   assert.doesNotMatch(view, /cross join[^;]*asset_price_snapshots_v2/i, 'ряды инструментов не склеиваются');
 });
 
+test('наблюдение без проверенной ревизии несёт null, а не ноль и не исходное значение', () => {
+  assert.match(dataLayer, /revisedValue: optionalNumber\(row\.revised_value, 'revised_value'\)/,
+    'нет исправления — поле остаётся null');
+  assert.match(dataLayer, /revisionSeenAt: optionalTimestamp\(row\.revision_seen_at, 'revision_seen_at'\)/);
+  const mapping = dataLayer.slice(dataLayer.indexOf('revisedValue:'));
+  assert.doesNotMatch(mapping.slice(0, 200), /\?\?\s*0|\|\|\s*0/, 'ноль как замена отсутствия ревизии запрещён');
+  const view = sqlOnly(migration);
+  assert.match(view, /and r\.status = 'accepted'/,
+    'исправлением считается только ревизия со статусом accepted');
+});
+
 test('контракт не затрагивает снятые с публикации прогнозные и новостные данные', () => {
   for (const forbidden of [
     'market_forecasts_v2', 'forecast_outcomes_v2', 'event_price_impacts_v2', 'news_events_shadow',
