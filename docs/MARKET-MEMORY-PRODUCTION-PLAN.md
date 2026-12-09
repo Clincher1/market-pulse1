@@ -194,13 +194,34 @@ select pid, state, wait_event_type, now() - xact_start as xact_age, left(query, 
 ls supabase/migrations | tail -5
 git rev-parse HEAD        # ожидается SHA из PR #259, прошедший CI
 
-# 4.2. Вариант A — штатный путь Supabase.
-supabase db push
+# 4.2. Применение — Management API (apply_migration / create_migration):
+#      ровно один файл, одной транзакцией, со set local lock_timeout и
+#      statement_timeout сразу после begin.
 
 # 4.3. Вариант B — psql, одной транзакцией (файл сам содержит begin … commit).
 PGOPTIONS='-c lock_timeout=5s -c statement_timeout=120s' \
   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261209090000_market_memory_public_v2.sql
 ```
+
+**`supabase db push` в этом репозитории неприменим** — и это не следствие Market
+Memory. CLI сравнивает версии локальных файлов (`<timestamp>_<name>.sql`) с
+версиями в `supabase_migrations.schema_migrations` и на 09.12.2026 видит 78
+записей истории против 76 файлов: по версии совпадают 28, по имени файла — 45,
+ещё 5 записей не сопоставляются ни с чем. Первым срабатывает барьер
+`Remote migration versions not found in local migrations directory.` — команда
+завершается ошибкой и **ничего не применяет**; `--include-all` этот барьер не
+обходит (он открывает только второй, «локальный файл старше головы истории»).
+Подсказка CLI (`migration repair --status reverted`) означала бы удаление записей
+о применённых миграциях и поэтому не применяется. Историю проекта ведёт
+Management API: версия в ней — время применения, а имя файла сохраняется в `name`
+(так легли и EIA-пара `20261207092601`/`20261207171754`, и эта миграция —
+`20261209061607` / `20261209090000_market_memory_public_v2`).
+
+Фактически применено 09.12.2026 в 06:16 UTC: version `20261209061607`, name
+`20261209090000_market_memory_public_v2`, statements = 1. Postflight §5 пройден:
+четыре представления `updatable = 0`, allowlist — одна строка ECB, `anon` читает
+представления и не читает allowlist, архив — 280 наблюдений ECB (2025-11-04 …
+2026-12-08), опубликованных ревизий нет.
 
 `lock_timeout` ограничивает ожидание `ACCESS EXCLUSIVE` на `asset_instruments_v2`:
 если таблицу держит чужая транзакция, применение откатится целиком, а не повиснет.
