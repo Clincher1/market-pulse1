@@ -2,18 +2,18 @@
   "schemaVersion": 1,
   "currency": "RUB",
   "unit": "₽/г",
-  "effectiveDate": "2026-12-05",
+  "effectiveDate": "2026-12-09",
   "values": {
-    "XAU": "10092.85",
-    "XAG": "123.54",
-    "XPT": "3663.4",
-    "XPD": "2572.5"
+    "XAU": "10192.08",
+    "XAG": "122.47",
+    "XPT": "3689.46",
+    "XPD": "2579.58"
   },
   "source": {
     "name": "Банк России",
     "url": "https://www.cbr.ru/hd_base/metall/metall_base_new/"
   },
   "methodologyUrl": "https://www.cbr.ru/hd_base/metall/",
-  "retrievedAt": "2026-12-09T16:31:44Z",
+  "retrievedAt": "2026-12-09T16:56:00Z",
   "lastAttemptOn": "2026-12-09"
 }

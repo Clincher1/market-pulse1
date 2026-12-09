@@ -111,10 +111,12 @@ test('Файл в репозитории свеж по дате и содерж�
 
 test('Устаревание считается по календарным дням, будущая дата — тоже сигнал', () => {
   const document = validateCbrMetalsDocument(repositoryDocument);
-  assert.equal(cbrMetalsIsStale(document, '2026-12-05'), false);
-  assert.equal(cbrMetalsIsStale(document, '2026-12-15'), false);
-  assert.equal(cbrMetalsIsStale(document, '2026-12-16'), true);
-  assert.equal(cbrMetalsIsStale(document, '2026-12-04'), true);
+  const day = offset => new Date(Date.parse(`${document.effectiveDate}T00:00:00Z`) + offset * 86_400_000)
+    .toISOString().slice(0, 10);
+  assert.equal(cbrMetalsIsStale(document, day(0)), false);
+  assert.equal(cbrMetalsIsStale(document, day(CBR_METALS_MAX_AGE_DAYS)), false);
+  assert.equal(cbrMetalsIsStale(document, day(CBR_METALS_MAX_AGE_DAYS + 1)), true);
+  assert.equal(cbrMetalsIsStale(document, day(-1)), true);
   assert.equal(CBR_METALS_MAX_AGE_DAYS, 10);
 });
 
