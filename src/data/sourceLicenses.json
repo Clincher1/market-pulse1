@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedOn": "2026-12-08",
+  "updatedOn": "2026-12-09",
   "policy": {
     "nonCommercial": "Сайт некоммерческий: без рекламы, платных функций и продажи данных. Это условие строк «Банк России», «Kraken» и «Мосбиржа».",
     "rules": [
@@ -9,7 +9,8 @@
       "Источник без строки в этом реестре не подключается: тест tests/source-licenses.test.mjs падает.",
       "Атрибуция видна рядом с числом, а не только в подвале.",
       "Ничего не считается поверх данных, на которые нет права показа.",
-      "Отказ от ряда (выбыл) записывается вместе с цитатой причины; номер слота не переиспользуется."
+      "Отказ от ряда (выбыл) записывается вместе с цитатой причины; номер слота не переиспользуется.",
+      "Показ, хранение, графики и публичный архив — разные разрешения: право на одно не означает права на другое. Матрица сценариев по каждому источнику — docs/SOURCE-USAGE-POLICY.md."
     ],
     "newsFeeds": "Новости: 24 RSS-ленты изданий. Сайт воспроизводит только заголовок, время публикации и ссылку на материал издания; текст материала не копируется и не пересказывается. Издание может отозвать ленту — тогда она отключается.",
     "refresh": "Строку перепроверять при смене условий поставщиком и раз в квартал — открыв URL из строки; дату обновлять. Письменные ответы правообладателей хранятся в docs/source-research/."
@@ -93,17 +94,19 @@
       "usage": "primary",
       "takes": "BTC/USD, спот — последняя сделка и дневные свечи (слот 3).",
       "status": "warning",
-      "basis": "public-text",
+      "basis": "private-permission",
       "termsUrl": "https://docs.kraken.com/exchange/guides/overview",
       "dataUrl": "https://www.kraken.com/",
-      "checkedOn": "2026-12-06",
-      "checkedHow": "Введение к API прочитано напрямую; полный Global Terms of Service (63 экрана) не прочитан.",
+      "checkedOn": "2026-12-09",
+      "checkedHow": "Введение к API прочитано напрямую; полный Global Terms of Service (63 экрана) не прочитан. 09.12.2026 дословно записано письмо Kraken Market Data Team (Larry) от 06.12.2026 — docs/source-research/kraken-support-2026-12-06.md.",
       "quote": "Use of the Kraken APIs is subject to the Kraken Terms & Conditions and Privacy Notice, as well as all other applicable terms and disclosures made available on www.kraken.com. You must seek our prior permission for certain uses of the Kraken API's. This includes, but is not limited to, any non-personal commercial use of data from publicly accessible endpoints, such as market data, exchange status, and any other data. You may seek such permission by contacting marketdata@kraken.com.",
       "quoteLang": "en",
-      "acceptedRisk": "Предварительное разрешение нужно для «non-personal commercial use»; некоммерческий показ этим пунктом не запрещён, но и прямо не разрешён. Хранение истории, графики и расчёт изменений текстом не упомянуты.",
+      "acceptedRisk": "Публичный сайт с анонимными посетителями письмо 06.12 прямо не закрывает: показ разрешён, а публикацию и доступ третьих лиц просят согласовать заранее. Подтверждение публичного показа и графиков есть только пересказом второго ответа (07.12.2026), дословного текста в репозитории нет. Архив и экспорт для Kraken закрыты: ряда нет в allowlist «Памяти рынка».",
       "attribution": "Данные: Kraken",
       "attributionUrl": "https://www.kraken.com/",
-      "todo": "Письмо на marketdata@kraken.com (показ с атрибуцией, хранение истории, графики, расчёт изменений, архив). Ответа нет."
+      "todo": "Письмо Larry с уточнением публичной модели и CSV графика (≤ 30 точек) — черновик docs/source-research/kraken-public-display-clarification-draft.md, не отправлено. Дословный текст второго ответа 07.12.2026 не сохранён.",
+      "permissionNote": "Письменное разрешение: Kraken Support, Market Data Team (Larry), 06.12.2026 — дословно в docs/source-research/kraken-support-2026-12-06.md. Второй ответ от 07.12.2026 зафиксирован только пересказом в docs/TZ-FULL-GUIDE.md §7.3 (тикет #23729753). Разбор границ — docs/SOURCE-USAGE-POLICY.md §5.",
+      "restrictions": "Письмо разрешает получение, хранение, аналитику, расчёты и показ данных без лицензии, но требует, чтобы данные оставались «for your own benefit» и не были «made available to third parties»; «customer-facing product, third-party access, publication or distribution» и любое коммерческое использование — только после предварительного согласования. Запрещено: перепродажа, публичный API или data feed, скачивание исходных данных, публикация как data service. API: ≤ 300 запросов в сутки, интервал ≥ 5 минут, пауза после 3 отказов."
     },
     {
       "id": "gold-api",
@@ -114,13 +117,14 @@
       "basis": "private-permission",
       "termsUrl": "https://gold-api.com/",
       "dataUrl": "https://api.gold-api.com",
-      "checkedOn": "2026-12-06",
-      "checkedHow": "Главная страница и документация прочитаны напрямую; публичного лицензионного текста на сайте нет.",
-      "permissionNote": "Основание — письменное разрешение владельца сервиса (Adam), которое есть у владельца проекта. В репозитории его текста нет; верхние поставщики данных в FAQ не названы.",
-      "acceptedRisk": "Разрешение есть, но не сохранено в репозитории, и первичные поставщики ряда не названы — при споре отвечать некому.",
+      "checkedOn": "2026-12-09",
+      "checkedHow": "Главная страница и документация прочитаны напрямую 06.12.2026; публичного лицензионного текста на сайте нет. 09.12.2026 дословно записано письмо владельца сервиса (Adam) — docs/source-research/gold-api-permission.md.",
+      "permissionNote": "Письменное разрешение владельца сервиса (Adam), дословно — docs/source-research/gold-api-permission.md: «You may display prices on your website, store the data you pull in from the API, display charts and calculate changes». Собственный API — только на своём кэше или базе, не обёрткой над gold-api.",
+      "acceptedRisk": "Письмо покрывает показ, графики, расчёт изменений и хранение — этого хватает для плиток, спарклайнов и CSV графика, но не для архива: права на датасет нет, поэтому ряда нет в allowlist «Памяти рынка». Первичные поставщики ряда не названы — разрешение дано агрегатором, при споре отвечать будет он.",
       "attribution": "gold-api.com",
       "attributionUrl": "https://gold-api.com/",
-      "todo": "Сохранить письмо Adam в docs/source-research/ (без персональных данных)."
+      "todo": "Сверить дату письма с почтой владельца и дописать её в docs/source-research/gold-api-permission.md; при расширении (архив, экспорт) — отдельный вопрос Adam о первичных поставщиках и праве на датасет.",
+      "restrictions": "Live-цены: 6 запросов в секунду, превышение — автоматическая блокировка IP (у нас 1200 в сутки, интервал ≥ 5 минут); отсутствие лимитов у OHLC/history относится только к premium. Публичный архив, скачивание исходных данных и перепродажа письмом не разрешены. Коммерческое использование письменно не подтверждено."
     },
     {
       "id": "goldprice-dev",
@@ -138,10 +142,10 @@
       "secondQuote": "Resell the prices, or run my own price feed, API or dataset from them? — No, not without a written agreement with us. … Let my users export their own report? — Yes: a PDF, CSV, Excel file or image of their own results, invoices or portfolio. Not raw price lists or bulk data. … No redistribution. Except for the user reports described above, you may not resell, redistribute, sublicense or otherwise pass on raw or derived data through your own API, SDK, data feed, file export or dataset, or build a competing data product from it on any plan without a separate written agreement with us.",
       "caveat": "Раздел 6: «Exchanges, dealers and publishers own their data. We grant you only the rights we hold, and we hold no licence from any of them.» Раздел 2: «The data is not an official benchmark.» Разрешение сервиса не заменяет лицензии первичных поставщиков — тот же класс оговорки, что у EIA.",
       "restrictions": "Видимая ссылка на goldprice.dev рядом с ценой на каждой поверхности (плитка, таблица снимка, карточка «золото в рублях», Telegram). Нельзя: свой API или ценовой поток на их данных, распространение ряда как набора данных, перепродажа. Пользовательский экспорт — только «свой отчёт», не список цен: CSV графика для ряда GoldPrice.dev выключен (canExportChart пропускает только ряд gold-api.com). Ключ — только на сервере. Флаг is_stale обязателен к проверке: писатель отбрасывает помеченную котировку.",
-      "acceptedRisk": "Три наших поверхности формально могут попасть под «pass on … through your own API … or dataset»: история золота отдаётся браузеру через REST Supabase с публичным anon-ключом; data/snapshot.json с рядом XAU лежит в публичном репозитории; «Память рынка» показывает ряды золота. Для работы самого сайта это разрешено, как отдельная выдача — требует письменного уточнения.",
+      "acceptedRisk": "Три наши поверхности не покрыты правом на датасет и могут попасть под «pass on … through your own API … or dataset»: живые котировки и история точек графика в публично читаемой таблице cached_assets (spark_dates); data/snapshot.json с шестью датированными наблюдениями XAU в публичном репозитории; возможность включить ряд в «Память рынка». Внутренняя история в asset_price_snapshots_v2 у anon не читается, сама по себе публикацией не является. Для работы сайта это разрешено, как отдельная выдача — требует письменного уточнения; ряда в allowlist архива нет.",
       "attribution": "GoldPrice.dev · XAU/USD spot, задержка 15 минут",
       "attributionUrl": "https://goldprice.dev/",
-      "todo": "Письмо на hello@goldprice.dev с тремя вопросами (черновик: docs/source-research/goldprice-dev-clarification-draft.md): история через REST нашего бэкенда, снимок в публичном репозитории, «Память рынка»."
+      "todo": "Письмо на hello@goldprice.dev с тремя вопросами (черновик: docs/source-research/goldprice-dev-clarification-draft.md): история через наш бэкенд, снимок в публичном репозитории, «Память рынка». Отдельно: массовый экспорт и публичный data feed письменно не подтверждены и по ToS запрещены."
     },
     {
       "id": "fred",
