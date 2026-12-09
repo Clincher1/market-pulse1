@@ -56,13 +56,21 @@ jobs:
             // этом проверены самим запросом к RPC. Это единственное исключение, и
             // оно перестаёт действовать сразу после применения миграции.
             let pendingMigration = false;
+            let pendingPreciousMetals = false;
             try {
               const payload = await fetchStaticSnapshotExport({ key: process.env.SNAPSHOT_SUPABASE_READ_KEY });
-              pendingMigration = snapshotExportState(payload) === 'retired-brent-futures'
-                && /Export must contain every contract instrument/.test(String(error?.message));
-            } catch { pendingMigration = false; }
+              const exportState = snapshotExportState(payload);
+              const refusesExport = /Export must contain every contract instrument/.test(String(error?.message));
+              pendingMigration = refusesExport && exportState === 'retired-brent-futures';
+              // 20261209220000: расширение снимка до XAG/XPT/XPD. Пока она не
+              // применена, RPC отдаёт два ряда (спот EIA и золото), и публикация
+              // пяти пунктов обязана отказать, а не опубликовать неполный набор.
+              pendingPreciousMetals = refusesExport && exportState === 'eia-brent-spot';
+            } catch { pendingMigration = false; pendingPreciousMetals = false; }
             if (pendingMigration) {
               console.log('Runtime configuration verified up to the pending migration 20261207170000: key accepted by the snapshot RPC; updater refuses the legacy export (no EIA Brent row); repository snapshot unchanged.');
+            } else if (pendingPreciousMetals) {
+              console.log('Runtime configuration verified up to the pending migration 20261209220000: key accepted by the snapshot RPC; updater refuses the two-row export (no XAG/XPT/XPD rows); repository snapshot unchanged.');
             } else {
               console.error('Runtime configuration check failed; no repository files changed. Check repository Secret/Variable and RPC availability.');
               process.exitCode = 1;
