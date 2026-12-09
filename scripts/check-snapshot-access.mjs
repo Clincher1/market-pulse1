@@ -36,6 +36,10 @@ const { response, data } = await request('rpc/export_static_snapshot_v2', 'POST'
 //   • миграция ещё не применена — прежние три строки (BZ=F, ^GSPC, золото);
 //     публикация в этом состоянии обязана отказать (см. ниже), а проба
 //     подтверждает, что публичная поверхность ровно такая, без смеси строк.
+//
+// С 09.12.2026 сборщик снимка ждёт пять инструментов (BRENT EIA + XAU/XAG/XPT/XPD).
+// До применения 20261209220000 RPC отдаёт два ряда, и проба проверяет отказ
+// публикации, а не публикацию неполного набора; после миграции — ровно пять.
 const exportState = snapshotExportState(data);
 const symbols = data?.rows?.map(row => row.symbol).sort().join(',');
 const provenance = Array.isArray(data?.rows) && data.rows.length > 0
@@ -96,14 +100,30 @@ try {
     if (await readFile(file, 'utf8') !== repositorySnapshot) throw new Error('Refused candidate modified the snapshot copy');
     console.log('PASS live updater: refuses the pre-migration export (no EIA row) and leaves the snapshot untouched; apply migration 20261207170000');
   } else {
-    // Публикация всегда содержит ровно два инструмента: RBRTE.D и XAU; любую
-    // лишнюю или недостающую строку экспорта сборщик отвергает.
-    const candidate = await updateSnapshot(updater);
-    const published = candidate.items.map(item => item.ticker).sort().join(',');
-    if (candidate.items.length !== 2 || published !== 'RBRTE.D,XAU') {
-      throw new Error(`Live candidate is incomplete: ${candidate.items.length} items (${published})`);
+    // С 09.12.2026 сборщик ожидает пять инструментов (EIA Brent, XAU, XAG, XPT,
+    // XPD). Пока миграция 20261209220000 не применена, экспорт отдаёт два ряда,
+    // и публикация обязана отказать закрытой дверью — ровно как для состояния
+    // до B3. После применения миграции публикуются ровно пять пунктов.
+    let candidate = null;
+    let refusal = null;
+    try {
+      candidate = await updateSnapshot(updater);
+    } catch (error) {
+      refusal = error;
     }
-    console.log('PASS live updater: two published instruments (EIA Brent spot, gold); repository snapshot untouched');
+    if (candidate) {
+      const published = candidate.items.map(item => item.ticker).sort().join(',');
+      if (candidate.items.length !== 5 || published !== 'RBRTE.D,XAG,XAU,XPD,XPT') {
+        throw new Error(`Live candidate is incomplete: ${candidate.items.length} items (${published})`);
+      }
+      console.log('PASS live updater: five published instruments (EIA Brent spot, gold, silver, platinum, palladium); repository snapshot untouched');
+    } else {
+      if (!/Export must contain every contract instrument and no unknown instruments/.test(String(refusal?.message))) {
+        throw new Error(`Live updater must refuse the pre-migration export, got: ${refusal ? refusal.message : 'a published candidate'}`);
+      }
+      if (await readFile(file, 'utf8') !== repositorySnapshot) throw new Error('Refused candidate modified the snapshot copy');
+      console.log('PASS live updater: refuses the two-row export (migration 20261209220000 not applied yet) and leaves the snapshot untouched');
+    }
   }
 } finally {
   await rm(dir, { recursive: true, force: true });
