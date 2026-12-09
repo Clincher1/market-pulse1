@@ -92,9 +92,12 @@ SQL не может прочитать реестр репозитория, по
   а не исчезают. Проверено внедрением ошибки: без транзакции та же поломка
   оставляла 0 представлений, с транзакцией — все четыре.
 
-Состояние на 08.12.2026: правило проходит ровно один ряд Production — справочный курс
-ECB (`eurusd_ecb_daily`, `source_id = ecb`, провайдер ряда `ECB`, отображение `ecb →
-ECB`). EIA, Kraken, gold-api и goldprice.dev имеют
+Состояние на 09.12.2026: правило проходят три ряда Production, все — справочные курсы
+ECB (`source_id = ecb`, провайдер ряда `ECB`, отображение `ecb → ECB`):
+`eurusd_ecb_daily`, `eurgbp_ecb_daily` и `eurjpy_ecb_daily` (миграция
+`20261209150000_ecb_fx_extra_daily.sql`). Новые валюты не добавили источника: они
+приходят из того же файла `eurofxref`, который уже разрешён, а направление пары задаёт
+`unit` — `usd_per_eur`, `gbp_per_eur`, `jpy_per_eur`. EIA, Kraken, gold-api и goldprice.dev имеют
 статус `warning` (письменного разрешения нет), FRED — `not-verified` и сверка. Эти ряды
 остаются в базе и показываются в live-блоках, но в архив не попадают до отдельного
 решения владельца и правки allowlist.
@@ -395,11 +398,11 @@ provider` (без `CASCADE`, чтобы не задеть чужие объек�
 `observation_date`, `observed_at`, `source_url`, `retrieved_at`. Внутренний API провайдера
 в контракт не протекает.
 
-Текущие источники и их статус в реестре оснований показа (сверено 08.12.2026):
+Текущие источники и их статус в реестре оснований показа (сверено 09.12.2026):
 
 | Ряд | Источник | Статус в реестре | В публичном архиве |
 | --- | --- | --- | --- |
-| `eurusd_ecb_daily` | ECB | `pass` / `primary` | **да** — единственный ряд allowlist |
+| `eurusd_ecb_daily`, `eurgbp_ecb_daily`, `eurjpy_ecb_daily` | ECB | `pass` / `primary` | **да** — три ряда allowlist (миграция `20261209150000`) |
 | `brent-spot-eia` (спот Brent) | U.S. EIA | `warning` / `primary` | нет: письменного разрешения нет |
 | `btc_kraken_xbtusd_daily` | Kraken | `warning` / `primary` | нет: разрешение запрошено, ответа нет |
 | `gold_api_{xag,xpt,xpd}_observed_daily`, `gold_api_xau_observed_daily` | gold-api.com | `warning` / `primary` | нет: разрешение частное, публичного текста нет |

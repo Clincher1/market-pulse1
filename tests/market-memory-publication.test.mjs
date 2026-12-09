@@ -48,6 +48,14 @@ const dataLayer = await readFile(
   new URL('../src/data/liveMarketMemory.ts', import.meta.url),
   'utf8',
 );
+const fxMigrationText = await readFile(
+  new URL('../supabase/migrations/20261209150000_ecb_fx_extra_daily.sql', import.meta.url),
+  'utf8',
+);
+const unitLabels = await readFile(
+  new URL('../src/lib/marketUnits.ts', import.meta.url),
+  'utf8',
+);
 
 const migrationsDirectory = new URL('../supabase/migrations/', import.meta.url);
 const migrationFiles = (await readdir(migrationsDirectory)).filter((name) => name.endsWith('.sql'));
@@ -61,7 +69,7 @@ const USAGE_BY_SOURCE = new Map(registry.sources.map((entry) => [entry.id, entry
 /** Подпись провайдера каждого инструмента: побеждает последняя вставка в asset_instruments_v2. */
 function instrumentProviders(sql) {
   const map = new Map();
-  const pattern = /\(\s*'([a-z0-9_]+)',\s*'(?:sp500|btc|Brent|gold|eurusd|silver|platinum|palladium|brent-spot-eia)',\s*'([^']+)'/g;
+  const pattern = /\(\s*'([a-z0-9_]+)',\s*'(?:sp500|btc|Brent|gold|eurusd|silver|platinum|palladium|brent-spot-eia|eurgbp|eurjpy)',\s*'([^']+)'/g;
   for (const [, instrument, provider] of sql.matchAll(pattern)) map.set(instrument, provider);
   return map;
 }
@@ -283,6 +291,38 @@ test('в allowlist нет источников со статусом ниже pa
   // Сверочные ряды не публикуются, даже когда их источник когда-нибудь получит pass.
   for (const entry of seed) {
     assert.notEqual(USAGE_BY_SOURCE.get(entry.source), 'crosscheck', `сверочный источник ${entry.source} не публикуется`);
+  }
+});
+
+test('каждый ряд allowlist во всех миграциях проходит правило источника', () => {
+  const rows = [...allMigrations.matchAll(/insert into public\.market_memory_public_sources_v1[\s\S]*?;/g)]
+    .flatMap(([statement]) => allowlistSeed(statement));
+  assert.ok(rows.length >= 1, 'ни одна миграция не заполняет allowlist');
+  for (const entry of rows) {
+    assert.equal(entry.status, 'pass', `${entry.instrument}: в allowlist допустим только статус pass`);
+    assert.equal(
+      pairRejection(entry.instrument, entry.source),
+      null,
+      `${entry.instrument}: ${pairRejection(entry.instrument, entry.source)}`,
+    );
+  }
+});
+
+test('валютные ряды ЕЦБ не добавляют источника и получают единицу из словаря', () => {
+  const rows = ['eurgbp_ecb_daily', 'eurjpy_ecb_daily'];
+  for (const id of rows) {
+    assert.equal(pairRejection(id, 'ecb'), null, `${id}: ${pairRejection(id, 'ecb')}`);
+    assert.match(allMigrations, new RegExp(`'${id}'`), `ряд ${id} не заводится ни одной миграцией`);
+  }
+  // Тот же источник, что у EUR/USD: расширение покрытия не открывает новых прав.
+  assert.match(fxMigrationText, /'ecb'/, 'ряды ЕЦБ должны ссылаться на источник ecb');
+  for (const forbidden of ["'kraken'", "'eia'", "'fred'", "'gold-api'", "'goldprice-dev'"]) {
+    assert.ok(!fxMigrationText.includes(forbidden), `миграция валют не должна ссылаться на ${forbidden}`);
+  }
+  assert.match(fxMigrationText, /gbp_per_eur/, 'единица GBP за 1 EUR объявлена в миграции');
+  assert.match(fxMigrationText, /jpy_per_eur/, 'единица JPY за 1 EUR объявлена в миграции');
+  for (const unit of ['gbp_per_eur', 'jpy_per_eur']) {
+    assert.ok(unitLabels.includes(`${unit}:`), `для единицы ${unit} нет подписи в marketUnits.ts`);
   }
 });
 
