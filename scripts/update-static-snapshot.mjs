@@ -2,6 +2,7 @@ import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { compareDailyCloseRevision } from '../supabase/functions/_shared/price-revisions.mjs';
+import { RETIRED_SNAPSHOT_TICKERS } from '../src/lib/retiredSeries.mjs';
 
 const DAY = 86400000;
 const PROJECT_URL = 'https://hekzplfftannlzwvgwwm.supabase.co';
@@ -115,10 +116,16 @@ export function buildSnapshot(payload, previous, now = new Date()) {
   const exportedTime = Date.parse(payload.exportedAt);
   requireThat(Number.isFinite(now.getTime()) && Math.abs(exportedTime - now.getTime()) <= 300000,
     'Database export timestamp differs from runner clock by over five minutes');
-  // Предыдущий снимок может содержать ещё и выбывший пункт S&P 500 (до первой
-  // пересборки после его удаления): лишний пункт не мешает, недостающий — мешает.
+  // Предыдущий снимок — не эталон состава: он может быть неполным (до применения
+  // миграции расширения набора, как сейчас с XAG/XPT/XPD) и может содержать
+  // выбывшие пункты (S&P 500, фьючерс BZ=F) до первой пересборки. Проверяем
+  // читаемость, отсутствие повторов и незнакомых тикеров; состав публикации
+  // задаёт экспорт RPC, а не прежний файл.
+  const knownTickers = new Set([...contracts.map(contract => contract.symbol), ...RETIRED_SNAPSHOT_TICKERS]);
   requireThat(previous?.schemaVersion === 1 && Array.isArray(previous.items)
-    && previous.items.length >= contracts.length, 'Existing snapshot contract is invalid');
+    && previous.items.every(item => knownTickers.has(item?.ticker))
+    && new Set(previous.items.map(item => item?.ticker)).size === previous.items.length,
+  'Existing snapshot contract is invalid');
   requireThat(timestamp(previous.exportedAt) && Date.parse(previous.exportedAt) <= exportedTime,
     'Export would move the snapshot backwards');
   // Публичный RPC продолжает экспортировать выбывшие ряды (S&P 500, фьючерс
@@ -183,8 +190,18 @@ export function buildSnapshot(payload, previous, now = new Date()) {
         ? previous.items.find(item => item.ticker === contract.replaces.ticker)
         : undefined;
       if (!old) {
-        requireThat(replaced?.instrument === contract.replaces?.instrument,
-          `${label}: replaced snapshot item ${contract.replaces?.ticker} is missing or unexpected`);
+        // Пункта ещё нет в прежнем снимке — он входит в набор впервые: либо файл
+        // собран до расширения набора (XAG/XPT/XPD, второй ряд Brent), либо
+        // контракт открыто заменяет выбывший ряд, который в файле и лежит.
+        // Сверять нечего, но если прежний выбывший пункт на месте, его подпись
+        // обязана совпасть с объявленной заменой.
+        const retiredItem = contract.replaces
+          ? previous.items.find(item => item.ticker === contract.replaces.ticker)
+          : undefined;
+        if (retiredItem) {
+          requireThat(retiredItem.instrument === contract.replaces.instrument,
+            `${label}: replaced snapshot item ${contract.replaces.ticker} is missing or unexpected`);
+        }
       }
       const sourceName = series?.provider ?? contract.sourceName ?? contract.provider;
       if (old) {

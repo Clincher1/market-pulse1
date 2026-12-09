@@ -218,9 +218,19 @@ test('the explicit replacement path requires the retired item it names; any othe
   const prior = structuredClone(previousFutures);
   prior.items[0].instrument = 'Brent spot';
   assert.throws(() => buildSnapshot(payload(), prior, now), /replaced snapshot item BZ=F is missing or unexpected/);
+  // Прежний файл может быть неполным по составу: до применения миграции
+  // расширения набора (XAG/XPT/XPD) в нём всего два пункта. Состав публикации
+  // задаёт экспорт RPC, поэтому неполный, но корректный файл публикацию не блокирует.
   const truncated = structuredClone(previousFutures);
   truncated.items = [goldItem];
-  assert.throws(() => buildSnapshot(payload(), truncated, now), /Existing snapshot contract is invalid/);
+  assert.doesNotThrow(() => buildSnapshot(payload(), truncated, now));
+  // А вот незнакомый тикер или повтор в прежнем файле — по-прежнему отказ.
+  const unknown = structuredClone(previousEia);
+  unknown.items = [...unknown.items, { ...structuredClone(unknown.items[1]), ticker: 'XYZ' }];
+  assert.throws(() => buildSnapshot(payload(), unknown, now), /Existing snapshot contract is invalid/);
+  const duplicated = structuredClone(previousEia);
+  duplicated.items = [...duplicated.items, structuredClone(duplicated.items[1])];
+  assert.throws(() => buildSnapshot(payload(), duplicated, now), /Existing snapshot contract is invalid/);
   // Когда пункт RBRTE.D уже есть, прежний пункт BZ=F в файле оказаться не может:
   // контракт показа сверяется с новым пунктом, а не с выбывшим.
   const both = structuredClone(previousEia);
