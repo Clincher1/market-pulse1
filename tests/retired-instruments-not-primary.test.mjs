@@ -85,3 +85,42 @@ test('писатель цен не запрашивает выбывшие ря�
     assert.ok(!writer.includes(id), `писатель цен не должен знать ряд «${id}»`);
   }
 });
+
+test('проверка снимка ожидает целевое состояние выбывших Yahoo-рядов', async () => {
+  const script = await read('scripts/pg-gold-switch-check.mjs');
+  assert.ok(
+    script.includes(MIGRATION_NAME),
+    `проверка снимка обязана применять миграцию выбытия ${MIGRATION_NAME}`,
+  );
+
+  const seedLines = script
+    .split('\n')
+    .filter((line) => /^\s*\('(brent_yahoo_bzf|sp500_yahoo_gspc)',/.test(line) && line.includes("'Yahoo Finance'"));
+  assert.equal(seedLines.length, 2, 'оба выбывших ряда должны быть в фикстуре снимка');
+  for (const line of seedLines) {
+    assert.match(
+      line,
+      /false,\s*false\)[;,]\s*$/,
+      'фикстура описывает целевое состояние: enabled = false, is_primary = false',
+    );
+  }
+
+  assert.match(script, /RETIRE_YAHOO_SQL/, 'миграция выбытия применяется в изолированной базе');
+  assert.match(script, /Выведен из показа 09\.12\.2026/, 'проверка должна видеть записанную причину');
+  assert.match(script, /наблюдения выбывших рядов остались/, 'сохранность истории должна проверяться');
+  assert.match(script, /notesBefore/, 'повторное применение не должно дописывать причину второй раз');
+});
+
+test('проверка снимка не ждёт выбывшие ряды в экспорте', async () => {
+  const script = await read('scripts/pg-gold-switch-check.mjs');
+  assert.doesNotMatch(
+    script,
+    /pinned\.ids\.length === 3/,
+    'RPC с закреплённым id не должен ожидать три ряда: два из них выбыли',
+  );
+  assert.match(
+    script,
+    /!pinned\.ids\.includes\('brent_yahoo_bzf'\)/,
+    'проверка должна прямо утверждать, что выбывший ряд не экспортируется',
+  );
+});
