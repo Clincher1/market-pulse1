@@ -111,7 +111,28 @@ test('only snapshot is accepted and empty changes skip commit/push', async () =>
     const r = await run(names[0]);
     assert.equal(r.status, 0); assert.match(r.output, /has_changes=false/);
   });
+  // Новый график рождается генератором и до `git add` лежит untracked. Пока он
+  // в allowlist, публикация обязана пройти, а не остановиться на «untracked».
+  await fixture({
+    MOCK_CHANGED: 'data/snapshot.json\npublic/snapshot-charts/silver.svg',
+    MOCK_UNTRACKED: 'public/snapshot-charts/platinum.svg',
+  }, async run => {
+    const r = await run(names[0]);
+    assert.equal(r.status, 0); assert.match(r.output, /has_changes=true/);
+    assert.match(r.summary, /PASS: only snapshot data and generated chart assets changed/);
+  });
 });
+
+test('commit adds a freshly generated chart that is still untracked', async () => fixture({
+  MOCK_CHANGED: 'data/snapshot.json\npublic/snapshot-charts/silver.svg',
+  MOCK_UNTRACKED: 'public/snapshot-charts/silver.svg',
+  MOCK_STAGED_AFTER_ADD: 'data/snapshot.json\npublic/snapshot-charts/silver.svg',
+}, async run => {
+  const r = await run(names[2]);
+  assert.equal(r.status, 0);
+  assert.match(r.summary, /local snapshot commit a{40}\. Not yet pushed/);
+  assert.ok(!r.commands.some(args => args[0] === 'push'));
+}));
 for (const [label, overrides] of [
   ['extra tracked file', { MOCK_CHANGED: 'data/snapshot.json\npackage.json' }],
   ['different tracked file', { MOCK_CHANGED: 'package.json' }],

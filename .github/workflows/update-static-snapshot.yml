@@ -113,25 +113,34 @@ jobs:
             echo 'Untracked (paths only):'
             printf '%s\n' "${untracked_files:-(none)}"
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          if test -n "$staged_files" || test -n "$untracked_files"; then
-            echo '::error::Changed-file guard failed: staged or untracked files detected. No commit or push.'
-            echo 'FAILED: staged or untracked files detected; no commit or push.' >> "$GITHUB_STEP_SUMMARY"
+          # Новые графики рождаются генератором и появляются как untracked —
+          # поэтому untracked-файл разрешён, только если он в том же allowlist.
+          allowed_path() {
+            case "$1" in
+              data/snapshot.json|data/cbr-metals.json|public/snapshot-charts/brent.svg|public/snapshot-charts/gold.svg|public/snapshot-charts/silver.svg|public/snapshot-charts/platinum.svg|public/snapshot-charts/palladium.svg) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+          unexpected_untracked=''
+          while IFS= read -r path; do
+            if test -n "$path" && ! allowed_path "$path"; then unexpected_untracked="$path"; fi
+          done <<< "$untracked_files"
+          if test -n "$staged_files" || test -n "$unexpected_untracked"; then
+            echo '::error::Changed-file guard failed: staged or unexpected untracked files detected. No commit or push.'
+            echo 'FAILED: staged or unexpected untracked files detected; no commit or push.' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          if test -z "$changed_files"; then
+          if test -z "$changed_files" && test -z "$untracked_files"; then
             echo 'has_changes=false' >> "$GITHUB_OUTPUT"
             echo 'Snapshot and chart assets unchanged; commit and push will be skipped.' | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           while IFS= read -r path; do
-            case "$path" in
-              data/snapshot.json|data/cbr-metals.json|public/snapshot-charts/brent.svg|public/snapshot-charts/gold.svg|public/snapshot-charts/silver.svg|public/snapshot-charts/platinum.svg|public/snapshot-charts/palladium.svg) ;;
-              *)
-                echo '::error::Changed-file guard failed: unexpected tracked path. No commit or push.'
-                echo 'FAILED: unexpected tracked path; no commit or push.' >> "$GITHUB_STEP_SUMMARY"
-                exit 1
-                ;;
-            esac
+            if test -n "$path" && ! allowed_path "$path"; then
+              echo '::error::Changed-file guard failed: unexpected tracked path. No commit or push.'
+              echo 'FAILED: unexpected tracked path; no commit or push.' >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
           done <<< "$changed_files"
           echo 'has_changes=true' >> "$GITHUB_OUTPUT"
           echo 'PASS: only snapshot data and generated chart assets changed.' | tee -a "$GITHUB_STEP_SUMMARY"
@@ -170,23 +179,28 @@ jobs:
           set -euo pipefail
           echo '### Snapshot: local commit' >> "$GITHUB_STEP_SUMMARY"
           changed_files="$(git diff --name-only | LC_ALL=C sort)"
+          untracked_files="$(git ls-files --others --exclude-standard)"
           # Recheck the narrow output allowlist immediately before staging.
-          if test -n "$(git diff --cached --name-only)" \
-            || test -n "$(git ls-files --others --exclude-standard)"; then
+          # Новые графики пока untracked — они допустимы, потому что попадают в
+          # тот же allowlist и будут добавлены явным `git add --` ниже.
+          allowed_path() {
+            case "$1" in
+              data/snapshot.json|data/cbr-metals.json|public/snapshot-charts/brent.svg|public/snapshot-charts/gold.svg|public/snapshot-charts/silver.svg|public/snapshot-charts/platinum.svg|public/snapshot-charts/palladium.svg) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+          if test -n "$(git diff --cached --name-only)"; then
             echo '::error::Pre-commit changed-file guard failed. No commit or push.'
             echo 'FAILED: pre-commit changed-file guard; no commit or push.' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           while IFS= read -r path; do
-            case "$path" in
-              data/snapshot.json|data/cbr-metals.json|public/snapshot-charts/brent.svg|public/snapshot-charts/gold.svg|public/snapshot-charts/silver.svg|public/snapshot-charts/platinum.svg|public/snapshot-charts/palladium.svg) ;;
-              *)
-                echo '::error::Pre-commit changed-file guard failed. No commit or push.'
-                echo 'FAILED: unexpected pre-commit path guard; no commit or push.' >> "$GITHUB_STEP_SUMMARY"
-                exit 1
-                ;;
-            esac
-          done <<< "$changed_files"
+            if test -n "$path" && ! allowed_path "$path"; then
+              echo '::error::Pre-commit changed-file guard failed. No commit or push.'
+              echo 'FAILED: unexpected pre-commit path guard; no commit or push.' >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          done <<< "$(printf '%s\n%s\n' "$changed_files" "$untracked_files")"
           git config user.name 'Clincher1'
           git config user.email '88886535+Clincher1@users.noreply.github.com'
           git add -A -- data/snapshot.json data/cbr-metals.json public/snapshot-charts/brent.svg \
