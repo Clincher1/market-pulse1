@@ -600,7 +600,7 @@ GET /v1/status  → {"status":"degraded",
 **Standard Bullion LLC:**
 22. Страница /market-data обещает бесплатное использование данных с атрибуцией «Data by Standard Bullion» и открытый CORS без ключа, а T&C (23.05.2026) прямо запрещают «use, copy, display… materials or content available on the Website» вне обычного использования сайта. Подтвердите письменно: разрешён ли публичный показ четырёх котировок на стороннем некоммерческом сайте с указанной атрибуцией, и допустимо ли кэширование и хранение истории для графиков?
 
-**Radar Price:**
+**Radar Price:** (черновик письма — `docs/source-research/radar-price-clarification-draft.md`)
 24. Достаточно ли ссылки «Data by Radar Price» на radarprice.org рядом с ценами, и допустимо ли хранить полученные дневные ряды после прекращения использования API?
 
 **MetalCharts (Uptime Holdings LLC):** (конфликт документов снят API ToS от 24.11.2026 — §2 разрешает показ с credit link; остался один вопрос)
