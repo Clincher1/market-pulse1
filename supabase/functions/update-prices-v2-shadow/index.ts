@@ -166,7 +166,30 @@ async function fetchFred(instrumentId: string, assetKey: string, series: string)
   return dailyRows(instrumentId, assetKey, observations, url, { provider: "FRED", series });
 }
 
-async function fetchEcb() {
+/**
+ * Ряды ЕЦБ, которые публикуются в архиве. Все они приходят из одного файла
+ * eurofxref и одного разрешения реестра (`ecb` — status=pass, usage=primary):
+ * новый инструмент здесь не добавляет источника, только ещё одну валюту.
+ * ЕЦБ публикует «единицы валюты за 1 EUR», поэтому переворачивать значение
+ * не нужно — направление фиксирует unit в реестре инструментов.
+ */
+const ECB_DAILY_SERIES: ReadonlyArray<{
+  currency: string;
+  instrumentId: string;
+  assetKey: string;
+  convention: string;
+}> = [
+  { currency: "USD", instrumentId: "eurusd_ecb_daily", assetKey: "eurusd", convention: "USD per 1 EUR" },
+  { currency: "GBP", instrumentId: "eurgbp_ecb_daily", assetKey: "eurgbp", convention: "GBP per 1 EUR" },
+  { currency: "JPY", instrumentId: "eurjpy_ecb_daily", assetKey: "eurjpy", convention: "JPY per 1 EUR" },
+];
+
+interface EcbReferenceXml {
+  text: string;
+  url: string;
+}
+
+async function loadEcbReferenceXml(): Promise<EcbReferenceXml> {
   // The 90-day ECB file cannot support the Stage 6 180-day panel range.
   // The full official history uses the same Cube structure; dailyRows keeps
   // only the newest HISTORY_BACKFILL_ROWS observations. If the large file is
@@ -174,26 +197,39 @@ async function fetchEcb() {
   // than losing the ECB update altogether.
   const fullHistoryUrl = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.xml";
   const fallbackUrl = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml";
-  let url = fullHistoryUrl;
-  let text: string;
   try {
-    text = await fetchText(fullHistoryUrl);
+    return { text: await fetchText(fullHistoryUrl), url: fullHistoryUrl };
   } catch {
-    url = fallbackUrl;
-    text = await fetchText(fallbackUrl);
+    return { text: await fetchText(fallbackUrl), url: fallbackUrl };
   }
+}
+
+/** Наблюдения одной валюты из того же XML: дата блока Cube + курс. */
+function ecbObservations(text: string, currency: string): Array<{ date: string; value: number }> {
   const observations: Array<{ date: string; value: number }> = [];
   const blockPattern = /<Cube\s+time=["'](\d{4}-\d{2}-\d{2})["']>([\s\S]*?)<\/Cube>/g;
+  const ratePattern = new RegExp(`currency=["']${currency}["']\\s+rate=["']([0-9]+(?:\\.[0-9]+)?)["']`);
   let match: RegExpExecArray | null;
   while ((match = blockPattern.exec(text)) !== null) {
-    const usd = match[2].match(/currency=["']USD["']\s+rate=["']([0-9]+(?:\.[0-9]+)?)["']/);
-    if (usd) observations.push({ date: match[1], value: Number(usd[1]) });
+    const rate = match[2].match(ratePattern);
+    if (rate) observations.push({ date: match[1], value: Number(rate[1]) });
   }
-  if (!observations.length) throw new Error("ECB XML contained no USD reference rates");
-  return dailyRows("eurusd_ecb_daily", "eurusd", observations, url, {
+  return observations;
+}
+
+async function fetchEcbSeries(
+  series: (typeof ECB_DAILY_SERIES)[number],
+  xml: Promise<EcbReferenceXml>,
+) {
+  const { text, url } = await xml;
+  const observations = ecbObservations(text, series.currency);
+  if (!observations.length) {
+    throw new Error(`ECB XML contained no ${series.currency} reference rates`);
+  }
+  return dailyRows(series.instrumentId, series.assetKey, observations, url, {
     provider: "ECB",
-    symbol: "USD",
-    convention: "USD per 1 EUR",
+    symbol: series.currency,
+    convention: series.convention,
   }, HISTORY_BACKFILL_ROWS);
 }
 
@@ -441,12 +477,18 @@ serveWithErrorReporting("update-prices-v2-shadow", async (request) => {
     }) as Array<{ id: number }>;
     runId = created[0]?.id ?? null;
 
+    let ecbXml: Promise<EcbReferenceXml> | null = null;
     const tasks: Array<{ instrumentId: string; load: () => Promise<AnyRecord[]> }> = [
       ...FRED_INSTRUMENTS.map((item) => ({
         instrumentId: item.instrumentId,
         load: () => fetchFred(item.instrumentId, item.assetKey, item.series),
       })),
-      { instrumentId: "eurusd_ecb_daily", load: fetchEcb },
+      // Один и тот же XML ЕЦБ скачивается один раз на запуск: три ряда не
+      // должны означать три запроса к первоисточнику.
+      ...ECB_DAILY_SERIES.map((series) => {
+        ecbXml ??= loadEcbReferenceXml();
+        return { instrumentId: series.instrumentId, load: () => fetchEcbSeries(series, ecbXml!) };
+      }),
       { instrumentId: "btc_kraken_xbtusd_daily", load: fetchKrakenDaily },
     ];
 

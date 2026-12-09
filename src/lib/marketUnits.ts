@@ -17,6 +17,8 @@ export const INSTRUMENT_UNIT_LABELS: Record<string, string> = {
   usd_per_troy_ounce: 'USD за тройскую унцию',
   usd_per_barrel: 'USD за баррель',
   usd_per_eur: 'USD за 1 EUR',
+  gbp_per_eur: 'GBP за 1 EUR',
+  jpy_per_eur: 'JPY за 1 EUR',
   usd_per_btc: 'USD за 1 BTC',
   usd_per_share: 'USD за акцию',
   index_points: 'пункты индекса',
