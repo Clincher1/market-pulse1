@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 150" role="img" aria-labelledby="chart-title chart-desc">
-  <title id="chart-title">Платина, спот XPT/USD: 1 401,80, наблюдение 09.12</title>
-  <desc id="chart-desc">Линейный график 5 фактических наблюдений за период 05.12 — 09.12. Подписаны шкалы значений и дат; последняя точка показывает 1 401,80.</desc>
+  <title id="chart-title">Платина, спот XPT/USD: 1 397,15, наблюдение 09.12</title>
+  <desc id="chart-desc">Линейный график 5 фактических наблюдений за период 05.12 — 09.12. Подписаны шкалы значений и дат; последняя точка показывает 1 397,15.</desc>
   <defs><linearGradient id="area-XPT" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#16C784" stop-opacity=".38"/><stop offset="100%" stop-color="#16C784" stop-opacity=".025"/></linearGradient></defs>
-  <line x1="96" x2="402" y1="18.00" y2="18.00" stroke="#536174" stroke-width="1"/><text x="88" y="23.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">1 408,19</text>
-  <line x1="96" x2="402" y1="68.00" y2="68.00" stroke="#536174" stroke-width="1"/><text x="88" y="73.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">1 375,16</text>
-  <line x1="96" x2="402" y1="118.00" y2="118.00" stroke="#536174" stroke-width="1"/><text x="88" y="123.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">1 342,13</text>
+  <line x1="96" x2="402" y1="18.00" y2="18.00" stroke="#536174" stroke-width="1"/><text x="88" y="23.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">1 402,99</text>
+  <line x1="96" x2="402" y1="68.00" y2="68.00" stroke="#536174" stroke-width="1"/><text x="88" y="73.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">1 372,84</text>
+  <line x1="96" x2="402" y1="118.00" y2="118.00" stroke="#536174" stroke-width="1"/><text x="88" y="123.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">1 342,68</text>
   <line x1="96" x2="96" y1="18" y2="118" stroke="#64748B" stroke-width="1.5" />
   <line x1="96" x2="402" y1="118" y2="118" stroke="#64748B" stroke-width="1.5" />
-  <polygon points="96,118 96.00,62.34 172.50,46.61 249.00,66.06 325.50,108.32 402.00,27.68 402,118" fill="url(#area-XPT)" />
-  <polyline fill="none" stroke="#16C784" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="96.00,62.34 172.50,46.61 249.00,66.06 325.50,108.32 402.00,27.68" />
-  <circle cx="96.00" cy="62.34" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="172.50" cy="46.61" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="249.00" cy="66.06" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <polygon points="96,118 96.00,57.94 172.50,40.71 249.00,62.02 325.50,108.32 402.00,27.68 402,118" fill="url(#area-XPT)" />
+  <polyline fill="none" stroke="#16C784" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="96.00,57.94 172.50,40.71 249.00,62.02 325.50,108.32 402.00,27.68" />
+  <circle cx="96.00" cy="57.94" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="172.50" cy="40.71" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="249.00" cy="62.02" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
   <circle cx="325.50" cy="108.32" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
   <circle cx="402.00" cy="27.68" r="8" fill="#16C784" fill-opacity=".18" />
   <circle cx="402.00" cy="27.68" r="4.5" fill="#16C784" stroke="#F0F6FC" stroke-width="2" />
-  <text x="402" y="20.00" text-anchor="end" fill="#16C784" font-family="Arial, sans-serif" font-size="20" font-weight="700">1 401,80</text>
+  <text x="402" y="20.00" text-anchor="end" fill="#16C784" font-family="Arial, sans-serif" font-size="20" font-weight="700">1 397,15</text>
   <text x="96" y="143" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">05.12</text>
   <text x="402" y="143" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">09.12</text>
 </svg>
