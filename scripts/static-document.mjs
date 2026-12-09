@@ -4,6 +4,9 @@ import descriptions from '../src/lib/pageDescriptions.json' with { type: 'json' 
 import methodology from '../src/lib/methodology.json' with { type: 'json' };
 import { formatObservationTimestamp } from '../src/lib/dateDisplay.mjs';
 import { isRetiredSnapshotTicker } from '../src/lib/retiredSeries.mjs';
+import {
+  CBR_METALS, CBR_METALS_MAX_AGE_DAYS, CBR_METALS_SOURCE, cbrMetalsIsStale, validateCbrMetalsDocument,
+} from '../src/lib/cbrMetals.mjs';
 import { SNAPSHOT_CHART_FILES, observationsLabel, snapshotHistoryDays } from '../src/lib/snapshotSeries.mjs';
 
 export const origin = 'https://market-pulse1-eta.vercel.app';
@@ -196,6 +199,54 @@ function renderSnapshot() {
         </section>`;
 }
 
+// Справочный блок учётных цен ЦБ РФ рядом со снимком. Файл может отсутствовать
+// (например, до первого прогона обновления) — тогда блока нет, страница цела.
+function renderCbrMetals() {
+  let document;
+  try {
+    document = validateCbrMetalsDocument(JSON.parse(readFileSync(new URL('../data/cbr-metals.json', import.meta.url), 'utf8')));
+  } catch {
+    return '';
+  }
+  const effectiveLabel = snapshotDateLabel(document.effectiveDate);
+  const stale = cbrMetalsIsStale(document, new Date());
+  const rows = CBR_METALS.map(metal => `
+              <tr>
+                <th scope="row">${escape(metal.ticker)} — ${escape(metal.instrument)}</th>
+                <td>${escape(snapshotNumberFormat.format(Number(document.values[metal.ticker])))}</td>
+                <td>${escape(document.unit)}</td>
+                <td class="static-snapshot__date"><time datetime="${escape(document.effectiveDate)}">${escape(effectiveLabel)}</time></td>
+                <td><a href="${escape(CBR_METALS_SOURCE.url)}">${escape(CBR_METALS_SOURCE.name)}</a></td>
+              </tr>`).join('');
+  return `
+        <section class="cbr-metals" aria-labelledby="cbr-metals-title">
+          <h2 id="cbr-metals-title">Учётные цены Банка России на драгоценные металлы</h2>
+          <p>Справочно: официальные учётные цены в рублях за грамм, действуют с
+            <time datetime="${escape(document.effectiveDate)}">${escape(effectiveLabel)}</time>.
+            Это не котировки рынка: ЦБ РФ рассчитывает их по лондонскому споту на 15:30 МСК
+            и официальному курсу доллара.</p>
+          ${stale ? `<p class="static-snapshot__revision-warning">Последняя учётная цена старше ${CBR_METALS_MAX_AGE_DAYS} дней: возможно, публикация приостановлена или обновление не прошло. Проверяйте первоисточник.</p>` : ''}
+          <div class="cbr-metals__table" role="region" aria-label="Учётные цены Банка России">
+              <table>
+              <caption>Учётные цены на аффинированные драгоценные металлы, ${escape(document.unit)}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Металл</th>
+                  <th scope="col">Учётная цена</th>
+                  <th scope="col">Единица</th>
+                  <th scope="col">Действует с</th>
+                  <th scope="col">Источник</th>
+                </tr>
+              </thead>
+              <tbody>${rows}
+              </tbody>
+              </table>
+          </div>
+          <p class="static-snapshot__disclaimer">Справочные значения, не инвестиционная рекомендация.
+            Порядок установления цен — <a href="${escape(CBR_METALS_SOURCE.methodologyUrl)}">на сайте Банка России</a>.</p>
+        </section>`;
+}
+
 // Keep strings intact: converting decimal values to Number would lose source precision.
 // JSON-LD is an inert data block, not executable inline JavaScript. Escape '<' so
 // provider text cannot terminate the script element or inject markup.
@@ -275,12 +326,12 @@ export function staticDocument(route) {
       <main id="main" tabindex="-1">
         <h1>${escape(page.title)}</h1>
         <p>${escape(descriptions[page.key])}</p>
-        ${route === '' ? renderSnapshot() : ''}
+        ${route === '' ? `${renderSnapshot()}${renderCbrMetals()}` : ''}
         ${route === 'about' ? renderMethodology() : ''}
         <section aria-labelledby="initial-sources">
           <h2 id="initial-sources">Откуда берутся данные?</h2>
           <p>Market Pulse показывает рыночные наблюдения по России и миру и исходные заголовки публикаций. Источник и время наблюдения указаны там, где они доступны. Рассчитанные изменения отделены от исходных значений.</p>
-          <p>Источники мирового раздела: <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html">ECB — справочные валютные курсы</a>, <a href="https://www.eia.gov/dnav/pet/hist/RBRTED.htm">U.S. Energy Information Administration — дневной ряд спота Brent (RBRTE.D)</a>, <a href="https://gold-api.com/">gold-api.com — спотовое золото XAU/USD</a>. Состав статического снимка указан в его таблице; ECB в него не входит.</p>
+          <p>Источники мирового раздела: <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html">ECB — справочные валютные курсы</a>, <a href="https://www.eia.gov/dnav/pet/hist/RBRTED.htm">U.S. Energy Information Administration — дневной ряд спота Brent (RBRTE.D)</a>, <a href="https://gold-api.com/">gold-api.com — спотовые золото, серебро, платина и палладий (XAU/XAG/XPT/XPD)</a>. Состав статического снимка указан в его таблице; ECB в него не входит.</p>
           <p>Правила чтения значений, расчётов и ограничений описаны в <a href="/guide">методологии</a>. Результаты технических проверок доступны на странице <a href="/status">состояния системы</a>.</p>
         </section>
         <section aria-labelledby="initial-live">

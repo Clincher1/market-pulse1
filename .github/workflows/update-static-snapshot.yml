@@ -47,6 +47,13 @@ jobs:
       - name: Generate static market SVG charts
         id: generate_charts
         run: node scripts/build-static-market-charts.mjs
+      # Reference block only: official CBR accounting prices, refreshed at most
+      # once per Moscow day after 15:45 MSK. Network or parsing failures keep the
+      # previous committed file and never fail the snapshot run.
+      - name: Refresh CBR precious-metals reference prices
+        id: refresh_cbr_metals
+        continue-on-error: true
+        run: node scripts/update-cbr-metals.mjs
       - name: Install locked dependencies
         id: install_dependencies
         run: npm ci
@@ -118,7 +125,7 @@ jobs:
           fi
           while IFS= read -r path; do
             case "$path" in
-              data/snapshot.json|public/snapshot-charts/brent.svg|public/snapshot-charts/gold.svg) ;;
+              data/snapshot.json|data/cbr-metals.json|public/snapshot-charts/brent.svg|public/snapshot-charts/gold.svg|public/snapshot-charts/silver.svg|public/snapshot-charts/platinum.svg|public/snapshot-charts/palladium.svg) ;;
               *)
                 echo '::error::Changed-file guard failed: unexpected tracked path. No commit or push.'
                 echo 'FAILED: unexpected tracked path; no commit or push.' >> "$GITHUB_STEP_SUMMARY"
@@ -172,7 +179,7 @@ jobs:
           fi
           while IFS= read -r path; do
             case "$path" in
-              data/snapshot.json|public/snapshot-charts/brent.svg|public/snapshot-charts/gold.svg) ;;
+              data/snapshot.json|data/cbr-metals.json|public/snapshot-charts/brent.svg|public/snapshot-charts/gold.svg|public/snapshot-charts/silver.svg|public/snapshot-charts/platinum.svg|public/snapshot-charts/palladium.svg) ;;
               *)
                 echo '::error::Pre-commit changed-file guard failed. No commit or push.'
                 echo 'FAILED: unexpected pre-commit path guard; no commit or push.' >> "$GITHUB_STEP_SUMMARY"
@@ -182,11 +189,13 @@ jobs:
           done <<< "$changed_files"
           git config user.name 'Clincher1'
           git config user.email '88886535+Clincher1@users.noreply.github.com'
-          git add -A -- data/snapshot.json public/snapshot-charts/brent.svg public/snapshot-charts/gold.svg
+          git add -A -- data/snapshot.json data/cbr-metals.json public/snapshot-charts/brent.svg \
+            public/snapshot-charts/gold.svg public/snapshot-charts/silver.svg \
+            public/snapshot-charts/platinum.svg public/snapshot-charts/palladium.svg
           staged_files="$(git diff --cached --name-only | LC_ALL=C sort)"
           while IFS= read -r path; do
             case "$path" in
-              data/snapshot.json|public/snapshot-charts/brent.svg|public/snapshot-charts/gold.svg) ;;
+              data/snapshot.json|data/cbr-metals.json|public/snapshot-charts/brent.svg|public/snapshot-charts/gold.svg|public/snapshot-charts/silver.svg|public/snapshot-charts/platinum.svg|public/snapshot-charts/palladium.svg) ;;
               *)
                 echo '::error::Staged-file guard failed: unexpected staged path.'
                 echo 'FAILED: staged-file guard; no commit or push.' >> "$GITHUB_STEP_SUMMARY"

@@ -1479,6 +1479,19 @@
   background: #fff;
   color: #0f172a;
 }
+.cbr-metals {
+  min-width: 0;
+  max-width: var(--layout-content-max-width);
+  margin: var(--space-3) auto var(--space-5);
+  padding: var(--space-3);
+  border: 1px solid #cbd5e1;
+  border-radius: var(--radius);
+  background: #fff;
+  color: #0f172a;
+}
+.cbr-metals__intro { margin-bottom: var(--space-2); }
+.cbr-metals__intro h2 { margin-block: var(--space-1); }
+.cbr-metals__intro p { max-width: 72ch; }
 .static-snapshot__intro { margin-bottom: var(--space-2); }
 .static-snapshot__intro h2 { margin-block: var(--space-1); }
 .static-snapshot__intro p { max-width: 72ch; }
@@ -1502,6 +1515,15 @@
 .static-snapshot__chart figcaption strong { font-size: 0.92rem; }
 .static-snapshot__latest { color: #0f172a; font-size: 0.95rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .static-snapshot__revision { display: block; color: #9a3412; font-size: 0.75rem; font-weight: 700; line-height: 1.4; }
+.cbr-metals__table { overflow-x: auto; }
+.cbr-metals__table table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.cbr-metals__table caption { padding-block: var(--space-1); color: #475569; text-align: left; }
+.cbr-metals__table th,
+.cbr-metals__table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+}
 .static-snapshot__revision-warning { color: #9a3412; font-size: 0.82rem; font-weight: 700; }
 .static-snapshot__coverage { color: #475569; }
 .static-snapshot__disclaimer { color: #475569; font-size: 0.8rem; }
@@ -1523,6 +1545,7 @@
 .initial-document__snapshot caption { text-align: left; }
 .initial-document__snapshot td:last-child { min-width: 18rem; }
 .initial-document__snapshot .static-snapshot__date { white-space: nowrap; }
+.cbr-metals .static-snapshot__date { white-space: nowrap; }
 .initial-document__snapshot th,
 .initial-document__snapshot td {
   padding: var(--space-2);

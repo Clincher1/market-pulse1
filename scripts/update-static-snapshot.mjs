@@ -13,6 +13,22 @@ const DEFAULT_HISTORY_DAYS = 7;
 const historyContracts = [
   { id: 'eia_brent_rbrte_d', ticker: 'RBRTE.D', historyDays: 30 },
   { id: 'gold_api_xau_observed_daily', ticker: 'XAU' },
+  { id: 'gold_api_xag_observed_daily', ticker: 'XAG' },
+  { id: 'gold_api_xpt_observed_daily', ticker: 'XPT' },
+  { id: 'gold_api_xpd_observed_daily', ticker: 'XPD' },
+];
+// Серебро, платина и палладий — собственные наблюдения gold-api.com (последняя
+// полученная котировка за UTC-сутки, не официальный close). Ряды уже пишутся в
+// asset_price_snapshots_v2 функцией update-assets; снимок до этой правки их не
+// публиковал. Провайдер в базе — 'gold-api', поэтому поле provider контракта
+// совпадает с ним, а человекочитаемое имя источника задаётся отдельно.
+const GOLD_API_METALS = [
+  { id: 'gold_api_xag_observed_daily', symbol: 'XAG', instrument: 'Серебро, спот XAG/USD',
+    min: 1, max: 1000 },
+  { id: 'gold_api_xpt_observed_daily', symbol: 'XPT', instrument: 'Платина, спот XPT/USD',
+    min: 10, max: 20000 },
+  { id: 'gold_api_xpd_observed_daily', symbol: 'XPD', instrument: 'Палладий, спот XPD/USD',
+    min: 10, max: 20000 },
 ];
 // Золото живёт на одном из известных рядов провайдера: реестр выбирает ряд как
 // enabled AND is_primary (см. миграцию static_snapshot_gold_primary_following).
@@ -63,7 +79,19 @@ const contracts = [
     instrumentType: 'commodity_spot', unit: 'usd_per_troy_ounce',
     instrument: 'Золото, спот XAU/USD', displayUnit: 'USD за тройскую унцию',
     sourceUrl: 'https://api.gold-api.com/price/XAU',
-    series: goldSeries },
+    series: goldSeries, timestamped: true },
+  // Серебро, платина и палладий: тот же класс данных, что и золото, — живое
+  // наблюдение gold-api.com с точной меткой времени. Диапазоны значений взяты из
+  // проверок record_*_observation в базе, чтобы снимок отвергал перепутанные
+  // значения до публикации.
+  ...GOLD_API_METALS.map(metal => ({
+    id: metal.id, symbol: metal.symbol, provider: 'gold-api', sourceName: 'gold-api.com',
+    instrumentType: 'commodity_spot', unit: 'usd_per_troy_ounce',
+    instrument: metal.instrument, displayUnit: 'USD за тройскую унцию',
+    sourceUrl: `https://api.gold-api.com/price/${metal.symbol}`,
+    basis: 'Датированное наблюдение gold-api.com: последняя полученная котировка за UTC-сутки, не официальный close; котировка обновляется примерно раз в 30 секунд, задержка публикации не заявлена.',
+    minValue: metal.min, maxValue: metal.max, timestamped: true,
+  })),
 ];
 
 function calendar(value) {
@@ -123,6 +151,10 @@ export function buildSnapshot(payload, previous, now = new Date()) {
       requireThat(typeof row.value === 'string' && /^\d+(?:\.\d+)?$/.test(row.value)
         && Number.isFinite(Number(row.value)) && Number(row.value) > 0,
       `${label}: missing or invalid numeric string`);
+      if (contract.minValue !== undefined) {
+        requireThat(Number(row.value) >= contract.minValue && Number(row.value) <= contract.maxValue,
+          `${label}: value is outside the accepted range`);
+      }
       requireThat(calendar(row.observationDate), `${label}: invalid observation calendar date`);
       const age = (Date.parse(exportDay) - Date.parse(row.observationDate)) / DAY;
       const maxAgeDays = contract.maxAgeDays ?? 7;
@@ -139,7 +171,8 @@ export function buildSnapshot(payload, previous, now = new Date()) {
           && Date.parse(row.priceTimestamp) <= exportedTime,
         `${label}: invalid or future price timestamp`);
       }
-      requireThat(label !== 'XAU' || timestamp(row.priceTimestamp), `${label}: exact observation time is required`);
+      requireThat(!contract.timestamped || timestamp(row.priceTimestamp),
+        `${label}: exact observation time is required`);
       // Контракт показа сверяется с прежним пунктом снимка — кроме одного
       // случая: когда контракт открыто заменяет выбывший инструмент и называет
       // его (`replaces`). Тогда в прежнем снимке лежит пункт с другим тикером,
@@ -165,7 +198,7 @@ export function buildSnapshot(payload, previous, now = new Date()) {
       const instrument = old ? old.instrument : contract.instrument;
       const unit = old ? old.unit : contract.displayUnit;
 
-      const observationDate = label === 'XAU' ? row.priceTimestamp : row.observationDate;
+      const observationDate = contract.timestamped ? row.priceTimestamp : row.observationDate;
       let value = row.value;
       let revision = null;
       const sameClosedSession = Boolean(contract.closedDayOnly)

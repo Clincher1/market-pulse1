@@ -21,7 +21,13 @@ export const DEFAULT_SNAPSHOT_HISTORY_DAYS = 7;
 export const SNAPSHOT_HISTORY_DAYS = Object.freeze({ 'RBRTE.D': 30 });
 export const SNAPSHOT_MAX_AGE_DAYS = Object.freeze({ 'RBRTE.D': 10 });
 /** Файл графика для тикера снимка; у остальных тикеров графика нет. */
-export const SNAPSHOT_CHART_FILES = Object.freeze({ 'RBRTE.D': 'brent.svg', XAU: 'gold.svg' });
+export const SNAPSHOT_CHART_FILES = Object.freeze({
+  'RBRTE.D': 'brent.svg',
+  XAU: 'gold.svg',
+  XAG: 'silver.svg',
+  XPT: 'platinum.svg',
+  XPD: 'palladium.svg',
+});
 
 /** Сколько дневных наблюдений снимок может хранить по тикеру. */
 export function snapshotHistoryDays(ticker) {

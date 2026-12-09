@@ -9,6 +9,7 @@ import Footer from '@/components/Footer';
 import PAGE_TITLES from '@/lib/pageTitles.json';
 import MarketTicker from '@/components/MarketTicker';
 import StaticMarketSnapshot from '@/components/StaticMarketSnapshot';
+import CbrMetalsReference from '@/components/CbrMetalsReference';
 import TrustStrip from '@/components/TrustStrip';
 import HowWeKnow from '@/components/HowWeKnow';
 import PulseOrbit from '@/components/PulseOrbit';
@@ -149,6 +150,7 @@ function DashboardPage() {
       </section>
 
       <StaticMarketSnapshot />
+      <CbrMetalsReference />
       <OverviewTopics />
 
       <SectionBoundary title="Обзор и мои ориентиры">

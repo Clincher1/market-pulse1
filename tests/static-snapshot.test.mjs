@@ -46,7 +46,7 @@ async function renderSnapshotFixture(fixture) {
   const dir = await mkdtemp(join(tmpdir(), 'snapshot-revision-fixture-'));
   try {
     for (const path of ['scripts', 'src/lib', 'data']) await mkdir(join(dir, path), { recursive: true });
-    for (const path of ['scripts/static-document.mjs', 'src/lib/pageDescriptions.json', 'src/lib/methodology.json', 'src/lib/dateDisplay.mjs', 'src/lib/retiredSeries.mjs', 'src/lib/snapshotSeries.mjs']) {
+    for (const path of ['scripts/static-document.mjs', 'src/lib/pageDescriptions.json', 'src/lib/methodology.json', 'src/lib/dateDisplay.mjs', 'src/lib/retiredSeries.mjs', 'src/lib/snapshotSeries.mjs', 'src/lib/cbrMetals.mjs']) {
       await copyFile(new URL(`../${path}`, import.meta.url), join(dir, path));
     }
     await writeFile(join(dir, 'data/snapshot.json'), JSON.stringify(fixture));
@@ -186,7 +186,7 @@ test('build fails closed for missing, malformed or invalid snapshot; supplied co
   const dir = await mkdtemp(new URL('.local/snapshot-test-', root));
   try {
     for (const path of ['scripts', 'src/lib', 'data', 'dist', 'public']) await mkdir(`${dir}/${path}`, { recursive: true });
-    for (const path of ['scripts/static-document.mjs', 'scripts/build-pages.mjs', 'src/lib/pageDescriptions.json', 'src/lib/methodology.json', 'src/lib/pageTitles.json', 'src/lib/dateDisplay.mjs', 'src/lib/retiredSeries.mjs', 'src/lib/snapshotSeries.mjs', 'public/robots.txt']) {
+    for (const path of ['scripts/static-document.mjs', 'scripts/build-pages.mjs', 'src/lib/pageDescriptions.json', 'src/lib/methodology.json', 'src/lib/pageTitles.json', 'src/lib/dateDisplay.mjs', 'src/lib/retiredSeries.mjs', 'src/lib/snapshotSeries.mjs', 'src/lib/cbrMetals.mjs', 'public/robots.txt']) {
       await copyFile(new URL(path, root), `${dir}/${path}`);
     }
     const originalHtml = await readFile(new URL('index.html', root), 'utf8');
