@@ -30,6 +30,19 @@ const goldItem = {
   source: GOLD_SOURCE,
 };
 // Снимок после пересборки: пункт спота EIA на месте.
+// Серебро, платина и палладий: собственные наблюдения gold-api.com. В прежнем
+// снимке их ещё нет (публикация начинается этой правкой), поэтому контракт
+// сравнивается только с теми пунктами, которые уже были.
+const metalItems = [
+  { ticker: 'XAG', instrument: 'Серебро, спот XAG/USD', value: '30.1420000000', url: 'https://api.gold-api.com/price/XAG' },
+  { ticker: 'XPT', instrument: 'Платина, спот XPT/USD', value: '1371.7600000000', url: 'https://api.gold-api.com/price/XPT' },
+  { ticker: 'XPD', instrument: 'Палладий, спот XPD/USD', value: '939.6700000000', url: 'https://api.gold-api.com/price/XPD' },
+].map(metal => ({
+  ticker: metal.ticker, instrument: metal.instrument, value: metal.value,
+  unit: 'USD за тройскую унцию', observedAt: '2026-11-21T07:10:02.000000Z',
+  basis: 'Датированное наблюдение gold-api.com: последняя полученная котировка за UTC-сутки, не официальный close.',
+  source: { name: 'gold-api.com', url: metal.url },
+}));
 const previousEia = {
   schemaVersion: 1, exportedAt: previousExportedAt,
   items: [
@@ -40,8 +53,9 @@ const previousEia = {
       source: EIA_SOURCE,
     },
     goldItem,
+    ...metalItems,
   ],
-  series: { 'RBRTE.D': [], XAU: [] },
+  series: { 'RBRTE.D': [], XAU: [], XAG: [], XPT: [], XPD: [] },
 };
 // Снимок до пересборки: пункт фьючерса BZ=F, который контракт EIA заменяет.
 const previousFutures = {
@@ -54,8 +68,9 @@ const previousFutures = {
       source: BZ_SOURCE,
     },
     goldItem,
+    ...metalItems,
   ],
-  series: { 'BZ=F': [], XAU: [] },
+  series: { 'BZ=F': [], XAU: [], XAG: [], XPT: [], XPD: [] },
 };
 
 function eiaRow(overrides = {}) {
@@ -74,11 +89,24 @@ function goldRow(overrides = {}) {
     sourceUrl: GOLD_SOURCE.url, ...overrides,
   };
 }
+function metalRow(symbol, overrides = {}) {
+  const spec = {
+    XAG: { id: 'gold_api_xag_observed_daily', value: '30.1420000000' },
+    XPT: { id: 'gold_api_xpt_observed_daily', value: '1371.7600000000' },
+    XPD: { id: 'gold_api_xpd_observed_daily', value: '939.6700000000' },
+  }[symbol];
+  return {
+    id: spec.id, symbol, provider: 'gold-api',
+    instrumentType: 'commodity_spot', unit: 'usd_per_troy_ounce', currency: 'USD', frequency: 'daily',
+    value: spec.value, observationDate: '2026-11-22', priceTimestamp: '2026-11-22T07:10:02.000000Z',
+    sourceUrl: `https://api.gold-api.com/price/${symbol}`, ...overrides,
+  };
+}
 function payload({ retired = false } = {}) {
-  // Ответ публичного RPC: действующие спот EIA и золото; пока миграция не
-  // применена, функция отдаёт и выбывшие строки (BZ=F, ^GSPC) — сборщик обязан
-  // их игнорировать, а не публиковать.
-  const rows = [eiaRow(), goldRow()];
+  // Ответ публичного RPC: действующие спот EIA и четыре металла; пока миграция
+  // не применена, функция отдаёт и выбывшие строки (BZ=F, ^GSPC) — сборщик
+  // обязан их игнорировать, а не публиковать.
+  const rows = [eiaRow(), goldRow(), metalRow('XAG'), metalRow('XPT'), metalRow('XPD')];
   if (retired) {
     rows.push(
       { id: 'brent_yahoo_bzf', symbol: 'BZ=F', provider: 'Yahoo Finance',
@@ -119,7 +147,10 @@ test('static export publishes other instruments but retains the accepted value f
   assert.equal(result.items[0].revision.status, 'pending review');
   assert.equal(result.items[0].revision.revisedValue, '103.0000000000');
   assert.equal(result.items[1].value, '3539.0000000000');
-  assert.deepEqual(result.items.map(item => item.ticker), ['RBRTE.D', 'XAU']);
+  assert.deepEqual(result.items.map(item => item.ticker), ['RBRTE.D', 'XAU', 'XAG', 'XPT', 'XPD']);
+  // Остальные металлы публикуются независимо от пересмотра Brent.
+  assert.deepEqual(result.items.slice(2).map(item => item.value),
+    ['30.1420000000', '1371.7600000000', '939.6700000000']);
 });
 
 test('static export renders an existing Supabase revision annotation even when canonical value is retained', () => {
@@ -171,7 +202,7 @@ test('static export accepts a revision annotation recorded for the retired Yahoo
 
 test('first rebuild after the switch replaces the retired BZ=F item through the explicit contract path', () => {
   const result = buildSnapshot(payload({ retired: true }), structuredClone(previousFutures), now);
-  assert.deepEqual(result.items.map(item => item.ticker), ['RBRTE.D', 'XAU']);
+  assert.deepEqual(result.items.map(item => item.ticker), ['RBRTE.D', 'XAU', 'XAG', 'XPT', 'XPD']);
   const brent = result.items[0];
   assert.equal(brent.instrument, 'Brent, спот (EIA)');
   assert.equal(brent.unit, 'USD за баррель');
@@ -187,9 +218,19 @@ test('the explicit replacement path requires the retired item it names; any othe
   const prior = structuredClone(previousFutures);
   prior.items[0].instrument = 'Brent spot';
   assert.throws(() => buildSnapshot(payload(), prior, now), /replaced snapshot item BZ=F is missing or unexpected/);
+  // Прежний файл может быть неполным по составу: до применения миграции
+  // расширения набора (XAG/XPT/XPD) в нём всего два пункта. Состав публикации
+  // задаёт экспорт RPC, поэтому неполный, но корректный файл публикацию не блокирует.
   const truncated = structuredClone(previousFutures);
   truncated.items = [goldItem];
-  assert.throws(() => buildSnapshot(payload(), truncated, now), /Existing snapshot contract is invalid/);
+  assert.doesNotThrow(() => buildSnapshot(payload(), truncated, now));
+  // А вот незнакомый тикер или повтор в прежнем файле — по-прежнему отказ.
+  const unknown = structuredClone(previousEia);
+  unknown.items = [...unknown.items, { ...structuredClone(unknown.items[1]), ticker: 'XYZ' }];
+  assert.throws(() => buildSnapshot(payload(), unknown, now), /Existing snapshot contract is invalid/);
+  const duplicated = structuredClone(previousEia);
+  duplicated.items = [...duplicated.items, structuredClone(duplicated.items[1])];
+  assert.throws(() => buildSnapshot(payload(), duplicated, now), /Existing snapshot contract is invalid/);
   // Когда пункт RBRTE.D уже есть, прежний пункт BZ=F в файле оказаться не может:
   // контракт показа сверяется с новым пунктом, а не с выбывшим.
   const both = structuredClone(previousEia);
@@ -204,16 +245,23 @@ test('exports exact numeric strings, the EIA observation day, gold time and unch
   const result = build(data);
   assert.equal(result.schemaVersion, 1);
   assert.equal(result.exportedAt, exportedAt);
-  assert.deepEqual(result.items.map(row => row.value), ['89.9499969482', '3539.0000000000']);
-  assert.deepEqual(result.items.map(row => row.observedAt), ['2026-11-18', '2026-11-22T07:09:39.000000Z']);
+  assert.deepEqual(result.items.map(row => row.value),
+    ['89.9499969482', '3539.0000000000', '30.1420000000', '1371.7600000000', '939.6700000000']);
+  assert.deepEqual(result.items.map(row => row.observedAt), ['2026-11-18', '2026-11-22T07:09:39.000000Z',
+    '2026-11-22T07:10:02.000000Z', '2026-11-22T07:10:02.000000Z', '2026-11-22T07:10:02.000000Z']);
   result.items.forEach((row, index) => {
     for (const field of ['ticker', 'instrument', 'unit', 'source']) {
       assert.deepEqual(row[field], previousEia.items[index][field]);
     }
     if (row.ticker === 'RBRTE.D') {
       assert.match(row.basis, /Source: U\.S\. Energy Information Administration/);
-    } else {
+    } else if (row.ticker === 'XAU') {
       assert.equal(row.basis, previousEia.items[index].basis);
+    } else {
+      // Металлы публикуются впервые: подпись берётся из контракта и прямо
+      // говорит, что это наблюдение, а не официальный close.
+      assert.match(row.basis, /gold-api\.com/);
+      assert.match(row.basis, /не официальный close/);
     }
   });
 });
@@ -270,7 +318,7 @@ test('retired export rows (S&P 500, BZ=F futures) are ignored: not published and
   retiredSp500.observationDate = '2026-10-01';
   retiredSp500.value = 'not-a-number';
   const result = build(data);
-  assert.deepEqual(result.items.map(item => item.ticker), ['RBRTE.D', 'XAU']);
+  assert.deepEqual(result.items.map(item => item.ticker), ['RBRTE.D', 'XAU', 'XAG', 'XPT', 'XPD']);
   assert.equal(JSON.stringify(result).includes('^GSPC'), false);
   assert.equal(JSON.stringify(result).includes('Yahoo'), false);
 });
@@ -279,14 +327,14 @@ test('EIA allows ten UTC calendar days of publication lag inclusive; the elevent
   const data = payload();
   data.rows[0].observationDate = '2026-11-12';
   data.rows[0].priceTimestamp = '2026-11-12T00:00:00.000000Z';
-  assert.equal(build(data).items.length, 2);
+  assert.equal(build(data).items.length, 5);
   data.rows[0].observationDate = '2026-11-11';
   data.rows[0].priceTimestamp = '2026-11-11T00:00:00.000000Z';
   assert.throws(() => build(data), /older than 10 UTC calendar days/);
   const goldData = payload();
   goldData.rows[1].observationDate = '2026-11-15';
   goldData.rows[1].priceTimestamp = '2026-11-15T00:00:00.000000Z';
-  assert.equal(build(goldData).items.length, 2);
+  assert.equal(build(goldData).items.length, 5);
   goldData.rows[1].observationDate = '2026-11-14';
   goldData.rows[1].priceTimestamp = '2026-11-14T00:00:00.000000Z';
   assert.throws(() => build(goldData), /older than seven UTC calendar days/);
@@ -298,6 +346,7 @@ test('valid leap calendar date is accepted', () => {
   for (const row of data.rows) row.observationDate = '2028-02-29';
   data.rows[0].priceTimestamp = '2028-02-29T00:00:00.000000Z';
   data.rows[1].priceTimestamp = '2028-02-29T23:59:59Z';
+  for (const row of data.rows.slice(2)) row.priceTimestamp = '2028-02-29T23:59:59Z';
   assert.equal(buildSnapshot(data, previousEia, new Date(data.exportedAt)).items[0].observedAt, '2028-02-29');
 });
 
@@ -339,8 +388,23 @@ const historyFixtures = {
     { instrument_id: 'gold_api_xau_observed_daily', observation_date: '2026-11-21', price: '3529.0000000000' },
     { instrument_id: 'gold_api_xau_observed_daily', observation_date: '2026-11-20', price: '3510.0000000000' },
   ],
+  gold_api_xag_observed_daily: [
+    { instrument_id: 'gold_api_xag_observed_daily', observation_date: '2026-11-22', price: '30.1420000000' },
+    { instrument_id: 'gold_api_xag_observed_daily', observation_date: '2026-11-21', price: '29.8700000000' },
+  ],
+  gold_api_xpt_observed_daily: [
+    { instrument_id: 'gold_api_xpt_observed_daily', observation_date: '2026-11-22', price: '1371.7600000000' },
+    { instrument_id: 'gold_api_xpt_observed_daily', observation_date: '2026-11-21', price: '1366.1000000000' },
+  ],
+  gold_api_xpd_observed_daily: [
+    { instrument_id: 'gold_api_xpd_observed_daily', observation_date: '2026-11-22', price: '939.6700000000' },
+    { instrument_id: 'gold_api_xpd_observed_daily', observation_date: '2026-11-21', price: '931.4000000000' },
+  ],
 };
-const historyLimits = { eia_brent_rbrte_d: '30', gold_api_xau_observed_daily: '7' };
+const historyLimits = {
+  eia_brent_rbrte_d: '30', gold_api_xau_observed_daily: '7',
+  gold_api_xag_observed_daily: '7', gold_api_xpt_observed_daily: '7', gold_api_xpd_observed_daily: '7',
+};
 const fetchAll = async (url, options) => {
   if (url === `${config.url}/rest/v1/rpc/export_static_snapshot_v2`) return jsonResponse(payload());
   if (url.includes('/rest/v1/asset_price_revisions_public_v1?')) {
@@ -374,10 +438,10 @@ test('revision-view failure does not block snapshot publication and leaves an ex
       return jsonResponse(historyFixtures[query.get('instrument_id')?.slice(3)]);
     } });
     const saved = JSON.parse(await readFile(file, 'utf8'));
-    assert.equal(calls, 4);
+    assert.equal(calls, 7);
     assert.equal(saved.revisionAnnotationsAvailable, false);
     assert.equal(result.revisionAnnotationsAvailable, false);
-    assert.equal(saved.items.length, 2);
+    assert.equal(saved.items.length, 5);
   });
 });
 
@@ -387,7 +451,7 @@ test('atomic success fetches the validated snapshot and histories with publishab
     const saved = JSON.parse(await readFile(file, 'utf8'));
     assert.deepEqual(saved, result);
     assert.deepEqual(saved.items, build(payload()).items);
-    assert.deepEqual(Object.keys(saved.series), ['RBRTE.D', 'XAU']);
+    assert.deepEqual(Object.keys(saved.series), ['RBRTE.D', 'XAU', 'XAG', 'XPT', 'XPD']);
     assert.deepEqual(saved.series['RBRTE.D'].map(point => point.observedAt), ['2026-11-16', '2026-11-17', '2026-11-18']);
     assert.equal(saved.series['RBRTE.D'].at(-1).value, '89.9499969482');
     assert.equal(saved.series.XAU.at(-1).value, '3539.0000000000');
@@ -399,8 +463,8 @@ test('first publication after the switch rewrites the BZ=F file in one atomic st
   await withFile(previousFutures, async ({ dir, file }) => {
     const result = await updateSnapshot({ ...config, file, fetchImpl: fetchAll });
     const saved = JSON.parse(await readFile(file, 'utf8'));
-    assert.deepEqual(saved.items.map(item => item.ticker), ['RBRTE.D', 'XAU']);
-    assert.deepEqual(Object.keys(saved.series), ['RBRTE.D', 'XAU']);
+    assert.deepEqual(saved.items.map(item => item.ticker), ['RBRTE.D', 'XAU', 'XAG', 'XPT', 'XPD']);
+    assert.deepEqual(Object.keys(saved.series), ['RBRTE.D', 'XAU', 'XAG', 'XPT', 'XPD']);
     assert.equal(result.items[0].source.url, EIA_SOURCE_PAGE);
     assert.deepEqual(await readdir(dir), ['snapshot.json']);
   });
@@ -478,11 +542,23 @@ test('history export keeps genuine observations inside each instrument window: 3
       ...historyFixtures.gold_api_xau_observed_daily,
       { instrument_id: 'gold_api_xau_observed_daily', observation_date: '2026-11-15', price: '3500.0000000000' }, // вне окна (7 дней: с 16 ноября)
     ],
+    [
+      ...historyFixtures.gold_api_xag_observed_daily,
+      { instrument_id: 'gold_api_xag_observed_daily', observation_date: '2026-11-15', price: '29.5000000000' },
+    ],
+    [
+      ...historyFixtures.gold_api_xpt_observed_daily,
+      { instrument_id: 'gold_api_xpt_observed_daily', observation_date: '2026-11-15', price: '1350.0000000000' },
+    ],
+    [
+      ...historyFixtures.gold_api_xpd_observed_daily,
+      { instrument_id: 'gold_api_xpd_observed_daily', observation_date: '2026-11-15', price: '920.0000000000' },
+    ],
   ];
   let request = 0;
   const series = await fetchSnapshotHistory({ url: config.url, key: config.key, snapshot: latest,
     fetchImpl: async () => jsonResponse(responses[request++]) });
-  assert.equal(request, 2);
+  assert.equal(request, 5);
   assert.deepEqual(series['RBRTE.D'].map(point => point.observedAt), ['2026-10-24', '2026-10-25', '2026-11-15', '2026-11-16', '2026-11-17', '2026-11-18']);
   assert.deepEqual(series.XAU.map(point => point.observedAt), ['2026-11-20', '2026-11-21', '2026-11-22']);
 });
@@ -566,7 +642,14 @@ test('workflow gates main commits on candidate checks, permits only snapshot, ne
   assert.match(workflow, /public\/snapshot-charts\/brent\.svg\|public\/snapshot-charts\/gold\.svg/);
   assert.doesNotMatch(workflow, /sp500/);
   assert.doesNotMatch(workflow, /finance\.yahoo|stooq\.com/);
-  assert.match(workflow, /git add -A -- data\/snapshot\.json public\/snapshot-charts\/brent\.svg/);
+  assert.match(workflow, /git add -A -- data\/snapshot\.json data\/cbr-metals\.json public\/snapshot-charts\/brent\.svg/);
+  for (const chart of ['silver', 'platinum', 'palladium']) {
+    assert.match(workflow, new RegExp(`public/snapshot-charts/${chart}\\.svg`));
+  }
+  // Справочные цены ЦБ РФ обновляются до проверок и коммита, но не блокируют снимок.
+  assert.match(workflow, /node scripts\/update-cbr-metals\.mjs/);
+  assert.ok(workflow.indexOf('node scripts/update-cbr-metals.mjs') < workflow.indexOf('git commit -m'));
+  assert.match(workflow, /- name: Refresh CBR precious-metals reference prices\n\s+id: refresh_cbr_metals\n\s+continue-on-error: true/);
   assert.match(workflow, /node scripts\/build-static-market-charts\.mjs/);
   assert.match(workflow, /git rev-parse FETCH_HEAD/);
   assert.match(workflow, /git push origin HEAD:main/);
@@ -692,7 +775,10 @@ test('export state tells the migrated EIA surface from the pre-migration Yahoo o
   const legacy = { exportedAt, rows: [
     ...payload({ retired: true }).rows.filter(row => row.id !== 'eia_brent_rbrte_d'),
   ] };
-  assert.deepEqual(legacy.rows.map(row => row.id).sort(), ['brent_yahoo_bzf', 'gold_api_xau_observed_daily', 'sp500_yahoo_gspc']);
+  assert.deepEqual(legacy.rows.map(row => row.id).sort(), [
+    'brent_yahoo_bzf', 'gold_api_xag_observed_daily', 'gold_api_xau_observed_daily',
+    'gold_api_xpd_observed_daily', 'gold_api_xpt_observed_daily', 'sp500_yahoo_gspc',
+  ]);
   assert.equal(snapshotExportState(legacy), 'retired-brent-futures');
   // EIA вместе с выбывшими строками: публикация умеет это игнорировать, но для
   // «применена ли миграция» это уже не целевое и не прежнее состояние.
@@ -710,7 +796,10 @@ test('shared export fetch posts to the public RPC with the publishable key only 
       return new Response(JSON.stringify(payload()), { status: 200 });
     },
   });
-  assert.deepEqual(data.rows.map(row => row.id), ['eia_brent_rbrte_d', 'gold_api_xau_observed_daily']);
+  assert.deepEqual(data.rows.map(row => row.id), [
+    'eia_brent_rbrte_d', 'gold_api_xau_observed_daily', 'gold_api_xag_observed_daily',
+    'gold_api_xpt_observed_daily', 'gold_api_xpd_observed_daily',
+  ]);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://example.supabase.co/rest/v1/rpc/export_static_snapshot_v2');
   assert.equal(calls[0].init.method, 'POST');

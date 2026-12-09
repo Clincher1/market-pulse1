@@ -60,7 +60,7 @@ test('built pages expose useful, distinct semantic HTML and working links withou
       }
       assert.equal(doc.querySelectorAll('nav a').length, 8);
       assert.equal(doc.querySelectorAll('nav a[href="/status"]').length, 0);
-      assert.equal(doc.querySelectorAll('h2').length, route === '' ? 3 : route === 'about' ? 6 : 2);
+      assert.equal(doc.querySelectorAll('h2').length, route === '' ? 4 : route === 'about' ? 6 : 2);
       assert.ok(doc.querySelector('main').textContent.trim().length > 500);
       assert.ok(doc.querySelector('main').textContent.includes('не обновляется автоматически'));
       assert.equal(doc.querySelectorAll('.initial-document__snapshot').length, route === '' ? 1 : 0);
@@ -105,7 +105,11 @@ test('built pages expose useful, distinct semantic HTML and working links withou
       assert.equal(doc.querySelectorAll('script:not([src]):not([type="application/ld+json"])').length, 0);
       assert.equal(doc.querySelectorAll('[style], [hidden], noscript').length, 0);
       // Одна метка времени экспорта, по одной на строку таблицы и по одной на график.
-      assert.equal(doc.querySelectorAll('time').length, route === '' ? 1 + visibleSnapshotItems.length + chartedSnapshotItems.length : 0);
+      // Плюс блок учётных цен ЦБ РФ: дата в подписи и по одной в каждой из четырёх строк.
+      const cbrTimes = doc.querySelectorAll('.cbr-metals time').length;
+      assert.equal(cbrTimes, route === '' ? 5 : 0);
+      assert.equal(doc.querySelectorAll('time').length,
+        route === '' ? 1 + visibleSnapshotItems.length + chartedSnapshotItems.length + cbrTimes : 0);
       dom.window.close();
     }
   } finally { await rm(dir, { recursive: true, force: true }); }

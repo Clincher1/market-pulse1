@@ -177,7 +177,12 @@ test('спот EIA — единственный Brent на каждой пове
   const retired = await read('src/lib/retiredSeries.mjs');
   assert.match(retired, /RETIRED_SNAPSHOT_TICKERS = \['\^GSPC', 'BZ=F'\]/);
   const series = await read('src/lib/snapshotSeries.mjs');
-  assert.match(series, /SNAPSHOT_CHART_FILES = Object\.freeze\(\{ 'RBRTE\.D': 'brent\.svg', XAU: 'gold\.svg' \}\)/);
+  // Графики статического снимка: спот EIA, золото и три металла gold-api.com.
+  // Выбывших тикеров (BZ=F, ^GSPC) здесь быть не должно.
+  for (const file of ['brent.svg', 'gold.svg', 'silver.svg', 'platinum.svg', 'palladium.svg']) {
+    assert.match(series, new RegExp(`'${file.replace('.', '\\.')}'`));
+  }
+  assert.doesNotMatch(series, /BZ=F|GSPC/);
 
   const telegram = await read('api/telegram/channel/daily-message.js');
   assert.match(telegram, /ticker: 'RBRTE\.D', label: 'Brent, спот \(EIA\)'/);
