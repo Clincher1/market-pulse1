@@ -273,6 +273,8 @@ them» — разрешение агрегатора не заменяет ли�
 
 ### 4.10 Выбывшие (`yahoo`, `stooq`, `twelve-data`, `sp500`, `coinbase`, `binance`)
 
+Состояние на 09.12.2026: строки истории `brent_yahoo_bzf` и `sp500_yahoo_gspc` в `asset_instruments_v2` числились `enabled = true` и `is_primary = true`, то есть как «ряд, который видит человек», хотя источник `yahoo` — `blocked`. Публично они не попадали только из-за allowlist архива, но по `is_primary` из них считались производные показатели (`event_price_impacts_v2`: 486 строк). Миграция `20261209210000_retire_yahoo_instrument_rows` снимает оба флага и оставляет строки как историю данных.
+
 | Сценарий | Статус | Основание |
 | --- | --- | --- |
 | Получение данных | **З** для выбывших, **НП** для запасных без согласия | Yahoo: «You must not redistribute information displayed on or provided by Yahoo Finance»; Twelve Data: «solely for Internal Use», внешний показ — только с платным аддоном; S&P 500: «Reproduction … prohibited» |
