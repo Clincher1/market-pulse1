@@ -174,11 +174,15 @@ test('snapshot export contains independently labelled observations no older than
     // Семь суток — золото; спот Brent EIA публикуется с отставанием, его допуск — десять.
     assert.ok(age >= 0 && age <= snapshotMaxAgeDays(item.ticker) * 86400000, `Observation age at export: ${item.ticker}`);
   }
-  // Do not re-date daily rows as midnight UTC, or call the gold series an official close.
-  for (const item of snapshot.items.filter(i => i.ticker !== 'XAU')) assert.match(item.observedAt, /^\d{4}-\d{2}-\d{2}$/);
-  const gold = snapshot.items.find(i => i.ticker === 'XAU');
-  assert.match(gold.observedAt, /T.*Z$/);
-  assert.match(gold.basis, /не официальный close/);
+  // Спот EIA — дата дня наблюдения без времени. Металлы gold-api.com и золото
+  // публикуются с точной меткой времени: переводить их на полночь UTC нельзя.
+  for (const item of snapshot.items.filter(i => i.ticker === 'RBRTE.D')) {
+    assert.match(item.observedAt, /^\d{4}-\d{2}-\d{2}$/);
+  }
+  for (const item of snapshot.items.filter(i => i.ticker !== 'RBRTE.D')) {
+    assert.match(item.observedAt, /T.*Z$/, `${item.ticker} keeps its exact observation time`);
+    assert.match(item.basis, /не официальный close/, `${item.ticker} is an observation, not an official close`);
+  }
 });
 
 test('build fails closed for missing, malformed or invalid snapshot; supplied contract remains unchanged', async () => {

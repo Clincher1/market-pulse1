@@ -662,10 +662,16 @@ test('checked-in snapshot is in one of the two known Brent states and never carr
   const snapshot = JSON.parse(await readFile(new URL('../data/snapshot.json', import.meta.url), 'utf8'));
   assert.equal(snapshot.schemaVersion, 1);
   const tickers = snapshot.items.map(item => item.ticker);
-  assert.ok([
-    ['BZ=F', 'XAU'].every((ticker, index) => tickers[index] === ticker),
-    ['RBRTE.D', 'XAU'].every((ticker, index) => tickers[index] === ticker),
-  ].some(Boolean), `неизвестное состояние снимка: ${tickers.join(', ')}`);
+  // Три известных состояния: до B3 (фьючерс Yahoo), после B3 (спот EIA и золото)
+  // и с 09.12.2026 — пять пунктов (спот EIA и четыре металла).
+  const knownStates = [
+    ['BZ=F', 'XAU'],
+    ['RBRTE.D', 'XAU'],
+    ['RBRTE.D', 'XAU', 'XAG', 'XPT', 'XPD'],
+  ];
+  assert.ok(knownStates.some(state => state.length === tickers.length
+    && state.every((ticker, index) => tickers[index] === ticker)),
+  `неизвестное состояние снимка: ${tickers.join(', ')}`);
   if (tickers.includes('BZ=F')) {
     // Состояние до первой пересборки: сборщик обязан пройти путь замены.
     // Даты экспорта берутся из самого файла, чтобы проверка не зависела от
