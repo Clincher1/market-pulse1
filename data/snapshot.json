@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "exportedAt": "2026-12-09T21:30:18.062647Z",
+  "exportedAt": "2026-12-09T21:36:43.460077Z",
   "items": [
     {
       "ticker": "RBRTE.D",
       "instrument": "Brent, спот (EIA)",
-      "value": "98.2800000000",
+      "value": "101.3600000000",
       "unit": "USD за баррель",
-      "observedAt": "2026-12-01",
+      "observedAt": "2026-12-08",
       "basis": "Дневное наблюдение U.S. EIA, серия RBRTE.D (Europe Brent Spot Price FOB): дата дня наблюдения без времени; издатель публикует точку с отставанием около недели, поэтому дата наблюдения раньше даты снимка. Это спот, а не фьючерс: цена отличается от фьючерса BZ=F. Source: U.S. Energy Information Administration.",
       "source": {
         "name": "U.S. EIA",
@@ -127,7 +127,27 @@
       },
       {
         "observedAt": "2026-12-01",
-        "value": "98.2800000000"
+        "value": "98.28"
+      },
+      {
+        "observedAt": "2026-12-02",
+        "value": "101.81"
+      },
+      {
+        "observedAt": "2026-12-03",
+        "value": "99.52"
+      },
+      {
+        "observedAt": "2026-12-04",
+        "value": "96.89"
+      },
+      {
+        "observedAt": "2026-12-07",
+        "value": "95.19"
+      },
+      {
+        "observedAt": "2026-12-08",
+        "value": "101.3600000000"
       }
     ],
     "XAU": [
