@@ -6,6 +6,7 @@
 **База исследования:** `origin/main` = `d31fd23ca73a065b3d710bed1567cd5dd1c8a00b` (ветка `arena/254b8ad3-market-pulse1` синхронизирована с `main` fast-forward; предыдущая база `d7e134c` вошла в историю).
 **Что проверялось в QA-проходе:** (1) первичные документы ЦБ РФ и World Bank Pink Sheet; (2) наличие официальных ссылок и достаточность доказательств для каждого статуса; (3) отсутствие смешения spot/futures, ₽/г и $/oz, дневных/месячных/годовых значений и учётной цены с рыночной котировкой.
 **Второй проход поиска (09.12.2026):** дополнительно проверены 6 поставщиков (MetalCharts, MetalpriceAPI, Commodities-API, API Ninjas, FCS API, The Perth Mint) по их официальным ToS. Ни один не даёт новых прав для публичного показа на бесплатном тарифе; Perth Mint — лучший кандидат на письменный запрос.
+**Обновление 09.12.2026 (IV):** проверен вопрос о государственных источниках с большой квотой — такой ровно один, ЦБ РФ (четыре металла, ежедневно, без ключа и без квоты, но ₽/г с суточным лагом); live USD spot у государства нет. Дополнительно найден Standard Bullion (120 запросов/мин без ключа, история до 1833 г.), но его T&C запрещают показ контента → `NOT VERIFIED`, вопрос 22.
 **Обновление 09.12.2026 (III):** найден отдельный API ToS MetalCharts — https://metalcharts.org/api-terms (24.11.2026), который прямо главенствует над общим ToS при конфликте. Показ с credit link, графики и производные разрешены; статус `NOT VERIFIED → WARNING`. Квота Free подтверждена консолью владельца: 200 запросов/мес, 10/мин.
 **Обновление 09.12.2026 (по запросу владельца):** найден рабочий адрес ToS GoldAPI.io — https://www.goldapi.io/blog/terms-of-service (ред. 21.08.2026). Публичный показ разрешён §2, статус повышен `NOT VERIFIED → WARNING`; ограничения — квота 150/мес, неописанные хранение и судьба данных после прекращения, неподтверждённые права на LBMA.
 **Что изменено по итогам QA:** статус ЦБ РФ повышен `WARNING → APPROVED` (найдено прямое разрешение на сайте ЦБ); статус USGS понижен `APPROVED → WARNING` (ценовые ряды построены на сторонних котировках); добавлены оговорки World Bank и §13 «Журнал QA».
@@ -22,7 +23,7 @@
    - **World Bank Pink Sheet** — среднемесячные цены Au/Pt/Ag в **USD/oz**, с 1960 г., лицензия **CC BY 4.0**. Статус: `APPROVED` (с атрибуцией), но только месячная частота и **палладия нет**.
 4. Официальные биржевые/бенчмарковые источники (LBMA/IBA, CME Group, WGC) — **`BLOCKED`**: получение и распространение требуют платной лицензии, публикация запрещена.
 5. **USGS** — public domain для собственных материалов USGS, но опубликованные ценовые ряды построены на сторонних котировках (Engelhard; для МПГ — S&P Global Platts Metals Week). По итогам QA статус понижен до `WARNING`: годовой справочный ряд, не источник прав на цену.
-6. **Ни ЦБ РФ, ни World Bank, ни USGS не являются заменой live spot.** Это разные величины: учётная цена в рублях за грамм с суточным лагом, среднемесячное значение и годовое среднее. Использовать их вместо spot-котировки нельзя.
+6. **Государственный источник без квоты ровно один — ЦБ РФ** (четыре металла, ежедневно, без ключа), но это учётная цена в ₽/г с суточным лагом. World Bank и USGS — месячные и годовые средние; live USD spot у государства нет. **Ни ЦБ РФ, ни World Bank, ни USGS не являются заменой live spot.** Это разные величины: учётная цена в рублях за грамм с суточным лагом, среднемесячное значение и годовое среднее. Использовать их вместо spot-котировки нельзя.
 7. **MetalCharts: конфликт документов снят.** Отдельный API ToS (24.11.2026) главнее общего ToS: «Commercial use is permitted on every plan, the free tier included», публичный показ — с видимой ссылкой «Metal prices by MetalCharts», графики и производные разрешены, систематическая выгрузка датасета — нет. Free: 200 weight/мес (подтверждено консолью). Статус `NOT VERIFIED → WARNING`. Лучший из новых кандидатов на роль второго источника.
 8. **GoldAPI.io: ToS найден** (https://www.goldapi.io/blog/terms-of-service, 21.08.2026). §2 прямо разрешает «display GoldAPI.io Data to end users of Your application»; привязки к платному тарифу, требования атрибуции и запрета на некоммерческое использование нет. Статус `NOT VERIFIED → WARNING`: мешают квота 150 запросов/мес, неописанные хранение/судьба данных после прекращения и неподтверждённая лицензия на LBMA-историю.
 9. **Второй проход поиска не изменил основной вывод о live-источнике.** Из шести новых поставщиков: MetalpriceAPI, Commodities-API, API Ninjas и FCS API прямо запрещают публичный показ на Free; The Perth Mint запрещает его в ToS (но данные официальные и с историей с 1968 — стоит запросить разрешение); MetalCharts противоречит сам себе в ToS и на странице тарифа. У gold-api.com по-прежнему нет легальной бесплатной альтернативы.
@@ -329,6 +330,45 @@ USGS не предоставляет лицензию на эти котиров
 
 ---
 
+### 4.16 Standard Bullion — `NOT VERIFIED` (данные бесплатны, но T&C прав на показ не даёт)
+
+Найден в третьем проходе (поиск по «бесплатный API без месячной квоты»). Standard Bullion LLC, Понтиак, Мичиган, США — онлайн-дилер физического металла, который публикует свой поток котировок как открытые данные.
+
+**Что предлагается на странице продукта** (https://standardbullion.com/market-data, 09.12.2026):
+
+> «Live and historical precious-metals prices… gold, silver, platinum and palladium bid and ask from the wholesale feed we trade on, captured every 15 minutes, with daily closes since 2011 and **monthly history back to 1833**.»
+> «**Free with the "Data by Standard Bullion" attribution.** The widget and feeds need no key.»
+> «Anonymous requests share a limit of **120 per minute per IP**. A partner key raises that to **300 per minute**…»
+> «**Do not bulk-redistribute the raw feed to third parties, resell it, or scrape beyond the published limits.**»
+
+Технически это лучший по «квоте» кандидат из всех: не месяц, а **минута** — 120 запросов/мин анонимно, CORS открыт, ключ не обязателен, все четыре металла одним ответом `/spot-prices.json`, история 15-мин/дневная/месячная до 1833 г.
+
+**Почему статус всё равно `NOT VERIFIED`.** В общих Terms & Conditions (ред. 23.05.2026, https://standardbullion.com/terms-and-conditions) есть прямой запрет:
+
+> «You are hereby granted a limited, non-exclusive right to use the content and materials on the Website **in the normal course of your use of the Website**. … **You will have no right to use, copy, display, perform, create derivative works from, distribute, have distributed, transmit, or sublicense materials or content available on the Website, except as expressly set forth in these Terms and Conditions.**»
+
+Страница `/market-data` обещает бесплатное использование с атрибуцией, но это страница продукта, а не «expressly set forth» в T&C; отдельного API-документа, который главенствует над общими условиями (как у MetalCharts), у них нет. Итог: разрешение на публичный показ — в маркетинговом тексте, запрет — в юридическом документе.
+
+**Дополнительные оговорки:** это **дилерские индикативные** котировки (`ask` — цена покупки у них, `bid` — цена выкупа), а не биржевой spot: спред фиксированный и шире рыночного, поэтому абсолютные значения могут отличаться от gold-api.com. Для графика «динамика» годится, для «текущая цена металла» — требует пояснения.
+
+**Что нужно, чтобы повысить статус:** письменное подтверждение, что публичный показ на стороннем некоммерческом сайте разрешён на условиях атрибуции «Data by Standard Bullion», и что кэширование/хранение истории допустимо (вопрос 22).
+
+### 4.17 Государственные источники: сколько их и какая у них квота
+
+Прямой ответ на вопрос владельца «есть ли государственные сайты с большой квотой и бесплатно». Проверено по первоисточникам:
+
+| Источник | Металлы | Частота | Единица | Квота | Статус |
+|---|---|---|---|---|---|
+| **Банк России** (`hd_base/metall`, SOAP `DailyInfoWebServ`) | XAU XAG XPT XPD | 1 раз в рабочий день | RUB/грамм | **квоты нет, ключа нет** | `APPROVED` (некоммерч. + гиперссылка) |
+| World Bank Pink Sheet | XAU XAG XPT (нет XPD) | месяц | USD/toz | файл, без квоты | `APPROVED` (CC BY 4.0) |
+| USGS | XAU XAG XPT XPD | год | USD/toz | файл, без квоты | `WARNING` (котировки Engelhard/Platts) |
+| IMF Primary Commodity Prices | XAU XAG XPT | месяц | USD/toz | файл, без квоты | в этом проходе **не проверялся** |
+| Резервный банк Австралии (RBA) | XAU | месяц | USD/AUD | файл, без квоты | в этом проходе **не проверялся** |
+
+Ключевое: **государственный источник с неограниченной квотой ровно один — ЦБ РФ**, и он покрывает все четыре металла. Но это учётная цена в рублях за грамм с суточным лагом (значение действует со следующего дня), а не рыночный spot в долларах: 15:30 MSK лондонский спот × курс USD/RUB следующего дня. Для карточки «цена сейчас» она не годится, для графика, истории с 1997 г. и справочного блока — вполне, и юридически это самый чистый источник из всех.
+
+Государственного источника **live USD spot** не существует: котировки LBMA и CME — частные, их данные платные (`BLOCKED`), а ЦБ, МВФ и ВБ публикуют уже усреднённые значения. Поэтому «большая квота у государства» закрывает историю и справочные значения, но не живую цену.
+
 ## 5. Правовая матрица (10 вопросов)
 
 | Поставщик | Б | П | Х | Г | И | П\* | А | Л | К | Р |
@@ -342,6 +382,7 @@ USGS не предоставляет лицензию на эти котиров
 | USGS | + | ± | ± | ± | ± | + | ± (кредит) | + | ? | ± |
 | FRED | + | ? | ? | ? | ? | ? | ? | ? | ? | – |
 | gold-api.com | + | + | + | + | + | ? | – (не требуется) | ± 6 rps | + | – |
+| Standard Bullion | + | ? | ? | ? | ? | ? | + (обязательна) | + (120/мин) | + | – |
 | GoldPrice.dev | + | + | + | + | + | ? | + (ссылка) | ± 5000/мес | ± | – |
 | GoldAPI.io | + | + | ± | ± | + | ? | – (не требуется) | ± 150/мес | + | – |
 | Metals.Dev | ± | ± | ? | ? | ? | – | ? | ± 100/мес | ± (при подписке) | – |
@@ -369,6 +410,7 @@ USGS не предоставляет лицензию на эти котиров
 | Metals.Dev | 28 металлов | spot | USD/oz + 170 валют | ≤60 с | 5+ лет (заявлено) | ISO | да | 100/мес | да |
 | MetalAPI | XAU XAG XPT XPD | spot | USD/oz, параметр `unit` (g, kg, toz) | Free — раз в сутки; платно до 5 с | с 2000; 30 дней/запрос на Free | Unix UTC, даты UTC | да | 30/мес, 10/мин | да |
 | ЦБ РФ | XAU XAG XPT XPD | **учётная цена** (London spot 15:30 MSK → RUB по курсу след. дня) — **не spot** | **RUB/грамм** | 1 раз в рабочий день (значение действует со следующего дня) | с 25.08.1997 | дата (без времени), MSK | нет | нет квоты; SOAP | да (SOAP/XML → нужен адаптер) |
+| Standard Bullion | XAU XAG XPT XPD | индикативный дилерский spot (bid/ask) | USD/toz | 15 мин; виджет 15 с | 15-мин, дневная с 2011, месячная с 1833 | Unix | не обязателен | **120/мин на IP**, без месяц. квоты | да (CORS открыт) |
 | World Bank | XAU XAG XPT (**нет XPD**) | месячное среднее (Ag — London afternoon fixing) | USD/toz | 1 раз в месяц | с 1960 | месяц (YYYYMmm) | нет | XLSX, без квоты | да (файл → импорт) |
 | USGS | XAU XAG XPT XPD | годовое среднее (Engelhard / S&P Global Platts) | USD/toz | 1 раз в год | десятилетия | год | нет | PDF/XLS | да (ручной импорт) |
 | MetalCharts | 13 металлов (вкл. XAU XAG XPT XPD) | spot, кэш 30 с | USD/toz + 32 валюты, unit toz/g/kg | 30 с | 30 дней daily на Free | ISO 8601 UTC | да (Bearer) | 200 weight/мес, 10/мин | да |
@@ -406,6 +448,7 @@ USGS не предоставляет лицензию на эти котиров
 | **FCS API** | ✅ | ✅ | ✅ | ✅ | да | — | — | — | `BLOCKED` (показ — только Ultra) |
 | **Commodities-API** | ✅ | ✅ | ✅ | ✅ | да | — | — | — | `BLOCKED` (на Free) |
 | **MetalCharts** | ✅ | ✅ | ✅ | ✅ | да (200/мес) | да (со credit link) | ± (кэш) | да (графики разрешены) | `WARNING` |
+| **Standard Bullion** | ✅ | ✅ | ✅ | ✅ | да (120/мин, без ключа) | ? (обещано на /market-data, запрещено T&C) | ? | ? | `NOT VERIFIED` |
 | **The Perth Mint** | ✅ | ✅ | ✅ | ✅ | да (CSV) | — | — | — | `BLOCKED` (ToS), кандидат на запрос |
 | **Stooq** | ✅ | ✅ | ? | ? | да | ? | ? | ? | `NOT VERIFIED` |
 | **FRED** | ✅ | — | — | — | да | ? | ? | ? | `NOT VERIFIED` |
@@ -471,6 +514,9 @@ USGS не предоставляет лицензию на эти котиров
 
 **GoldPrice.dev:**
 19. Разрешён ли публичный архивный экспорт сохранённых значений и их показ после прекращения подписки.
+
+**Standard Bullion LLC:**
+22. Страница /market-data обещает бесплатное использование данных с атрибуцией «Data by Standard Bullion» и открытый CORS без ключа, а T&C (23.05.2026) прямо запрещают «use, copy, display… materials or content available on the Website» вне обычного использования сайта. Подтвердите письменно: разрешён ли публичный показ четырёх котировок на стороннем некоммерческом сайте с указанной атрибуцией, и допустимо ли кэширование и хранение истории для графиков?
 
 **MetalCharts (Uptime Holdings LLC):** (конфликт документов снят API ToS от 24.11.2026 — §2 разрешает показ с credit link; остался один вопрос)
 20. «Cache responses for as long as is reasonable» и запрет «systematically download the data set in bulk to recreate… elsewhere»: можно ли сохранять ежедневные снимки цен бессрочно как **собственные наблюдения** и показывать по ним исторический график после прекращения действия ключа, или такие данные нужно удалить?
@@ -624,6 +670,8 @@ Monthly, USD/oz     │ worldbank-pink (импорт XLSX) │──▶ instrume
 | Commodities-API | https://commodities-api.com/terms (26.10.2026) | Free «cannot be used for any commercial or public use or redistribution» → `BLOCKED` |
 | API Ninjas | https://api-ninjas.com/terms (04.11.2026), §3.1 | Запрет передавать Output третьим лицам на Free → `BLOCKED` |
 | FCS API | https://fcsapi.com/terms (05.12.2026), §3–§4 | Публичный показ без логина — только Ultra (платно) → `BLOCKED` на Free |
+| Standard Bullion (market-data) | https://standardbullion.com/market-data (09.12.2026) | Бесплатно с атрибуцией, 120 запросов/мин на IP без ключа, 4 металла, история до 1833 г. |
+| Standard Bullion (T&C) | https://standardbullion.com/terms-and-conditions (23.05.2026) | «You will have no right to use, copy, display… materials or content available on the Website, except as expressly set forth» → показ не подтверждён, `NOT VERIFIED`, вопрос 22 |
 | MetalCharts (общий ToS) | https://metalcharts.org/terms (декабрь 2026) | «personal, non-commercial purposes», запрет перераспределения |
 | MetalCharts (API ToS) | https://metalcharts.org/api-terms (24.11.2026) | Главенствует при конфликте: commercial use на всех тарифах, показ на Free — с credit link, графики и производные разрешены, bulk-выгрузка датасета запрещена → `WARNING` |
 | The Perth Mint | https://www.perthmint.com/terms-and-conditions/ (10.05.2024) | «non-commercial personal use only … may not publicly display» → `BLOCKED`; данные (CSV с 1968, Au/Ag/Pt/Pd) — объект запроса разрешения |
