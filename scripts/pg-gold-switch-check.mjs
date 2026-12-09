@@ -23,6 +23,13 @@
 //   8. snapshot export RPC: the pinned id silently loses gold after the switch
 //      (reproduced breakage), migration 20261204130000 restores the payload and
 //      makes gold follow is_primary — including automatic rollback following.
+//      The Yahoo rows are seeded in their TARGET state (09.12.2026: disabled and
+//      not primary), so the pinned RPC exports gold only and never the retired
+//      series — the payload size below follows from that, not from a shortcut.
+//   9. Yahoo retirement (migration 20261209210000): the two rows get the
+//      pre-09.12 flags back, the migration turns both flags off, keeps the rows
+//      and their observations, records the reason once, and the export stops
+//      returning them; a second run is idempotent (notes are not appended twice).
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -40,6 +47,11 @@ const SNAPSHOT_FOLLOWING_SQL = readFileSync(
 );
 const SNAPSHOT_NO_FORMING_SQL = readFileSync(
   resolve(ROOT, 'supabase/migrations/20261204140000_static_snapshot_exclude_forming_yahoo_bars.sql'),
+  'utf8',
+);
+// Выбытие Yahoo-рядов (09.12.2026): строки остаются историей, но перестают быть показом.
+const RETIRE_YAHOO_SQL = readFileSync(
+  resolve(ROOT, 'supabase/migrations/20261209210000_retire_yahoo_instrument_rows.sql'),
   'utf8',
 );
 const HOST = process.env.PGHOST || '127.0.0.1';
@@ -318,12 +330,14 @@ GRANT SELECT (id, instrument_id, observation_date, price_timestamp, price, sourc
 `);
   // Точное применение миграции RPC v2 (закреплённый id) — как в Production.
   await exec(readFileSync(V2_SNAPSHOT_RPC, 'utf8'));
-  // Brent/S&P, чтобы экспорт возвращал полный трёхинструментальный payload.
+  // Выбывшие ряды Yahoo — в целевом состоянии (после 20261209210000): строки
+  // остаются в реестре ради истории наблюдений, но выключены и не первичны.
+  // Поэтому закреплённый RPC их не отдаёт: экспорт состоит из одного золота.
   await exec(`
 INSERT INTO public.asset_instruments_v2
   (id, asset_key, provider, provider_symbol, display_name, instrument_type, currency, unit, frequency, is_primary, enabled) VALUES
-  ('brent_yahoo_bzf', 'Brent', 'Yahoo Finance', 'BZ=F', 'Brent (Yahoo)', 'commodity_future', 'USD', 'usd_per_barrel', 'daily', true, true),
-  ('sp500_yahoo_gspc', 'sp500', 'Yahoo Finance', '^GSPC', 'S&P 500 (Yahoo)', 'cash_index', 'USD', 'index_points', 'daily', true, true);
+  ('brent_yahoo_bzf', 'Brent', 'Yahoo Finance', 'BZ=F', 'Brent (Yahoo)', 'commodity_future', 'USD', 'usd_per_barrel', 'daily', false, false),
+  ('sp500_yahoo_gspc', 'sp500', 'Yahoo Finance', '^GSPC', 'S&P 500 (Yahoo)', 'cash_index', 'USD', 'index_points', 'daily', false, false);
 INSERT INTO public.asset_price_snapshots_v2
   (instrument_id, asset_key, observation_date, snapshot_key, price, close) VALUES
   ('brent_yahoo_bzf', 'Brent', '2026-12-03', 'brent_yahoo_bzf|2026-12-03|', 92.94, 92.94),
@@ -339,23 +353,24 @@ INSERT INTO public.asset_price_snapshots_v2
     };
   };
   const pinned = await exportRows();
-  assert('RPC с закреплённым id до переключения: 3 ряда, золото — gold-api',
-    pinned.ids.length === 3 && pinned.gold === 'gold_api_xau_observed_daily',
+  assert('RPC с закреплённым id на целевом состоянии: только золото, выбывшие Yahoo-ряды не экспортируются',
+    pinned.ids.length === 1 && pinned.gold === 'gold_api_xau_observed_daily' &&
+      !pinned.ids.includes('brent_yahoo_bzf') && !pinned.ids.includes('sp500_yahoo_gspc'),
     JSON.stringify(pinned));
 
   // 8a. The pinned RPC silently loses gold after the switchover — reproducing
   //     exactly the static-snapshot breakage migration ③ exists to fix.
   await exec(MIGRATION_SQL);
   const broken = await exportRows();
-  assert('после ② закреплённый RPC теряет золото (2 ряда) — воспроизведённая поломка снимка',
-    broken.ids.length === 2 && broken.gold === undefined,
+  assert('после ② закреплённый RPC теряет золото (0 рядов) — воспроизведённая поломка снимка',
+    broken.ids.length === 0 && broken.gold === undefined,
     JSON.stringify(broken));
 
   // 8b. Migration ③ restores the payload and makes gold follow is_primary.
   await exec(SNAPSHOT_FOLLOWING_SQL);
   const fixed = await exportRows();
-  assert('миграция ③ восстанавливает 3 ряда: золото уже GoldPrice, правка RPC не нужна',
-    fixed.ids.length === 3 && fixed.gold === 'gold_goldprice_xau_spot_daily',
+  assert('миграция ③ восстанавливает золото: оно уже GoldPrice, правка RPC не нужна',
+    fixed.ids.length === 1 && fixed.gold === 'gold_goldprice_xau_spot_daily',
     JSON.stringify(fixed));
 
   // 8c. ③ is idempotent, and a rollback is followed automatically — no new
@@ -364,13 +379,18 @@ INSERT INTO public.asset_price_snapshots_v2
   await exec(ROLLBACK_SQL);
   const rolled = await exportRows();
   assert('повтор ③ идемпотентен; после отката золото само возвращается на gold-api',
-    rolled.ids.length === 3 && rolled.gold === 'gold_api_xau_observed_daily',
+    rolled.ids.length === 1 && rolled.gold === 'gold_api_xau_observed_daily',
     JSON.stringify(rolled));
 
   // 8d. Migration ④: the export itself skips forming Yahoo daily bars — a
   //     backfilled bar dated today can no longer leak into the snapshot, and
   //     the documented "current forming bars are excluded" contract becomes
   //     deterministic. Gold (timestamped) keeps its same-day observation.
+  //     Brent is temporarily returned to its pre-09.12 flags: the exclusion of
+  //     forming bars has to be checked on a row the RPC actually reads.
+  await exec(`UPDATE public.asset_instruments_v2
+    SET enabled = true, is_primary = true
+    WHERE id = 'brent_yahoo_bzf'`);
   await exec(SNAPSHOT_NO_FORMING_SQL);
   await exec(SNAPSHOT_NO_FORMING_SQL);
   await exec(`
@@ -380,9 +400,78 @@ INSERT INTO public.asset_price_snapshots_v2
 `);
   const closedOnly = await exportRows();
   assert('миграция ④ (идемпотентна): экспорт берёт закрытый бар Brent, формирующийся пропущен',
-    closedOnly.ids.length === 3 && closedOnly.brentObs === '2026-12-03'
+    closedOnly.ids.length === 2 && closedOnly.brentObs === '2026-12-03'
       && closedOnly.gold === 'gold_api_xau_observed_daily',
     JSON.stringify(closedOnly));
+
+  // ---- 9. Yahoo retirement (migration ⑤, 09.12.2026) ----
+  // Целевое состояние: строки остаются историей данных, но выключены и не
+  // первичны, поэтому закреплённый RPC их больше не отдаёт. Перед проверкой
+  // возвращаем обоим рядам флаги, которые они носили в Production до 09.12.2026:
+  // иначе проверять миграцию было бы не на чем.
+  await exec(`UPDATE public.asset_instruments_v2
+    SET enabled = true, is_primary = true
+    WHERE id IN ('brent_yahoo_bzf', 'sp500_yahoo_gspc')`);
+  const beforeRetire = await exportRows();
+  assert('до выбытия: закреплённый RPC отдаёт оба Yahoo-ряда и золото',
+    beforeRetire.ids.length === 3 &&
+      beforeRetire.ids.includes('brent_yahoo_bzf') &&
+      beforeRetire.ids.includes('sp500_yahoo_gspc') &&
+      beforeRetire.gold === 'gold_api_xau_observed_daily',
+    JSON.stringify(beforeRetire));
+
+  const historyCounts = async () => (await exec(
+    `SELECT instrument_id, count(*)::int AS n FROM public.asset_price_snapshots_v2
+     WHERE instrument_id IN ('brent_yahoo_bzf','sp500_yahoo_gspc')
+     GROUP BY instrument_id ORDER BY instrument_id`,
+  )).rows;
+  const historyBefore = await historyCounts();
+
+  assert('миграция выбытия найдена в репозитории', RETIRE_YAHOO_SQL.trim().length > 0, 'файл пуст');
+  await exec(RETIRE_YAHOO_SQL);
+
+  const retired = await exportRows();
+  assert('после выбытия экспорт отдаёт только золото: выбывшие ряды не показываются',
+    retired.ids.length === 1 && retired.gold === 'gold_api_xau_observed_daily' &&
+      !retired.ids.includes('brent_yahoo_bzf') && !retired.ids.includes('sp500_yahoo_gspc'),
+    JSON.stringify(retired));
+
+  const keptRows = (await exec(
+    `SELECT id, is_primary, enabled, notes FROM public.asset_instruments_v2
+     WHERE id IN ('brent_yahoo_bzf','sp500_yahoo_gspc') ORDER BY id`,
+  )).rows;
+  assert('строки сохранены (2), оба флага сняты, причина записана',
+    keptRows.length === 2 &&
+      keptRows.every((r) => r.enabled === false && r.is_primary === false &&
+        String(r.notes ?? '').includes('Выведен из показа 09.12.2026')),
+    JSON.stringify(keptRows));
+
+  const historyAfter = await historyCounts();
+  assert('наблюдения выбывших рядов остались в базе (история не удаляется)',
+    historyAfter.length === 2 && historyAfter.every((r) => r.n > 0) &&
+      JSON.stringify(historyBefore) === JSON.stringify(historyAfter),
+    JSON.stringify(historyAfter));
+
+  const goldAfterRetire = (await exec(
+    `SELECT id, is_primary, enabled FROM public.asset_instruments_v2
+     WHERE asset_key = 'gold' ORDER BY id`,
+  )).rows;
+  assert('остальные инструменты не тронуты: у золота по-прежнему один enabled primary — gold-api',
+    goldAfterRetire.length === 5 &&
+      goldAfterRetire.filter((r) => r.is_primary && r.enabled).length === 1 &&
+      goldAfterRetire.find((r) => r.id === 'gold_api_xau_observed_daily')?.is_primary === true &&
+      goldAfterRetire.find((r) => r.id === 'gold_api_xau_observed_daily')?.enabled === true,
+    JSON.stringify(goldAfterRetire));
+
+  const notesBefore = keptRows.map((r) => r.notes);
+  await exec(RETIRE_YAHOO_SQL);
+  const notesAfter = (await exec(
+    `SELECT id, notes FROM public.asset_instruments_v2
+     WHERE id IN ('brent_yahoo_bzf','sp500_yahoo_gspc') ORDER BY id`,
+  )).rows.map((r) => r.notes);
+  assert('повторное применение идемпотентно: причина не дописывается второй раз',
+    JSON.stringify(notesBefore) === JSON.stringify(notesAfter),
+    JSON.stringify(notesAfter));
 } catch (error) {
   assert('выполнение раннера без непредвиденных ошибок', false, error.message);
 } finally {
