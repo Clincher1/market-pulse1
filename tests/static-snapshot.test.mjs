@@ -171,7 +171,7 @@ test('snapshot export contains independently labelled observations no older than
   const exported = Date.parse(snapshot.exportedAt);
   for (const item of snapshot.items) {
     const age = exported - Date.parse(item.observedAt);
-    // Семь суток — золото; спот Brent EIA публикуется с отставанием, его допуск — десять.
+    // Семь суток — золото; спот Brent EIA публикуется раз в неделю, его допуск — четырнадцать.
     assert.ok(age >= 0 && age <= snapshotMaxAgeDays(item.ticker) * 86400000, `Observation age at export: ${item.ticker}`);
   }
   // Спот EIA — дата дня наблюдения без времени. Металлы gold-api.com и золото

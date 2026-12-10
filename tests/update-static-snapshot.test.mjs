@@ -4,6 +4,7 @@ import { readFile, writeFile, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildSnapshot, fetchStaticSnapshotExport, snapshotExportState, updateSnapshot } from '../scripts/update-static-snapshot.mjs';
+import { SNAPSHOT_MAX_AGE_DAYS } from '../src/lib/snapshotSeries.mjs';
 
 // 12.2026: фьючерс BZ=F (Yahoo Finance, вердикт BLOCKED в реестре лицензий —
 // issue #235) убран из статического снимка. Brent в снимке — дневной спот
@@ -278,7 +279,7 @@ const invalidCases = [
   ['future export clock', d => d.exportedAt = '2026-11-22T08:15:49Z'],
   ['old export clock', d => d.exportedAt = '2026-11-22T06:15:49Z'],
   ['current (incomplete) EIA day', d => { d.rows[0].observationDate = '2026-11-22'; d.rows[0].priceTimestamp = '2026-11-22T00:00:00.000000Z'; }],
-  ['eleventh-day-old EIA observation', d => { d.rows[0].observationDate = '2026-11-11'; d.rows[0].priceTimestamp = '2026-11-11T00:00:00.000000Z'; }],
+  ['fifteenth-day-old EIA observation', d => { d.rows[0].observationDate = '2026-11-07'; d.rows[0].priceTimestamp = '2026-11-07T00:00:00.000000Z'; }],
 ];
 for (const field of ['symbol', 'provider', 'instrumentType', 'unit', 'currency', 'frequency', 'sourceUrl']) {
   invalidCases.push([`wrong ${field}`, d => d.rows[0][field] = 'incorrect']);
@@ -286,7 +287,7 @@ for (const field of ['symbol', 'provider', 'instrumentType', 'unit', 'currency',
 for (const value of [null, 89.9, '', '0', '-1', 'NaN', 'Infinity', '1e3', ' 3 ', '1,23', '9'.repeat(400)]) {
   invalidCases.push([`bad numeric ${String(value).slice(0, 15)}`, d => d.rows[0].value = value]);
 }
-for (const date of ['2026-02-30', '2026-11-31', '2026-1-01', null, '2026-11-23', '2026-11-10']) {
+for (const date of ['2026-02-30', '2026-11-31', '2026-1-01', null, '2026-11-23', '2026-11-07']) {
   invalidCases.push([`bad EIA date ${date}`, d => d.rows[0].observationDate = date]);
 }
 for (const time of [null, '', '2026-11-22', '2026-02-30T07:09:39Z', '2026-11-22T24:00:00Z',
@@ -323,14 +324,18 @@ test('retired export rows (S&P 500, BZ=F futures) are ignored: not published and
   assert.equal(JSON.stringify(result).includes('Yahoo'), false);
 });
 
-test('EIA allows ten UTC calendar days of publication lag inclusive; the eleventh day is rejected; gold keeps seven', () => {
+test('EIA allows fourteen UTC calendar days of publication lag inclusive; the fifteenth day is rejected; gold keeps seven', () => {
+  // Четырнадцать — недельный цикл EIA плюс один пропущенный релиз (см. допуск
+  // в src/lib/snapshotSeries.mjs). Десяти суток не хватало: 09.12.2026 точка за
+  // 01.12 была старше восьми суток ещё до релиза, и один пропуск выводил ряд за
+  // прежний допуск, останавливая публикацию.
   const data = payload();
-  data.rows[0].observationDate = '2026-11-12';
-  data.rows[0].priceTimestamp = '2026-11-12T00:00:00.000000Z';
+  data.rows[0].observationDate = '2026-11-08';
+  data.rows[0].priceTimestamp = '2026-11-08T00:00:00.000000Z';
   assert.equal(build(data).items.length, 5);
-  data.rows[0].observationDate = '2026-11-11';
-  data.rows[0].priceTimestamp = '2026-11-11T00:00:00.000000Z';
-  assert.throws(() => build(data), /older than 10 UTC calendar days/);
+  data.rows[0].observationDate = '2026-11-07';
+  data.rows[0].priceTimestamp = '2026-11-07T00:00:00.000000Z';
+  assert.throws(() => build(data), /older than 14 UTC calendar days/);
   const goldData = payload();
   goldData.rows[1].observationDate = '2026-11-15';
   goldData.rows[1].priceTimestamp = '2026-11-15T00:00:00.000000Z';
@@ -338,6 +343,23 @@ test('EIA allows ten UTC calendar days of publication lag inclusive; the elevent
   goldData.rows[1].observationDate = '2026-11-14';
   goldData.rows[1].priceTimestamp = '2026-11-14T00:00:00.000000Z';
   assert.throws(() => build(goldData), /older than seven UTC calendar days/);
+});
+
+test('the EIA age limit is one number for publication and for the chart window', () => {
+  // Сборщик берёт допуск из `SNAPSHOT_MAX_AGE_DAYS`, а не из собственной копии
+  // числа: граница проверяется ровно на день и по общему значению. Если кто-то
+  // поменяет число в одном месте, этот тест покажет расхождение раньше продакшена.
+  const limit = SNAPSHOT_MAX_AGE_DAYS['RBRTE.D'];
+  const exportMs = Date.parse('2026-11-22T00:00:00Z');
+  const iso = (daysBack) => new Date(exportMs - daysBack * 86400000).toISOString().slice(0, 10);
+  const atLimit = payload();
+  atLimit.rows[0].observationDate = iso(limit);
+  atLimit.rows[0].priceTimestamp = `${iso(limit)}T00:00:00.000000Z`;
+  assert.equal(build(atLimit).items.length, 5);
+  const pastLimit = payload();
+  pastLimit.rows[0].observationDate = iso(limit + 1);
+  pastLimit.rows[0].priceTimestamp = `${iso(limit + 1)}T00:00:00.000000Z`;
+  assert.throws(() => build(pastLimit), new RegExp(`older than ${limit} UTC calendar days`));
 });
 
 test('valid leap calendar date is accepted', () => {
