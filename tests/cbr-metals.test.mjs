@@ -8,8 +8,22 @@ import {
 import { updateCbrMetals } from '../scripts/update-cbr-metals.mjs';
 import { addStaticDocument } from '../scripts/static-document.mjs';
 
+// Поведенческие тесты обновления берут собственный документ с фиксированными
+// датами, а не data/cbr-metals.json. Рабочий поток обновления снимка запускает
+// обновление справочника ЦБ в том же чекауте, поэтому к моменту прогона тестов
+// метка lastAttemptOn в файле может быть сегодняшней, а дата ЦБ — новой; тест,
+// читающий файл как неизменный образец, падал именно в тот день, когда ЦБ
+// публикует цены. Проверки самого файла (источник, валюта, диапазоны значений)
+// по-прежнему идут по data/cbr-metals.json.
 const root = new URL('../', import.meta.url);
 const repositoryDocument = JSON.parse(await readFile(new URL('data/cbr-metals.json', root), 'utf8'));
+
+const pinnedDocument = validateCbrMetalsDocument({
+  ...repositoryDocument,
+  effectiveDate: '2026-12-09',
+  retrievedAt: '2026-12-09T16:56:00Z',
+  lastAttemptOn: '2026-12-09',
+});
 
 function record(date, code, buy, sell = buy) {
   return `\n<Record Date="${date}" Code="${code}">\n<Buy>${buy}</Buy>\n<Sell>${sell}</Sell>\n</Record>`;
@@ -121,7 +135,7 @@ test('Устаревание считается по календарным дн
 });
 
 test('Очередь к cbr.ru: не больше одной попытки в московские сутки и только после 15:45 МСК', () => {
-  const document = validateCbrMetalsDocument({ ...repositoryDocument, lastAttemptOn: '2026-12-09' });
+  const document = pinnedDocument;
   assert.equal(cbrMetalsRefreshDue(document, new Date('2026-12-09T13:00:00Z')), false, 'уже была попытка сегодня');
   assert.equal(cbrMetalsRefreshDue(document, new Date('2026-12-10T12:00:00Z')), false, '15:00 МСК — слишком рано');
   assert.equal(cbrMetalsRefreshDue(document, new Date('2026-12-10T12:44:00Z')), false, '15:44 МСК — слишком рано');
@@ -132,7 +146,7 @@ test('Очередь к cbr.ru: не больше одной попытки в �
 
 test('Обновление: не дёргает сеть, если попытка сегодня уже была', async t => {
   const path = await tempDocumentPath(t);
-  await writeFile(path, `${JSON.stringify(repositoryDocument)}\n`);
+  await writeFile(path, `${JSON.stringify(pinnedDocument)}\n`);
   let calls = 0;
   const result = await updateCbrMetals({
     path, now: new Date('2026-12-09T17:00:00Z'),
@@ -140,12 +154,12 @@ test('Обновление: не дёргает сеть, если попытк�
   });
   assert.equal(calls, 0);
   assert.equal(result.status, 'skipped');
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), repositoryDocument);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), pinnedDocument);
 });
 
 test('Обновление: новая дата ЦБ заменяет файл, та же дата отмечает только попытку', async t => {
   const path = await tempDocumentPath(t);
-  await writeFile(path, `${JSON.stringify(repositoryDocument)}\n`);
+  await writeFile(path, `${JSON.stringify(pinnedDocument)}\n`);
   const newer = xml(record('04.12.2026', '1', '9737,7'), record('04.12.2026', '2', '116,81'),
     record('04.12.2026', '3', '3562,83'), record('04.12.2026', '4', '2547,98'),
     record('08.12.2026', '1', '10100,55'), record('08.12.2026', '2', '124,1'),
@@ -173,20 +187,20 @@ test('Обновление: новая дата ЦБ заменяет файл, 
 
 test('Обновление: ошибка сети и подозрительный ответ оставляют прежний файл', async t => {
   const path = await tempDocumentPath(t);
-  await writeFile(path, `${JSON.stringify(repositoryDocument)}\n`);
+  await writeFile(path, `${JSON.stringify(pinnedDocument)}\n`);
   const offline = await updateCbrMetals({
     path, now: new Date('2026-12-10T13:00:00Z'),
     fetchImpl: async () => { throw new Error('ECONNRESET'); },
   });
   assert.equal(offline.status, 'unavailable');
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), repositoryDocument);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), pinnedDocument);
 
   const broken = await updateCbrMetals({
     path, now: new Date('2026-12-10T13:00:00Z'),
     fetchImpl: async () => new Response('<html>captcha</html>', { status: 200 }),
   });
   assert.equal(broken.status, 'rejected');
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), repositoryDocument);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), pinnedDocument);
 
   const forbidden = await updateCbrMetals({
     path, now: new Date('2026-12-10T13:00:00Z'),
@@ -198,7 +212,7 @@ test('Обновление: ошибка сети и подозрительны�
 
 test('Обновление: --force игнорирует дневную очередь', async t => {
   const path = await tempDocumentPath(t);
-  await writeFile(path, `${JSON.stringify(repositoryDocument)}\n`);
+  await writeFile(path, `${JSON.stringify(pinnedDocument)}\n`);
   let calls = 0;
   const result = await updateCbrMetals({
     path, now: new Date('2026-12-09T10:00:00Z'), force: true,
@@ -214,6 +228,7 @@ test('Статическая страница показывает блок уч
   for (const metal of CBR_METALS) {
     assert.match(html, new RegExp(`${metal.ticker} — ${metal.instrument}`));
   }
+  // Страница собирается из рабочего файла, поэтому дата берётся из него.
   assert.match(html, new RegExp(repositoryDocument.effectiveDate));
   assert.match(html, /Учётные цены на аффинированные драгоценные металлы, ₽\/г/);
   assert.ok(html.includes(CBR_METALS_SOURCE.url));

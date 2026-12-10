@@ -47,13 +47,6 @@ jobs:
       - name: Generate static market SVG charts
         id: generate_charts
         run: node scripts/build-static-market-charts.mjs
-      # Reference block only: official CBR accounting prices, refreshed at most
-      # once per Moscow day after 15:45 MSK. Network or parsing failures keep the
-      # previous committed file and never fail the snapshot run.
-      - name: Refresh CBR precious-metals reference prices
-        id: refresh_cbr_metals
-        continue-on-error: true
-        run: node scripts/update-cbr-metals.mjs
       - name: Install locked dependencies
         id: install_dependencies
         run: npm ci
@@ -96,6 +89,20 @@ jobs:
         id: typecheck_functions
         working-directory: supabase/functions
         run: npx -y deno@2 check */index.ts _shared/*.ts
+      # Reference block only: official CBR accounting prices, refreshed at most
+      # once per Moscow day after 15:45 MSK. Network or parsing failures keep the
+      # previous committed file and never fail the snapshot run.
+      #
+      # Шаг стоит после всех проверок: он переписывает data/cbr-metals.json в
+      # рабочем дереве, и проверка, которая читает этот файл как образец, не
+      # должна зависеть от того, успел ли ЦБ опубликовать новую дату к этому
+      # прогону. 10.12.2026 шаг до тестов дал три падения в тот момент, когда
+      # ЦБ отдал цены на 10.12, и снимок перестал коммититься.
+      - name: Refresh CBR precious-metals reference prices
+        id: refresh_cbr_metals
+        continue-on-error: true
+        run: node scripts/update-cbr-metals.mjs
+
       - name: Check changed files (snapshot and generated charts only)
         id: snapshot_changes
         shell: bash

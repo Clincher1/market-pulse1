@@ -668,9 +668,15 @@ test('workflow gates main commits on candidate checks, permits only snapshot, ne
   for (const chart of ['silver', 'platinum', 'palladium']) {
     assert.match(workflow, new RegExp(`public/snapshot-charts/${chart}\\.svg`));
   }
-  // Справочные цены ЦБ РФ обновляются до проверок и коммита, но не блокируют снимок.
+  // Справочные цены ЦБ РФ обновляются после всех проверок и до коммита: шаг
+  // переписывает data/cbr-metals.json в рабочем дереве, и проверка, читающая
+  // этот файл, не должна зависеть от того, успел ли ЦБ опубликовать новую дату
+  // к этому прогону (10.12.2026 такой порядок остановил коммит снимка).
   assert.match(workflow, /node scripts\/update-cbr-metals\.mjs/);
-  assert.ok(workflow.indexOf('node scripts/update-cbr-metals.mjs') < workflow.indexOf('git commit -m'));
+  const cbrStep = workflow.indexOf('node scripts/update-cbr-metals.mjs');
+  assert.ok(cbrStep < workflow.indexOf('git commit -m'));
+  assert.ok(workflow.indexOf('npm test') < cbrStep, 'обновление ЦБ идёт после тестов, а не до них');
+  assert.ok(workflow.indexOf('deno@2 check') < cbrStep, 'и после проверки типов функций');
   assert.match(workflow, /- name: Refresh CBR precious-metals reference prices\n\s+id: refresh_cbr_metals\n\s+continue-on-error: true/);
   assert.match(workflow, /node scripts\/build-static-market-charts\.mjs/);
   assert.match(workflow, /git rev-parse FETCH_HEAD/);
