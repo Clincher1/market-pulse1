@@ -1,10 +1,38 @@
+import { SNAPSHOT_CHART_FILES } from '../src/lib/snapshotSeries.mjs';
+
 const TELEGRAM_API = 'https://api.telegram.org';
 export const SNAPSHOT_HEARTBEAT_STALE_AFTER_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Пять пунктов снимка (09.12.2026): спот Brent U.S. EIA (слот 37) и четыре
+ * металла gold-api.com. Фьючерс BZ=F (Yahoo) выбыл 12.2026.
+ *
+ * Почему список обязателен, а не «сколько пришло, столько и хорошо». Пульс
+ * отвечает на вопрос «снимок полный или нет», поэтому эталон состава нужен
+ * отдельно от самого снимка: иначе усечённая публикация выглядела бы успехом.
+ * При расширении состава (шестой пункт) список обязан вырасти — тест сверяет
+ * его с ключами `SNAPSHOT_CHART_FILES`, и расхождение падает до продакшена.
+ *
+ * `identifiers` — подстроки, по которым ошибка сборщика (в ней всегда есть
+ * тикер и русское имя пункта) относится к конкретному инструменту.
+ */
 const INSTRUMENTS = [
-  // Спот Brent U.S. EIA (слот 37); фьючерс BZ=F (Yahoo) выбыл 12.2026.
-  { name: 'Brent', identifiers: ['RBRTE', 'eia_brent_rbrte_d', 'Brent'] },
-  { name: 'Gold', identifiers: ['XAU/USD', 'gold_api_xau_observed_daily', 'XAU', 'Gold'] },
+  { ticker: 'RBRTE.D', name: 'Brent', identifiers: ['RBRTE.D', 'eia_brent_rbrte_d', 'Brent'] },
+  { ticker: 'XAU', name: 'Gold', identifiers: ['XAU/USD', 'gold_api_xau_observed_daily', 'XAU', 'Gold'] },
+  { ticker: 'XAG', name: 'Silver', identifiers: ['XAG/USD', 'gold_api_xag_observed_daily', 'XAG', 'Silver'] },
+  { ticker: 'XPT', name: 'Platinum', identifiers: ['XPT/USD', 'gold_api_xpt_observed_daily', 'XPT', 'Platinum'] },
+  { ticker: 'XPD', name: 'Palladium', identifiers: ['XPD/USD', 'gold_api_xpd_observed_daily', 'XPD', 'Palladium'] },
 ];
+
+/** Тикеры, без которых снимок не считается полным. */
+export function snapshotHeartbeatTickers() {
+  return INSTRUMENTS.map(instrument => instrument.ticker);
+}
+
+/** Ключи файлов графиков: тот же состав, что и у пульса (сверяется тестом). */
+export function snapshotChartTickers() {
+  return Object.keys(SNAPSHOT_CHART_FILES);
+}
 
 function clean(value, limit = 240) {
   return String(value ?? '').replace(/[\r\n\t\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, limit);
@@ -32,8 +60,21 @@ function sourceError(error) {
 
 export function createSnapshotHeartbeatReport({ snapshot, error, durationSeconds = 0 } = {}) {
   const duration = Math.max(0, Math.round(Number(durationSeconds) || 0));
-  if (!error && Array.isArray(snapshot?.items) && snapshot.items.length === INSTRUMENTS.length) {
-    return { outcome: 'ok', okCount: INSTRUMENTS.length, totalCount: INSTRUMENTS.length, durationSeconds: duration, exportedAt: snapshot.exportedAt };
+  const items = Array.isArray(snapshot?.items) ? snapshot.items : null;
+  if (!error && items) {
+    const present = new Set(items.map(item => String(item?.ticker ?? '')));
+    const missing = INSTRUMENTS.filter(instrument => !present.has(instrument.ticker));
+    if (missing.length === 0) {
+      return { outcome: 'ok', okCount: INSTRUMENTS.length, totalCount: INSTRUMENTS.length, durationSeconds: duration, exportedAt: snapshot.exportedAt };
+    }
+    if (missing.length === 1) {
+      return { outcome: 'partial', instrument: missing[0].name, error: 'not in snapshot', durationSeconds: duration };
+    }
+    return {
+      outcome: 'failed',
+      error: clean(`Snapshot is missing ${missing.length} of ${INSTRUMENTS.length} instruments: ${missing.map(instrument => instrument.ticker).join(', ')}`),
+      durationSeconds: duration,
+    };
   }
 
   const failed = identifyFailures(error);
