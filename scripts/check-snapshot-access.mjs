@@ -30,32 +30,48 @@ const { response, data } = await request('rpc/export_static_snapshot_v2', 'POST'
 // provider_symbol выбранного ряда (XAU у gold-api.com, XAU-USD-SPOT у
 // GoldPrice.dev) — допускаются оба известных ряда, как и в сборщике снимка.
 //
-// Два известных состояния экспорта, и каждое проверяется строго:
-//   • миграция 20261207170000 (B3) применена — два инструмента: спот Brent
-//     U.S. EIA (RBRTE.D, слот 37) и золото; выбывших строк Yahoo нет;
-//   • миграция ещё не применена — прежние три строки (BZ=F, ^GSPC, золото);
-//     публикация в этом состоянии обязана отказать (см. ниже), а проба
-//     подтверждает, что публичная поверхность ровно такая, без смеси строк.
+// Три известных состояния экспорта, и каждое проверяется строго:
+//   • миграции 20261207170000 (B3) и 20261209220000 применены — пять
+//     инструментов: спот Brent U.S. EIA (RBRTE.D, слот 37) и XAU/XAG/XPT/XPD;
+//     выбывших строк Yahoo нет;
+//   • применена только B3 — два инструмента (RBRTE.D и золото): так выглядит
+//     публичная поверхность до миграции драгоценных металлов, и публикация
+//     в этом состоянии обязана отказать (см. ниже);
+//   • миграция B3 ещё не применена — прежние три строки (BZ=F, ^GSPC, золото);
+//     проба подтверждает, что публичная поверхность ровно такая, без смеси строк.
 //
-// С 09.12.2026 сборщик снимка ждёт пять инструментов (BRENT EIA + XAU/XAG/XPT/XPD).
-// До применения 20261209220000 RPC отдаёт два ряда, и проба проверяет отказ
-// публикации, а не публикацию неполного набора; после миграции — ровно пять.
+// Состав публикует RPC, а не файл репозитория: проба принимает только целые
+// состояния целиком, поэтому неполный набор (четыре строки, лишняя строка,
+// смесь рядов) — отказ, а не «почти получилось».
 const exportState = snapshotExportState(data);
 const symbols = data?.rows?.map(row => row.symbol).sort().join(',');
 const provenance = Array.isArray(data?.rows) && data.rows.length > 0
   && data.rows.every(row => typeof row.value === 'string' && typeof row.sourceUrl === 'string' && row.sourceUrl);
 const surfaces = {
-  'eia-brent-spot': { count: 2, symbolSets: ['RBRTE.D,XAU', 'RBRTE.D,XAU-USD-SPOT'] },
-  'retired-brent-futures': { count: 3, symbolSets: ['BZ=F,XAU,^GSPC', 'BZ=F,XAU-USD-SPOT,^GSPC'] },
+  'eia-brent-spot': [
+    {
+      count: 2,
+      symbolSets: ['RBRTE.D,XAU', 'RBRTE.D,XAU-USD-SPOT'],
+      report: 'two exact instruments (EIA Brent spot, gold) — migration 20261209220000 pending',
+    },
+    {
+      count: 5,
+      symbolSets: ['RBRTE.D,XAG,XAU,XPD,XPT', 'RBRTE.D,XAG,XAU-USD-SPOT,XPD,XPT'],
+      report: 'five exact instruments (EIA Brent spot, XAU, XAG, XPT, XPD)',
+    },
+  ],
+  'retired-brent-futures': [{
+    count: 3,
+    symbolSets: ['BZ=F,XAU,^GSPC', 'BZ=F,XAU-USD-SPOT,^GSPC'],
+    report: 'three exact legacy instruments — migration 20261207170000 pending',
+  }],
 };
-const expected = surfaces[exportState];
-if (!response.ok || !expected || data?.rows?.length !== expected.count
-  || !expected.symbolSets.includes(symbols) || !provenance) {
+const matched = (surfaces[exportState] ?? []).find(option =>
+  data?.rows?.length === option.count && option.symbolSets.includes(symbols) && provenance);
+if (!response.ok || !matched) {
   throw new Error(`Public RPC failed: HTTP ${response.status} (${data?.rows?.map(row => row.id).join(',') || 'no rows'}; ${symbols ?? ''})`);
 }
-console.log(expected.count === 2
-  ? 'PASS public-key RPC: two exact instruments (EIA Brent spot, gold) with numeric strings and provenance'
-  : 'PASS public-key RPC (migration 20261207170000 pending): three exact legacy instruments with numeric strings and provenance');
+console.log(`PASS public-key RPC: ${matched.report} with numeric strings and provenance`);
 for (const table of ['asset_instruments_v2', 'asset_price_snapshots_v2']) {
   await denied(`${table} SELECT`, `${table}?select=id&limit=1`);
   // Empty inserts and impossible IDs: these probes cannot create/alter real rows,
