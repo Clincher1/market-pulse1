@@ -3,9 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { isCatchUpRun, runSnapshotWithHeartbeat, sendSnapshotHeartbeat } from '../scripts/snapshot-heartbeat.mjs';
+import { createSnapshotHeartbeatReport, isCatchUpRun, runSnapshotWithHeartbeat, sendSnapshotHeartbeat, snapshotChartTickers, snapshotHeartbeatTickers } from '../scripts/snapshot-heartbeat.mjs';
 
-const snapshot = { exportedAt: '2026-10-28T06:10:12.000Z', items: [{}, {}] };
+// Снимок с 09.12.2026 — пять пунктов: спот Brent U.S. EIA и четыре металла.
+const snapshot = {
+  exportedAt: '2026-10-28T06:10:12.000Z',
+  items: ['RBRTE.D', 'XAU', 'XAG', 'XPT', 'XPD'].map(ticker => ({ ticker })),
+};
 
 test('full success uses exact template, actual MSK run time, count, and elapsed duration', async () => {
   const moments = [new Date('2026-10-28T06:10:00.000Z'), new Date('2026-10-28T06:10:12.000Z')];
@@ -15,7 +19,7 @@ test('full success uses exact template, actual MSK run time, count, and elapsed 
     notify: async ({ message }) => { sent = message; return { ok: true }; },
     now: () => moments.shift(),
   });
-  assert.equal(sent, '✅ Snapshot OK — 09:10 MSK. Instruments: 2/2. Took 12s.');
+  assert.equal(sent, '✅ Snapshot OK — 09:10 MSK. Instruments: 5/5. Took 12s.');
   assert.equal(result.report.outcome, 'ok');
 });
 
@@ -24,7 +28,7 @@ test('stale heartbeat adds only the catch-up line; fresh heartbeat keeps the nor
   const staleHeartbeat = '2026-10-28T06:09:59.999Z';
   const freshHeartbeat = '2026-10-28T07:10:00.000Z';
   const catchUpLine = 'Догоняющий прогон: предыдущий слот пропущен шедулером';
-  const expectedNormal = '✅ Snapshot OK — 15:10 MSK. Instruments: 2/2. Took 12s.';
+  const expectedNormal = '✅ Snapshot OK — 15:10 MSK. Instruments: 5/5. Took 12s.';
 
   assert.equal(isCatchUpRun(staleHeartbeat, startedAt), true);
   assert.equal(isCatchUpRun(freshHeartbeat, startedAt), false);
@@ -83,7 +87,7 @@ test('Telegram failure logs and retries once after 60 seconds without blocking s
       now: () => moments.shift(),
       logger: () => {},
     });
-    assert.equal(JSON.parse(await readFile(output, 'utf8')).items.length, 2);
+    assert.equal(JSON.parse(await readFile(output, 'utf8')).items.length, 5);
     assert.equal(result.notification.ok, false);
     assert.equal(attempts, 2);
     assert.deepEqual(waits, [60000]);
@@ -93,4 +97,30 @@ test('Telegram failure logs and retries once after 60 seconds without blocking s
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('состав пульса совпадает с составом снимка: пять тикеров и пять графиков', () => {
+  // Пульс отвечает «снимок полный?», поэтому его эталон обязан совпадать с
+  // контрактом снимка. Пока здесь было два инструмента, каждый прогон после
+  // перехода на пять пунктов сообщал «❌ Snapshot failed».
+  assert.deepEqual(snapshotHeartbeatTickers(), ['RBRTE.D', 'XAU', 'XAG', 'XPT', 'XPD']);
+  assert.deepEqual(snapshotHeartbeatTickers(), snapshotChartTickers());
+});
+
+test('пропавший металл — частичный отказ с именем пункта, пропавшие два — отказ целиком', () => {
+  const four = { exportedAt: snapshot.exportedAt, items: snapshot.items.filter(item => item.ticker !== 'XAG') };
+  const partial = createSnapshotHeartbeatReport({ snapshot: four, durationSeconds: 9 });
+  assert.equal(partial.outcome, 'partial');
+  assert.equal(partial.instrument, 'Silver');
+  assert.equal(partial.error, 'not in snapshot');
+
+  const three = { exportedAt: snapshot.exportedAt, items: snapshot.items.filter(item => !['XAG', 'XPD'].includes(item.ticker)) };
+  const failed = createSnapshotHeartbeatReport({ snapshot: three, durationSeconds: 9 });
+  assert.equal(failed.outcome, 'failed');
+  assert.match(failed.error, /missing 2 of 5 instruments: XAG, XPD/);
+
+  const complete = createSnapshotHeartbeatReport({ snapshot, durationSeconds: 9 });
+  assert.equal(complete.outcome, 'ok');
+  assert.equal(complete.okCount, 5);
+  assert.equal(complete.totalCount, 5);
 });
