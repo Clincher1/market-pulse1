@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { compareDailyCloseRevision } from '../supabase/functions/_shared/price-revisions.mjs';
 import { RETIRED_SNAPSHOT_TICKERS } from '../src/lib/retiredSeries.mjs';
+import { SNAPSHOT_MAX_AGE_DAYS } from '../src/lib/snapshotSeries.mjs';
 
 const DAY = 86400000;
 const PROJECT_URL = 'https://hekzplfftannlzwvgwwm.supabase.co';
@@ -67,14 +68,21 @@ const contracts = [
   // адрес, который записал писатель (сверяется с экспортом), `sourcePage` —
   // страница ряда для человека (ссылка «Источник» на сайте). `replaces` —
   // пункт прежнего снимка, который этот контракт заменяет однократно при
-  // первой пересборке; `maxAgeDays` — допуск возраста наблюдения (издатель
-  // публикует день с отставанием около недели).
+  // первой пересборке. `maxAgeDays` — допуск возраста наблюдения; берётся из
+  // `src/lib/snapshotSeries.mjs`, чтобы число было одно и то же и для
+  // публикации, и для окна истории. Почему 14, а не 10: EIA публикует ряд раз
+  // в неделю по средам, нормальный возраст точки — до восьми суток, и десять
+  // суток оставляли запас в два дня. Один пропущенный релиз (праздничная
+  // неделя) останавливал публикацию; четырнадцать суток — это недельный цикл
+  // плюс один пропущенный релиз. Порог монитора
+  // (`maxAsOfAgeMinutes` в `_shared/data-contract.ts`) намеренно остаётся
+  // десятью сутками: сигнал «источник отстаёт» приходит раньше остановки.
   { id: 'eia_brent_rbrte_d', symbol: 'RBRTE.D', provider: 'eia', sourceName: 'U.S. EIA',
     instrumentType: 'commodity_spot', unit: 'usd_per_barrel',
     instrument: 'Brent, спот (EIA)', displayUnit: 'USD за баррель',
     basis: 'Дневное наблюдение U.S. EIA, серия RBRTE.D (Europe Brent Spot Price FOB): дата дня наблюдения без времени; издатель публикует точку с отставанием около недели, поэтому дата наблюдения раньше даты снимка. Это спот, а не фьючерс: цена отличается от фьючерса BZ=F. Source: U.S. Energy Information Administration.',
     sourceUrl: EIA_SOURCE_URL, sourcePage: EIA_SOURCE_PAGE,
-    maxAgeDays: 10, closedDayOnly: true,
+    maxAgeDays: SNAPSHOT_MAX_AGE_DAYS['RBRTE.D'], closedDayOnly: true,
     replaces: { ticker: 'BZ=F', instrument: 'Brent, фьючерс ближайшего месяца NYMEX' } },
   { id: 'gold_api_xau_observed_daily', symbol: 'XAU', provider: 'gold-api.com',
     instrumentType: 'commodity_spot', unit: 'usd_per_troy_ounce',
