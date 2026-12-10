@@ -390,6 +390,9 @@ export interface PolitenessRow {
   last_error?: string | null;
 }
 
+/** Сколько минут после истечения паузы считаем нормой: окно каденции писателя. */
+export const PAUSE_EXPIRY_GRACE_MINUTES = 15;
+
 /**
  * Вежливость к источникам как проверка, а не как обещание.
  *
@@ -401,6 +404,15 @@ export interface PolitenessRow {
  * механизм, и в отчёте она называется словами. Приговор — это перерасход
  * квоты (мы сами лезем в бан) и «источник не описан в реестре» (значит у него
  * нет ни квоты, ни паузы вовсе).
+ *
+ * Пауза, которая только что истекла, — тоже не приговор. Между истечением
+ * паузы и следующим запуском писателя есть окно длиной в его каденцию, и в
+ * этом окне состояние выглядит как «отказов много, паузы нет», хотя паузу
+ * поставят первым же следующим отказом. Проверка смотрела на этот момент без
+ * запаса и 10.12.2026 подняла ложную тревогу по gold-api: 12 отказов, пауза
+ * истекла пять минут назад, следующий запуск поставил новую (15 отказов,
+ * пауза до 09:55). Приговор — пауза, которой не было вовсе (`paused_until`
+ * пуст) или которая истекла давно: тогда это не окно каденции, а мёртвый писатель.
  */
 export function politenessVerdict(
   rows: PolitenessRow[],
@@ -428,9 +440,18 @@ export function politenessVerdict(
       const minutes = Math.ceil((pausedUntil - now.getTime()) / 60000);
       paused.push(`${source.id}: пауза ещё ${minutes} мин (${row.last_status ?? 'без кода'})`);
     } else if ((row.consecutive_failures ?? 0) >= source.pauseAfterFailures) {
-      // Серия отказов уже переросла порог, а паузы нет — значит паузу не
-      // поставили. Это дефект шлюза, а не свойство источника.
-      failing.push(`${source.id}: ${row.consecutive_failures} отказов подряд без паузы`);
+      // Серия отказов переросла порог. Дефект только тогда, когда паузы не было
+      // вовсе или она истекла больше окна каденции назад: пауза, истёкшая
+      // минуту назад, — это нормальное ожидание следующего запуска писателя.
+      const expiredMinutes = Number.isFinite(pausedUntil)
+        ? (now.getTime() - pausedUntil) / 60000
+        : Number.POSITIVE_INFINITY;
+      const graceMinutes = Math.max(source.minIntervalMinutes, PAUSE_EXPIRY_GRACE_MINUTES);
+      if (expiredMinutes > graceMinutes) {
+        failing.push(Number.isFinite(pausedUntil)
+          ? `${source.id}: ${row.consecutive_failures} отказов подряд, пауза истекла ${Math.round(expiredMinutes)} мин назад`
+          : `${source.id}: ${row.consecutive_failures} отказов подряд без паузы`);
+      }
     }
   }
 
