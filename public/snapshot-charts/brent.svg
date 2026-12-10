@@ -1,38 +1,37 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 150" role="img" aria-labelledby="chart-title chart-desc">
   <title id="chart-title">Brent, спот (EIA): 101,36, наблюдение 08.12</title>
-  <desc id="chart-desc">Линейный график 21 фактических наблюдений за период 10.11 — 08.12. Подписаны шкалы значений и дат; последняя точка показывает 101,36.</desc>
+  <desc id="chart-desc">Линейный график 20 фактических наблюдений за период 11.11 — 08.12. Подписаны шкалы значений и дат; последняя точка показывает 101,36.</desc>
   <defs><linearGradient id="area-RBRTED" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#16C784" stop-opacity=".38"/><stop offset="100%" stop-color="#16C784" stop-opacity=".025"/></linearGradient></defs>
-  <line x1="96" x2="402" y1="18.00" y2="18.00" stroke="#536174" stroke-width="1"/><text x="88" y="23.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">103,21</text>
-  <line x1="96" x2="402" y1="68.00" y2="68.00" stroke="#536174" stroke-width="1"/><text x="88" y="73.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">95,99</text>
-  <line x1="96" x2="402" y1="118.00" y2="118.00" stroke="#536174" stroke-width="1"/><text x="88" y="123.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">88,76</text>
+  <line x1="96" x2="402" y1="18.00" y2="18.00" stroke="#536174" stroke-width="1"/><text x="88" y="23.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">103,08</text>
+  <line x1="96" x2="402" y1="68.00" y2="68.00" stroke="#536174" stroke-width="1"/><text x="88" y="73.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">96,51</text>
+  <line x1="96" x2="402" y1="118.00" y2="118.00" stroke="#536174" stroke-width="1"/><text x="88" y="123.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">89,93</text>
   <line x1="96" x2="96" y1="18" y2="118" stroke="#64748B" stroke-width="1.5" />
   <line x1="96" x2="402" y1="118" y2="118" stroke="#64748B" stroke-width="1.5" />
-  <polygon points="96,118 96.00,108.32 111.30,94.62 126.60,71.91 141.90,73.64 157.20,89.36 172.50,89.08 187.80,89.49 203.10,73.64 218.40,90.32 233.70,101.12 249.00,96.97 264.30,67.13 279.60,53.08 294.90,40.83 310.20,46.23 325.50,52.11 340.80,27.68 356.10,43.53 371.40,61.74 386.70,73.50 402.00,30.79 402,118" fill="url(#area-RBRTED)" />
-  <polyline fill="none" stroke="#16C784" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="96.00,108.32 111.30,94.62 126.60,71.91 141.90,73.64 157.20,89.36 172.50,89.08 187.80,89.49 203.10,73.64 218.40,90.32 233.70,101.12 249.00,96.97 264.30,67.13 279.60,53.08 294.90,40.83 310.20,46.23 325.50,52.11 340.80,27.68 356.10,43.53 371.40,61.74 386.70,73.50 402.00,30.79" />
-  <circle cx="96.00" cy="108.32" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="111.30" cy="94.62" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="126.60" cy="71.91" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="141.90" cy="73.64" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="157.20" cy="89.36" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="172.50" cy="89.08" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="187.80" cy="89.49" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="203.10" cy="73.64" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="218.40" cy="90.32" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="233.70" cy="101.12" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="249.00" cy="96.97" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="264.30" cy="67.13" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="279.60" cy="53.08" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="294.90" cy="40.83" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="310.20" cy="46.23" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="325.50" cy="52.11" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="340.80" cy="27.68" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="356.10" cy="43.53" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="371.40" cy="61.74" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="386.70" cy="73.50" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="402.00" cy="30.79" r="8" fill="#16C784" fill-opacity=".18" />
-  <circle cx="402.00" cy="30.79" r="4.5" fill="#16C784" stroke="#F0F6FC" stroke-width="2" />
-  <text x="402" y="20.79" text-anchor="end" fill="#16C784" font-family="Arial, sans-serif" font-size="20" font-weight="700">101,36</text>
-  <text x="96" y="143" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">10.11</text>
+  <polygon points="96,118 96.00,101.18 112.11,76.25 128.21,78.15 144.32,95.40 160.42,95.10 176.53,95.55 192.63,78.15 208.74,96.47 224.84,108.32 240.95,103.76 257.05,71.00 273.16,55.57 289.26,42.12 305.37,48.05 321.47,54.51 337.58,27.68 353.68,45.08 369.79,65.07 385.89,78.00 402.00,31.10 402,118" fill="url(#area-RBRTED)" />
+  <polyline fill="none" stroke="#16C784" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="96.00,101.18 112.11,76.25 128.21,78.15 144.32,95.40 160.42,95.10 176.53,95.55 192.63,78.15 208.74,96.47 224.84,108.32 240.95,103.76 257.05,71.00 273.16,55.57 289.26,42.12 305.37,48.05 321.47,54.51 337.58,27.68 353.68,45.08 369.79,65.07 385.89,78.00 402.00,31.10" />
+  <circle cx="96.00" cy="101.18" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="112.11" cy="76.25" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="128.21" cy="78.15" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="144.32" cy="95.40" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="160.42" cy="95.10" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="176.53" cy="95.55" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="192.63" cy="78.15" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="208.74" cy="96.47" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="224.84" cy="108.32" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="240.95" cy="103.76" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="257.05" cy="71.00" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="273.16" cy="55.57" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="289.26" cy="42.12" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="305.37" cy="48.05" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="321.47" cy="54.51" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="337.58" cy="27.68" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="353.68" cy="45.08" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="369.79" cy="65.07" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="385.89" cy="78.00" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="402.00" cy="31.10" r="8" fill="#16C784" fill-opacity=".18" />
+  <circle cx="402.00" cy="31.10" r="4.5" fill="#16C784" stroke="#F0F6FC" stroke-width="2" />
+  <text x="402" y="21.10" text-anchor="end" fill="#16C784" font-family="Arial, sans-serif" font-size="20" font-weight="700">101,36</text>
+  <text x="96" y="143" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">11.11</text>
   <text x="402" y="143" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">08.12</text>
 </svg>
