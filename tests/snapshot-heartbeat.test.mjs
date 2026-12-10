@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createSnapshotHeartbeatReport, isCatchUpRun, runSnapshotWithHeartbeat, sendSnapshotHeartbeat, snapshotChartTickers, snapshotHeartbeatTickers } from '../scripts/snapshot-heartbeat.mjs';
+import { createSnapshotHeartbeatReport, freshnessWarning, formatSnapshotHeartbeat, isCatchUpRun, runSnapshotWithHeartbeat, sendSnapshotHeartbeat, snapshotChartTickers, snapshotHeartbeatTickers, staleSnapshotItems } from '../scripts/snapshot-heartbeat.mjs';
 
 // Снимок с 09.12.2026 — пять пунктов: спот Brent U.S. EIA и четыре металла.
 const snapshot = {
@@ -123,4 +123,51 @@ test('пропавший металл — частичный отказ с им�
   assert.equal(complete.outcome, 'ok');
   assert.equal(complete.okCount, 5);
   assert.equal(complete.totalCount, 5);
+});
+
+test('свежесть: отставшие металлы называются по тикеру и возрасту, Brent в проверку не входит', () => {
+  // 10.12.2026: gold-api.com отдавал цены трёхчасовой давности, а пульс бодро
+  // писал «Instruments: 5/5» — формально правда, по сути молчание о проблеме.
+  const now = new Date('2026-12-10T10:00:00Z');
+  const items = [
+    { ticker: 'RBRTE.D', observedAt: '2026-12-08' },
+    { ticker: 'XAU', observedAt: '2026-12-10T09:35:00.580Z' },
+    { ticker: 'XAG', observedAt: '2026-12-10T06:54:37.000Z' },
+    { ticker: 'XPT', observedAt: '2026-12-10T06:54:40.000Z' },
+    { ticker: 'XPD', observedAt: '2026-12-10T09:59:00.000Z' },
+  ];
+  assert.deepEqual(staleSnapshotItems({ items }, now), [
+    { ticker: 'XAG', ageMinutes: 185 },
+    { ticker: 'XPT', ageMinutes: 185 },
+  ]);
+  assert.equal(freshnessWarning({ items }, now), '⚠️ Наблюдения отстают: XAG 3 ч 5 мин, XPT 3 ч 5 мин');
+
+  const fresh = { items: items.filter(item => ['RBRTE.D', 'XAU', 'XPD'].includes(item.ticker)) };
+  assert.equal(freshnessWarning(fresh, now), '');
+  assert.deepEqual(staleSnapshotItems({ items: [{ ticker: 'XAU' }] }, now), [], 'без observedAt возраст не выдумывается');
+});
+
+test('сообщение об успехе добавляет строку о свежести только когда она нужна', () => {
+  const now = new Date('2026-12-10T10:00:00Z');
+  const stale = {
+    exportedAt: '2026-12-10T10:00:21.000Z',
+    items: [
+      { ticker: 'RBRTE.D', observedAt: '2026-12-08' },
+      { ticker: 'XAU', observedAt: '2026-12-10T09:35:00Z' },
+      { ticker: 'XAG', observedAt: '2026-12-10T06:54:00Z' },
+      { ticker: 'XPT', observedAt: '2026-12-10T09:58:00Z' },
+      { ticker: 'XPD', observedAt: '2026-12-10T09:59:00Z' },
+    ],
+  };
+  const report = createSnapshotHeartbeatReport({ snapshot: stale, durationSeconds: 7 });
+  assert.equal(report.outcome, 'ok');
+  const message = formatSnapshotHeartbeat(report, { timestamp: now });
+  assert.equal(message, '✅ Snapshot OK — 13:00 MSK. Instruments: 5/5. Took 7s.\n⚠️ Наблюдения отстают: XAG 3 ч 6 мин');
+
+  const allFresh = { ...stale, items: stale.items.map(item => ({ ...item, observedAt: '2026-12-10T09:58:00Z' })) };
+  const freshReport = createSnapshotHeartbeatReport({ snapshot: allFresh, durationSeconds: 7 });
+  assert.equal(
+    formatSnapshotHeartbeat(freshReport, { timestamp: now }),
+    '✅ Snapshot OK — 13:00 MSK. Instruments: 5/5. Took 7s.',
+  );
 });

@@ -24,6 +24,54 @@ const INSTRUMENTS = [
   { ticker: 'XPD', name: 'Palladium', identifiers: ['XPD/USD', 'gold_api_xpd_observed_daily', 'XPD', 'Palladium'] },
 ];
 
+/**
+ * Через сколько минут наблюдение пункта считается отставшим.
+ *
+ * Пульс отвечает не только «снимок собрался», но и «насколько свежи цифры».
+ * Без этого 10.12.2026 получалось так: три металла отставали на три часа
+ * (источник gold-api.com лежал), а сообщение бодро говорило «Instruments: 5/5» —
+ * формально правда, по сути молчание о проблеме.
+ *
+ * У металлов нормальный возраст наблюдения — минуты (опрос раз в пять минут,
+ * поставщик сам просит кэшировать 30 секунд), поэтому порог в час даёт запас
+ * в двенадцать раз. У спота Brent (`RBRTE.D`) возраста нет вовсе: это дневной
+ * ряд, издатель публикует точку раз в неделю, и её возраст задан контрактом —
+ * такие пункты в проверку свежести не входят.
+ */
+export const FRESHNESS_WARN_MINUTES = Object.freeze({ XAU: 60, XAG: 60, XPT: 60, XPD: 60 });
+
+/** Пункты, чьё наблюдение старше порога: `[{ ticker, ageMinutes }]`. */
+export function staleSnapshotItems(snapshot, now = new Date()) {
+  const reference = now instanceof Date ? now.getTime() : Date.parse(String(now));
+  if (!Number.isFinite(reference)) return [];
+  return (Array.isArray(snapshot?.items) ? snapshot.items : [])
+    .map(item => {
+      const limit = FRESHNESS_WARN_MINUTES[String(item?.ticker ?? '')];
+      const at = Date.parse(String(item?.observedAt ?? ''));
+      if (!limit || !Number.isFinite(at)) return null;
+      const ageMinutes = Math.round((reference - at) / 60000);
+      return ageMinutes > limit ? { ticker: String(item.ticker), ageMinutes } : null;
+    })
+    .filter(Boolean);
+}
+
+function humanAge(minutes) {
+  const total = Math.max(0, Math.round(Number(minutes) || 0));
+  const hours = Math.floor(total / 60);
+  const rest = total % 60;
+  if (!hours) return `${rest} мин`;
+  return rest ? `${hours} ч ${rest} мин` : `${hours} ч`;
+}
+
+/** Строка предупреждения о свежести; пустая строка — всё свежо. */
+export function freshnessWarning(snapshot, now) {
+  const stale = staleSnapshotItems(snapshot, now);
+  if (!stale.length) return '';
+  const listed = stale.slice(0, 4).map(item => `${item.ticker} ${humanAge(item.ageMinutes)}`).join(', ');
+  const tail = stale.length > 4 ? ` и ещё ${stale.length - 4}` : '';
+  return `⚠️ Наблюдения отстают: ${listed}${tail}`;
+}
+
 /** Тикеры, без которых снимок не считается полным. */
 export function snapshotHeartbeatTickers() {
   return INSTRUMENTS.map(instrument => instrument.ticker);
@@ -65,7 +113,7 @@ export function createSnapshotHeartbeatReport({ snapshot, error, durationSeconds
     const present = new Set(items.map(item => String(item?.ticker ?? '')));
     const missing = INSTRUMENTS.filter(instrument => !present.has(instrument.ticker));
     if (missing.length === 0) {
-      return { outcome: 'ok', okCount: INSTRUMENTS.length, totalCount: INSTRUMENTS.length, durationSeconds: duration, exportedAt: snapshot.exportedAt };
+      return { outcome: 'ok', okCount: INSTRUMENTS.length, totalCount: INSTRUMENTS.length, durationSeconds: duration, exportedAt: snapshot.exportedAt, items };
     }
     if (missing.length === 1) {
       return { outcome: 'partial', instrument: missing[0].name, error: 'not in snapshot', durationSeconds: duration };
@@ -108,6 +156,12 @@ export function formatSnapshotHeartbeat(report, { timestamp, catchUp = false } =
   } else {
     message = `❌ Snapshot failed — ${time} MSK. All instruments failed. Error: ${report.error}. Took ${seconds}s.`;
   }
+  // Свежесть — отдельной строкой и только когда есть о чём сказать: сообщение
+  // «5/5» без неё выглядит как «всё хорошо», даже если цифры трёхчасовой давности.
+  const warning = report.outcome === 'ok' && Array.isArray(report.items)
+    ? freshnessWarning({ items: report.items }, new Date(timestamp || report.exportedAt))
+    : '';
+  if (warning) message = `${message}\n${warning}`;
   return catchUp ? `${message}\nДогоняющий прогон: предыдущий слот пропущен шедулером` : message;
 }
 
