@@ -277,6 +277,26 @@ test('серия отказов без паузы — отказ: значит �
   assert.match(verdict.detail, /отказы без паузы: gold-api: 5/);
 });
 
+test('пауза, которая только что истекла, не приговор: это окно до следующего запуска', () => {
+  // Живой случай 10.12.2026: gold-api отвечал 502, писатель ставил паузу по 30
+  // минут, а между истечением паузы и следующим запуском состояние выглядит
+  // как «12 отказов, паузы нет». Проверка поднимала тревогу именно в это окно,
+  // хотя новую паузу поставил следующий же запуск (15 отказов, пауза до 09:55).
+  const renewedSoon = politenessVerdict(
+    [state('gold-api', { consecutive_failures: 12, paused_until: '2026-11-11T11:58:00Z' })],
+    NOW,
+  );
+  assert.equal(renewedSoon.ok, true);
+  assert.doesNotMatch(renewedSoon.detail, /отказы без паузы/);
+
+  const deadWriter = politenessVerdict(
+    [state('gold-api', { consecutive_failures: 12, paused_until: '2026-11-11T11:15:00Z' })],
+    NOW,
+  );
+  assert.equal(deadWriter.ok, false);
+  assert.match(deadWriter.detail, /gold-api: 12 отказов подряд, пауза истекла 45 мин назад/);
+});
+
 test('истёкшая пауза не считается паузой', () => {
   const verdict = politenessVerdict(
     [state('ecb', { consecutive_failures: 0, paused_until: '2026-11-11T09:00:00Z' })],
