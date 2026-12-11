@@ -17,7 +17,7 @@ import {
 } from "../_shared/goldprice-dev.ts";
 import { closedHistory, previousClosedValue } from "../_shared/asset-history.ts";
 import { serveWithErrorReporting } from "../_shared/observability.ts";
-import { goldApiTargets } from "../_shared/gold-api-route.mjs";
+import { fetchGoldApiRoute } from "../_shared/gold-api-route.mjs";
 import { ASSET_CONTRACTS, contractFor } from "../_shared/data-contract.ts";
 import {
   effectiveSources,
@@ -672,21 +672,14 @@ async function goldApiFetchJson(url: string, headers: Record<string, string> = {
   try {
     // Прокси первым, прямой адрес источника вторым: 10.12.2026 прокси отвечал
     // 502/404 при живом прямом доступе, и один отказ не должен стоить трёх
-    // котировок. Порядок адресов — в _shared/gold-api-route.mjs.
-    const { targets } = goldApiTargets(url);
-    let lastError: unknown = null;
-    for (const [index, target] of targets.entries()) {
-      try {
-        return await fetchJson(target, headers);
-      } catch (error) {
-        lastError = error;
-        if (index < targets.length - 1) {
-          const message = (error instanceof Error ? error.message : String(error)).slice(0, 160);
-          console.warn(`gold-api: ${target} не ответил (${message}); пробуем напрямую ${url}`);
-        }
-      }
-    }
-    throw lastError ?? new Error(`gold-api: запрос не выполнен: ${url}`);
+    // котировок. Порядок адресов и сам перебор — в _shared/gold-api-route.mjs,
+    // там же он и проверяется подставным транспортом.
+    return await fetchGoldApiRoute(url, (target) => fetchJson(target, headers), {
+      warn: (target, error) => {
+        const message = (error instanceof Error ? error.message : String(error)).slice(0, 160);
+        console.warn(`gold-api: ${target} не ответил (${message}); пробуем напрямую ${url}`);
+      },
+    });
   } finally {
     release();
   }

@@ -38,3 +38,36 @@ export function goldApiTargets(url, proxyUrl = GOLD_API_PROXY_URL) {
   // а параллельные TLS-сессии рвёт. Порядок адресов от этого не зависит.
   return { symbol, targets: [`${proxyUrl}?symbol=${symbol}`, url] };
 }
+
+/**
+ * @typedef {Object} GoldApiRouteOptions
+ * @property {string} [proxyUrl] адрес нашего прокси
+ * @property {(target: string, error: unknown, url: string) => void} [warn] вызывается при переходе на следующий адрес
+ */
+
+/**
+ * Запрос котировки по адресам по порядку: прокси, затем прямой источник.
+ *
+ * Функция принимает сам способ запроса, поэтому её поведение проверяется
+ * подставным транспортом: отказ прокси не должен доходить до вызывающего кода,
+ * пока не исчерпан последний адрес. Предупреждение о переходе отдаётся
+ * вызывающему, чтобы он писал его своим логгером.
+ *
+ * @param {string} url адрес gold-api.com
+ * @param {(target: string) => Promise<unknown>} fetchJson способ запроса
+ * @param {GoldApiRouteOptions} [options] адрес прокси и обработчик перехода
+ * @returns {Promise<unknown>}
+ */
+export async function fetchGoldApiRoute(url, fetchJson, { proxyUrl = GOLD_API_PROXY_URL, warn = () => {} } = {}) {
+  const { targets } = goldApiTargets(url, proxyUrl);
+  let lastError = null;
+  for (const [index, target] of targets.entries()) {
+    try {
+      return await fetchJson(target);
+    } catch (error) {
+      lastError = error;
+      if (index < targets.length - 1) warn(target, error, url);
+    }
+  }
+  throw lastError ?? new Error(`gold-api: запрос не выполнен: ${url}`);
+}
