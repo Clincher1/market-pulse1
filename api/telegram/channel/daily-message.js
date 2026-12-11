@@ -39,11 +39,28 @@ function figureLines(now = new Date()) {
   return lines;
 }
 
+// Пост собирается из сборки сайта, а сборка отстаёт от коммита снимка на одну-две
+// минуты. Время выгрузки в тексте делает эту разницу видимой: читатель видит,
+// какой именно снимок опубликован, а не догадывается по датам наблюдений.
+function exportedLine() {
+  const raw = snapshot?.exportedAt;
+  if (typeof raw !== 'string') return null;
+  const exported = new Date(raw);
+  if (Number.isNaN(exported.getTime())) return null;
+  const formatted = new Intl.DateTimeFormat('ru-RU', {
+    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+    timeZone: 'Europe/Moscow',
+  }).format(exported);
+  return `Снимок выгружен: ${formatted} МСК`;
+}
+
 function postText(greeting, now = new Date()) {
   const figures = figureLines(now);
+  const exported = figures.length ? exportedLine() : null;
   return [
     greeting,
     ...(figures.length ? ['Ключевые значения из последнего снимка:', ...figures] : ['Актуальный снимок с ключевыми значениями пока недоступен.']),
+    ...(exported ? [exported] : []),
     SITE_URL,
     DISCLAIMER,
   ].join('\n');
