@@ -326,6 +326,7 @@ export function staticDocument(route) {
       <main id="main" tabindex="-1">
         <h1>${escape(page.title)}</h1>
         <p>${escape(descriptions[page.key])}</p>
+        ${route === '' ? `<p class="initial-document__access"><strong>Сайт открывается с территории России только через VPN.</strong> Адрес размещён на Vercel и из российских сетей не отвечает — это ограничение хостинга, а не сбой данных. Включите VPN, чтобы загрузились снимок, графики и учётные цены ЦБ.</p>` : ''}
         ${route === '' ? `${renderSnapshot()}${renderCbrMetals()}` : ''}
         ${route === 'about' ? renderMethodology() : ''}
         <section aria-labelledby="initial-sources">
