@@ -1442,6 +1442,37 @@
 /* Initial HTML only: React replaces this entire subtree on its first commit.
    Keep it readable with JS disabled or a failed module download. No hiding or
    user-agent detection: visitors and crawlers receive the same document. */
+.access-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  max-width: 62rem;
+  padding: var(--space-2);
+  border: 1px solid rgb(217 161 59 / 0.5);
+  border-radius: var(--radius);
+  background: rgb(217 161 59 / 0.09);
+  color: var(--ink);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+.access-notice p { margin: 0; }
+.access-notice strong { font-weight: 800; }
+.access-notice__icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 2px;
+  color: #8a5a12;
+}
+.initial-document__access {
+  margin-block: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid rgb(217 161 59 / 0.5);
+  border-radius: var(--radius);
+  background: rgb(217 161 59 / 0.09);
+  font-size: 0.85rem;
+}
+
 .initial-document {
   max-width: 76rem;
   margin-inline: auto;

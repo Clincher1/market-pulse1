@@ -10,6 +10,7 @@ import PAGE_TITLES from '@/lib/pageTitles.json';
 import MarketTicker from '@/components/MarketTicker';
 import StaticMarketSnapshot from '@/components/StaticMarketSnapshot';
 import CbrMetalsReference from '@/components/CbrMetalsReference';
+import AccessNotice from '@/components/AccessNotice';
 import TrustStrip from '@/components/TrustStrip';
 import HowWeKnow from '@/components/HowWeKnow';
 import PulseOrbit from '@/components/PulseOrbit';
@@ -103,6 +104,7 @@ function DashboardPage() {
 
   return (
     <>
+      <AccessNotice />
       <section id="dashboard" className="overview-hero overview-hero--compact dashboard-section-container mb-[var(--space-3)] scroll-mt-[var(--space-6)] lg:mb-[var(--space-3)]">
         <div className="overview-hero__backdrop" aria-hidden="true" />
         <div className="overview-hero__copy">
