@@ -47,8 +47,11 @@ test('квоты: ЕЦБ не спрашивают каждые 15 минут, T
   assert.equal(sourceSpec('ecb').minIntervalMinutes, 120);
   assert.equal(sourceSpec('ecb').dailyBudget, 24);
   assert.equal(sourceSpec('twelve'), null);
-  assert.equal(sourceSpec('gold-api').minIntervalMinutes, 5);
-  assert.equal(sourceSpec('gold-api').dailyBudget, 1200);
+  // Металлы — дневное наблюдение: пятнадцати минут хватает. 288 вызовов в
+  // сутки при трёх металлах, 384 — если XAU тоже идёт сюда (нет ключа
+  // GoldPrice.dev); бюджет 500 оставляет место повторам.
+  assert.equal(sourceSpec('gold-api').minIntervalMinutes, 15);
+  assert.equal(sourceSpec('gold-api').dailyBudget, 500);
   assert.deepEqual(sourceSpec('gold-api').assets, ['gold', 'silver', 'platinum', 'palladium']);
 });
 
@@ -243,13 +246,13 @@ test('расход в пределах квот называется число�
   );
   assert.equal(verdict.ok, true);
   assert.match(verdict.detail, /eia 4\/60/);
-  assert.match(verdict.detail, /gold-api 12\/1200/);
+  assert.match(verdict.detail, /gold-api 12\/500/);
 });
 
 test('перерасход квоты — отказ: это и есть путь в бан', () => {
-  const verdict = politenessVerdict([state('gold-api', { requests_today: 1292 })], NOW);
+  const verdict = politenessVerdict([state('gold-api', { requests_today: 592 })], NOW);
   assert.equal(verdict.ok, false);
-  assert.match(verdict.detail, /перерасход квоты: gold-api: 1292 из 1200/);
+  assert.match(verdict.detail, /перерасход квоты: gold-api: 592 из 500/);
 });
 
 test('источник вне реестра — отказ: у него нет ни квоты, ни паузы', () => {
