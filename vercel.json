@@ -3,7 +3,7 @@
   "crons": [
     {
       "path": "/api/telegram/channel/daily",
-      "schedule": "0 6 * * *"
+      "schedule": "10 6 * * *"
     }
   ],
   "functions": {
