@@ -97,9 +97,12 @@ export const PRICE_SOURCES: PriceSourceSpec[] = [
     tier: 'undocumented-api',
     assets: ['gold', 'silver', 'platinum', 'palladium'],
     endpoint: 'price/XAU, price/XAG, price/XPT, price/XPD',
-    // Four metals at a five-minute cadence need at most 1,152 calls/day.
-    dailyBudget: 1200,
-    minIntervalMinutes: 5,
+    // Три металла (XAU идёт из GoldPrice.dev) раз в 15 минут — 288 вызовов в
+    // сутки; без ключа GoldPrice.dev по тому же адресу идёт и XAU, тогда 384.
+    // Бюджет 500 оставляет запас на повторы. Пятиминутный опрос давал 864 и
+    // ничего не добавлял: наблюдение всё равно дневное.
+    dailyBudget: 500,
+    minIntervalMinutes: 15,
     pauseAfterFailures: 3,
     pauseMinutes: 30,
     onFailure: 'прежняя котировка остаётся со своей датой; чужое закрытие не подставляется',

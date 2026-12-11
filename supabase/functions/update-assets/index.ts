@@ -17,6 +17,7 @@ import {
 } from "../_shared/goldprice-dev.ts";
 import { closedHistory, previousClosedValue } from "../_shared/asset-history.ts";
 import { serveWithErrorReporting } from "../_shared/observability.ts";
+import { goldApiTargets } from "../_shared/gold-api-route.mjs";
 import { ASSET_CONTRACTS, contractFor } from "../_shared/data-contract.ts";
 import {
   effectiveSources,
@@ -61,7 +62,6 @@ import {
 //   и исправление в соседнем ряду не доезжало до сайта.
 
 const FALLBACK_SUPABASE_URL = "https://hekzplfftannlzwvgwwm.supabase.co";
-const GOLD_API_PROXY_URL = "https://market-pulse1-eta.vercel.app/api/gold-api";
 const USER_AGENT = "MarketPulseBot/0.4 (+https://market-pulse1-eta.vercel.app; public asset cache)";
 const COOLDOWN_MS = 15 * 60 * 1000;
 const SPARKLINE_POINTS = 30;
@@ -670,9 +670,23 @@ async function goldApiFetchJson(url: string, headers: Record<string, string> = {
   goldApiRequestQueue = new Promise<void>((resolve) => { release = resolve; });
   await previous;
   try {
-    const symbol = /\/price\/(XAG|XPT|XPD)$/.exec(new URL(url).pathname)?.[1];
-    const target = symbol ? `${GOLD_API_PROXY_URL}?symbol=${symbol}` : url;
-    return await fetchJson(target, headers);
+    // Прокси первым, прямой адрес источника вторым: 10.12.2026 прокси отвечал
+    // 502/404 при живом прямом доступе, и один отказ не должен стоить трёх
+    // котировок. Порядок адресов — в _shared/gold-api-route.mjs.
+    const { targets } = goldApiTargets(url);
+    let lastError: unknown = null;
+    for (const [index, target] of targets.entries()) {
+      try {
+        return await fetchJson(target, headers);
+      } catch (error) {
+        lastError = error;
+        if (index < targets.length - 1) {
+          const message = (error instanceof Error ? error.message : String(error)).slice(0, 160);
+          console.warn(`gold-api: ${target} не ответил (${message}); пробуем напрямую ${url}`);
+        }
+      }
+    }
+    throw lastError ?? new Error(`gold-api: запрос не выполнен: ${url}`);
   } finally {
     release();
   }
