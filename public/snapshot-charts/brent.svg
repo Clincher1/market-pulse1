@@ -1,36 +1,35 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 150" role="img" aria-labelledby="chart-title chart-desc">
   <title id="chart-title">Brent, спот (EIA): 101,36, наблюдение 08.12</title>
-  <desc id="chart-desc">Линейный график 19 фактических наблюдений за период 12.11 — 08.12. Подписаны шкалы значений и дат; последняя точка показывает 101,36.</desc>
+  <desc id="chart-desc">Линейный график 18 фактических наблюдений за период 13.11 — 08.12. Подписаны шкалы значений и дат; последняя точка показывает 101,36.</desc>
   <defs><linearGradient id="area-RBRTED" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#16C784" stop-opacity=".38"/><stop offset="100%" stop-color="#16C784" stop-opacity=".025"/></linearGradient></defs>
   <line x1="96" x2="402" y1="18.00" y2="18.00" stroke="#536174" stroke-width="1"/><text x="88" y="23.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">103,08</text>
   <line x1="96" x2="402" y1="68.00" y2="68.00" stroke="#536174" stroke-width="1"/><text x="88" y="73.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">96,51</text>
   <line x1="96" x2="402" y1="118.00" y2="118.00" stroke="#536174" stroke-width="1"/><text x="88" y="123.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">89,93</text>
   <line x1="96" x2="96" y1="18" y2="118" stroke="#64748B" stroke-width="1.5" />
   <line x1="96" x2="402" y1="118" y2="118" stroke="#64748B" stroke-width="1.5" />
-  <polygon points="96,118 96.00,76.25 113.00,78.15 130.00,95.40 147.00,95.10 164.00,95.55 181.00,78.15 198.00,96.47 215.00,108.32 232.00,103.76 249.00,71.00 266.00,55.57 283.00,42.12 300.00,48.05 317.00,54.51 334.00,27.68 351.00,45.08 368.00,65.07 385.00,78.00 402.00,31.10 402,118" fill="url(#area-RBRTED)" />
-  <polyline fill="none" stroke="#16C784" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="96.00,76.25 113.00,78.15 130.00,95.40 147.00,95.10 164.00,95.55 181.00,78.15 198.00,96.47 215.00,108.32 232.00,103.76 249.00,71.00 266.00,55.57 283.00,42.12 300.00,48.05 317.00,54.51 334.00,27.68 351.00,45.08 368.00,65.07 385.00,78.00 402.00,31.10" />
-  <circle cx="96.00" cy="76.25" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="113.00" cy="78.15" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="130.00" cy="95.40" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="147.00" cy="95.10" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="164.00" cy="95.55" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="181.00" cy="78.15" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="198.00" cy="96.47" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="215.00" cy="108.32" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="232.00" cy="103.76" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="249.00" cy="71.00" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="266.00" cy="55.57" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="283.00" cy="42.12" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="300.00" cy="48.05" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="317.00" cy="54.51" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="334.00" cy="27.68" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="351.00" cy="45.08" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="368.00" cy="65.07" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="385.00" cy="78.00" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <polygon points="96,118 96.00,78.15 114.00,95.40 132.00,95.10 150.00,95.55 168.00,78.15 186.00,96.47 204.00,108.32 222.00,103.76 240.00,71.00 258.00,55.57 276.00,42.12 294.00,48.05 312.00,54.51 330.00,27.68 348.00,45.08 366.00,65.07 384.00,78.00 402.00,31.10 402,118" fill="url(#area-RBRTED)" />
+  <polyline fill="none" stroke="#16C784" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="96.00,78.15 114.00,95.40 132.00,95.10 150.00,95.55 168.00,78.15 186.00,96.47 204.00,108.32 222.00,103.76 240.00,71.00 258.00,55.57 276.00,42.12 294.00,48.05 312.00,54.51 330.00,27.68 348.00,45.08 366.00,65.07 384.00,78.00 402.00,31.10" />
+  <circle cx="96.00" cy="78.15" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="114.00" cy="95.40" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="132.00" cy="95.10" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="150.00" cy="95.55" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="168.00" cy="78.15" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="186.00" cy="96.47" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="204.00" cy="108.32" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="222.00" cy="103.76" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="240.00" cy="71.00" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="258.00" cy="55.57" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="276.00" cy="42.12" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="294.00" cy="48.05" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="312.00" cy="54.51" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="330.00" cy="27.68" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="348.00" cy="45.08" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="366.00" cy="65.07" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="384.00" cy="78.00" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
   <circle cx="402.00" cy="31.10" r="8" fill="#16C784" fill-opacity=".18" />
   <circle cx="402.00" cy="31.10" r="4.5" fill="#16C784" stroke="#F0F6FC" stroke-width="2" />
   <text x="402" y="21.10" text-anchor="end" fill="#16C784" font-family="Arial, sans-serif" font-size="20" font-weight="700">101,36</text>
-  <text x="96" y="143" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">12.11</text>
+  <text x="96" y="143" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">13.11</text>
   <text x="402" y="143" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">08.12</text>
 </svg>
