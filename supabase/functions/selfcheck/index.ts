@@ -92,6 +92,16 @@ const TENSION_TOLERANCE = 2;
 
 const HEAL_TIMEOUT_MS = 25_000;
 
+// Сколько проверка ждёт нашу же функцию Vercel. Ждать надо ДОЛЬШЕ платформенного
+// лимита (`maxDuration: 30` в vercel.json у brief-image и russia-insights):
+// иначе «Signal timed out» означает не отказ функции, а наше собственное
+// «перестал ждать» раньше, чем платформа успела сказать своё слово. 12.12 в
+// 02:25 UTC так покраснели сразу две строки (brief_image и ru_insights), и
+// Linear получил два High-issue CLI-82/CLI-83, которые через час сами же
+// закрылись: функции были живы, медленным был первый ответ. 40 с — это 30 с
+// лимита плюс запас, за которым уже точно стоит ответ платформы, а не мы.
+const FUNCTION_CALL_TIMEOUT_MS = 40_000;
+
 // Which job is responsible for which red check. One retry, nothing more.
 // Проверки, которые нельзя вылечить повторным запуском, сюда не попадают:
 // heal() повторяет первую красную запись, и «неизлечимая» строка съедала бы
@@ -1157,7 +1167,7 @@ serveWithErrorReporting("selfcheck", async (req: Request) => {
     //     here — asked the same way the page asks.
     check('ru_insights', async () => {
       const started = Date.now();
-      const res = await fetch(`${SITE}/api/russia-insights`, { signal: AbortSignal.timeout(25000) });
+      const res = await fetch(`${SITE}/api/russia-insights`, { signal: AbortSignal.timeout(FUNCTION_CALL_TIMEOUT_MS) });
       if (!res.ok) {
         return { ok: false, detail: `HTTP ${res.status} за ${Date.now() - started} мс` };
       }
@@ -1217,6 +1227,8 @@ serveWithErrorReporting("selfcheck", async (req: Request) => {
     //     и дневные котировки нельзя мерить одной линейкой.
     check('ru_history_api', async () => {
       const started = Date.now();
+      // У russia-history свой maxDuration в vercel.json не задан: платформенный
+      // лимит неизвестен, поэтому здесь остаётся прежнее ожидание.
       const res = await fetch(`${SITE}/api/russia-history`, { signal: AbortSignal.timeout(25000) });
       if (!res.ok) return { ok: false, detail: `HTTP ${res.status} за ${Date.now() - started} мс` };
       const payload = (await res.json().catch(() => null)) as
@@ -1325,7 +1337,7 @@ serveWithErrorReporting("selfcheck", async (req: Request) => {
       // ?diag=1 меняет только ответ при ошибке: вместо голого 500 приходит
       // JSON со стадией и текстом ошибки рендерера. Так в отчёте видно, что
       // именно сломалось, а не просто «не собралась».
-      const res = await fetch(`${SITE}/api/brief-image?diag=1`, { signal: AbortSignal.timeout(25000) });
+      const res = await fetch(`${SITE}/api/brief-image?diag=1`, { signal: AbortSignal.timeout(FUNCTION_CALL_TIMEOUT_MS) });
       const type = res.headers.get('content-type') ?? '';
       if (type.includes('application/json')) {
         const payload = (await res.json().catch(() => null)) as
