@@ -40,17 +40,60 @@ const INSTRUMENTS = [
  */
 export const FRESHNESS_WARN_MINUTES = Object.freeze({ XAU: 60, XAG: 60, XPT: 60, XPD: 60 });
 
-/** Пункты, чьё наблюдение старше порога: `[{ ticker, ageMinutes }]`. */
+/** Торговая сессия металлов, UTC: торги идут с воскресенья 23:00 до пятницы 22:00. */
+function metalsSessionOpen(ms) {
+  const moment = new Date(ms);
+  const day = moment.getUTCDay();
+  const hour = moment.getUTCHours();
+  if (day >= 1 && day <= 4) return true; // понедельник–четверг, круглосуточно
+  if (day === 5) return hour < 22; // пятница до закрытия Нью-Йорка
+  if (day === 0) return hour >= 23; // воскресенье с вечернего открытия
+  return false; // суббота
+}
+
+/**
+ * Минуты, когда рынок металлов был открыт, в интервале `[from, to)`.
+ *
+ * В выходные котировка не обязана меняться, и «отставание» в субботу — это
+ * закрытый рынок, а не дефект источника. 12.12.2026 без этого учёта пульс
+ * писал бы про XAU «отстаёт 8 ч 52 мин» каждые полчаса до вечера воскресенья,
+ * и настоящее отставание в понедельник утонуло бы в этом шуме.
+ *
+ * Считаем не дольше двух недель: дальше счёт всё равно упирается в порог.
+ */
+export function metalsOpenMinutes(fromMs, toMs) {
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs) return 0;
+  const limit = Math.min(toMs, fromMs + 14 * 24 * 60 * 60000);
+  let minutes = 0;
+  let cursor = fromMs;
+  while (cursor < limit) {
+    const hourStart = Math.floor(cursor / 3600000) * 3600000;
+    const sliceEnd = Math.min(hourStart + 3600000, limit);
+    if (metalsSessionOpen(hourStart)) minutes += (sliceEnd - cursor) / 60000;
+    cursor = sliceEnd;
+  }
+  return Math.round(minutes);
+}
+
+/**
+ * Пункты, чьё наблюдение старше порога: `[{ ticker, ageMinutes }]`.
+ *
+ * Для металлов возраст считается по времени открытой сессии: в сообщении
+ * остаётся настоящий возраст наблюдения, меняется только решение «пора
+ * предупреждать».
+ */
 export function staleSnapshotItems(snapshot, now = new Date()) {
   const reference = now instanceof Date ? now.getTime() : Date.parse(String(now));
   if (!Number.isFinite(reference)) return [];
   return (Array.isArray(snapshot?.items) ? snapshot.items : [])
     .map(item => {
-      const limit = FRESHNESS_WARN_MINUTES[String(item?.ticker ?? '')];
+      const ticker = String(item?.ticker ?? '');
+      const limit = FRESHNESS_WARN_MINUTES[ticker];
       const at = Date.parse(String(item?.observedAt ?? ''));
       if (!limit || !Number.isFinite(at)) return null;
       const ageMinutes = Math.round((reference - at) / 60000);
-      return ageMinutes > limit ? { ticker: String(item.ticker), ageMinutes } : null;
+      const sessionMinutes = metalsOpenMinutes(at, reference);
+      return sessionMinutes > limit ? { ticker, ageMinutes, sessionMinutes } : null;
     })
     .filter(Boolean);
 }

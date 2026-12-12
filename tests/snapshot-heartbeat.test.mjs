@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createSnapshotHeartbeatReport, freshnessWarning, formatSnapshotHeartbeat, isCatchUpRun, runSnapshotWithHeartbeat, sendSnapshotHeartbeat, snapshotChartTickers, snapshotHeartbeatTickers, staleSnapshotItems } from '../scripts/snapshot-heartbeat.mjs';
+import { createSnapshotHeartbeatReport, freshnessWarning, formatSnapshotHeartbeat, isCatchUpRun, metalsOpenMinutes, runSnapshotWithHeartbeat, sendSnapshotHeartbeat, snapshotChartTickers, snapshotHeartbeatTickers, staleSnapshotItems } from '../scripts/snapshot-heartbeat.mjs';
 
 // Снимок с 09.12.2026 — пять пунктов: спот Brent U.S. EIA и четыре металла.
 const snapshot = {
@@ -137,8 +137,8 @@ test('свежесть: отставшие металлы называются �
     { ticker: 'XPD', observedAt: '2026-12-10T09:59:00.000Z' },
   ];
   assert.deepEqual(staleSnapshotItems({ items }, now), [
-    { ticker: 'XAG', ageMinutes: 185 },
-    { ticker: 'XPT', ageMinutes: 185 },
+    { ticker: 'XAG', ageMinutes: 185, sessionMinutes: 185 },
+    { ticker: 'XPT', ageMinutes: 185, sessionMinutes: 185 },
   ]);
   assert.equal(freshnessWarning({ items }, now), '⚠️ Наблюдения отстают: XAG 3 ч 5 мин, XPT 3 ч 5 мин');
 
@@ -170,4 +170,57 @@ test('сообщение об успехе добавляет строку о с
     formatSnapshotHeartbeat(freshReport, { timestamp: now }),
     '✅ Snapshot OK — 13:00 MSK. Instruments: 5/5. Took 7s.',
   );
+});
+
+test('Выходные: закрытый рынок металлов — не отставание источника', () => {
+  // 12.12.2026 — суббота: золото закрылось в пятницу вечером, серебро
+  // обновилось утром, Brent EIA живёт по недельному календарю.
+  const items = [
+    { ticker: 'XAU', observedAt: '2026-12-11T22:08:00Z' },
+    { ticker: 'XAG', observedAt: '2026-12-12T06:54:00Z' },
+    { ticker: 'RBRTE.D', observedAt: '2026-12-08' },
+  ];
+  assert.equal(freshnessWarning({ items }, new Date('2026-12-12T07:13:00Z')), '',
+    'в субботу предупреждения нет');
+  // Воскресенье, рынок ещё закрыт — тоже нет.
+  assert.equal(freshnessWarning({ items }, new Date('2026-12-13T12:00:00Z')), '');
+  // Понедельник 00:30 UTC: рынок открыт с воскресенья 23:00, то есть 90 минут.
+  assert.match(freshnessWarning({ items }, new Date('2026-12-14T00:30:00Z')), /XAU/);
+});
+
+test('Сессия металлов: 30 минут после открытия — не отставание, 61-я — уже да', () => {
+  const items = [{ ticker: 'XAU', observedAt: '2026-12-11T22:08:00Z' }];
+  assert.equal(staleSnapshotItems({ items }, new Date('2026-12-13T23:30:00Z')).length, 0);
+  assert.equal(staleSnapshotItems({ items }, new Date('2026-12-14T00:00:00Z')).length, 0, 'ровно 60 открытых минут — порог не превышен');
+  const stale = staleSnapshotItems({ items }, new Date('2026-12-14T00:01:00Z'));
+  assert.equal(stale.length, 1);
+  // В сообщении остаётся настоящий возраст наблюдения, а не открытые минуты.
+  assert.equal(stale[0].ageMinutes, 2993, 'пятница 22:08 → понедельник 00:01 по часам');
+  assert.equal(stale[0].sessionMinutes, 61);
+});
+
+test('В рабочий день отставание считается как раньше, без скидок', () => {
+  const items = [{ ticker: 'XAU', observedAt: '2026-12-10T06:55:00Z' }];
+  const stale = staleSnapshotItems({ items }, new Date('2026-12-10T10:00:00Z'));
+  assert.equal(stale.length, 1);
+  assert.equal(stale[0].ageMinutes, 185);
+  assert.equal(stale[0].sessionMinutes, 185);
+});
+
+test('Открытые минуты считаются по недельному расписанию металлов', () => {
+  const minute = 60 * 1000;
+  const at = iso => Date.parse(iso);
+  // Пятница 21:30 → 22:30 UTC: открыто 30 минут из 60.
+  assert.equal(metalsOpenMinutes(at('2026-12-11T21:30:00Z'), at('2026-12-11T22:30:00Z')), 30);
+  // Вся суббота закрыта.
+  assert.equal(metalsOpenMinutes(at('2026-12-12T00:00:00Z'), at('2026-12-12T23:00:00Z')), 0);
+  // Воскресенье 22:30 → 23:30: открыто 30 минут.
+  assert.equal(metalsOpenMinutes(at('2026-12-13T22:30:00Z'), at('2026-12-13T23:30:00Z')), 30);
+  // Понедельник целиком открыт.
+  assert.equal(metalsOpenMinutes(at('2026-12-14T00:00:00Z'), at('2026-12-14T06:00:00Z')), 360);
+  // Пустой и обратный интервал — ноль, без исключений.
+  assert.equal(metalsOpenMinutes(at('2026-12-14T00:00:00Z'), at('2026-12-14T00:00:00Z')), 0);
+  assert.equal(metalsOpenMinutes(at('2026-12-14T06:00:00Z'), at('2026-12-14T00:00:00Z')), 0);
+  assert.equal(metalsOpenMinutes(Number.NaN, at('2026-12-14T00:00:00Z')), 0);
+  assert.equal(minute, 60000);
 });
