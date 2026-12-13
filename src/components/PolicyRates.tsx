@@ -115,7 +115,13 @@ export default function PolicyRates() {
                     {formatPolicyChange(rate.changePp)}
                   </td>
                   <td className="whitespace-nowrap font-mono text-text-secondary">
-                    {formatDay(rate.effectiveDate)}
+                    {rate.effectiveDateExact ? (
+                      formatDay(rate.effectiveDate)
+                    ) : (
+                      <span title="Ставка держится дольше, чем BIS отдал по запросу: точная дата решения неизвестна.">
+                        не позднее {formatDay(rate.effectiveDate)}
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}

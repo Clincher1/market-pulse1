@@ -140,3 +140,33 @@ test('BIS: ответ без ряда и ответ без чисел — раз
 test('BIS: подпись источника — обязательная строка, а не украшение', () => {
   assert.equal(BIS_ATTRIBUTION, 'Source: BIS');
 });
+
+test('BIS: дата вступления в силу — не первая точка окна, если решение было раньше', () => {
+  // Живой случай 13.12.2026: у Китая и Швейцарии ставка держится дольше
+  // запрошенного окна, и начало постоянного ряда совпадает с первым днём окна.
+  // Печатать этот день как дату решения нельзя — только «не позднее».
+  const windowStart = summarisePolicyRate(
+    [
+      { date: '2025-11-08', value: 3 },
+      { date: '2026-12-08', value: 3 },
+    ],
+    { today: '2026-12-13' },
+  );
+  assert.equal(windowStart.ratePct, 3);
+  assert.equal(windowStart.effectiveDate, '2025-11-08');
+  assert.equal(windowStart.effectiveDateExact, false);
+  assert.equal(windowStart.changePp, null);
+
+  // А когда изменение попало внутрь окна, дата настоящая.
+  const inside = summarisePolicyRate(
+    [
+      { date: '2026-09-01', value: 3.5 },
+      { date: '2026-09-17', value: 3.875 },
+      { date: '2026-12-08', value: 3.875 },
+    ],
+    { today: '2026-12-13' },
+  );
+  assert.equal(inside.effectiveDate, '2026-09-17');
+  assert.equal(inside.effectiveDateExact, true);
+  assert.equal(inside.changePp, 0.375);
+});

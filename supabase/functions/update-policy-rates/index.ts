@@ -27,8 +27,14 @@ import {
 
 const SUPABASE_URL = "https://hekzplfftannlzwvgwwm.supabase.co";
 const USER_AGENT = "MarketPulseBot/0.4 (+https://market-pulse1-eta.vercel.app; BIS WS_CBPOL)";
-/** Окно запроса: ставки меняются редко, года с запасом хватает на «предыдущую». */
-const LOOKBACK_DAYS = 400;
+/**
+ * Окно запроса — пять лет. Ставки меняются редко: у Китая и Швейцарии
+ * последнее решение было за пределами года, и при коротком окне первая точка
+ * ряда выдавалась за дату решения. Пять лет покрывают даже такие паузы, а
+ * лишние наблюдения стоят дёшево: строки истории дедуплицируются по
+ * `snapshot_key`.
+ */
+const LOOKBACK_DAYS = 1825;
 /** Не чаще раза в 5 часов: BIS выпускает день раз в сутки, чаще — трата без пользы. */
 const COOLDOWN_HOURS = 5;
 const SOURCE_LABEL = "BIS · WS_CBPOL";
@@ -98,6 +104,7 @@ interface CacheRow {
   instrument: string;
   rate_pct: number;
   effective_date: string;
+  effective_date_exact: boolean;
   observed_date: string;
   previous_rate_pct: number | null;
   change_pp: number | null;
@@ -173,6 +180,7 @@ serveWithErrorReporting("update-policy-rates", async (request) => {
         instrument: meta.instrument,
         rate_pct: summary.ratePct,
         effective_date: summary.effectiveDate,
+        effective_date_exact: summary.effectiveDateExact,
         observed_date: summary.observedDate,
         previous_rate_pct: summary.previousRatePct,
         change_pp: summary.changePp,
@@ -221,6 +229,7 @@ serveWithErrorReporting("update-policy-rates", async (request) => {
         area: row.area_code,
         rate_pct: row.rate_pct,
         effective_date: row.effective_date,
+        effective_date_exact: row.effective_date_exact,
         change_pp: row.change_pp,
       })),
       history_rows: historyRows.length,
