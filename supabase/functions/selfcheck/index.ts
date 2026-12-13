@@ -88,6 +88,18 @@ const ASSET_HISTORY_MAX_AGE_DAYS = 7;
 // а расписание. Десять суток совпадают с допуском контракта ряда
 // (`maxAsOfAgeMinutes` в _shared/data-contract.ts).
 const ASSET_HISTORY_MAX_AGE_DAYS_BY_ASSET: Record<string, number> = { 'brent-spot-eia': 10 };
+
+/**
+ * Ключ реестра инструментов для ключа плитки. Совпадают они не всегда: на
+ * экране валютная пара называется «usd-eur», «eur-jpy», «eur-gbp», а в реестре
+ * — «eurusd», «eurjpy», «eurgbp» (так валюту называет источник). Остальные
+ * ряды совпадают буквально.
+ */
+const REGISTRY_KEY_BY_ASSET: Record<string, string> = {
+  'usd-eur': 'eurusd',
+  'eur-jpy': 'eurjpy',
+  'eur-gbp': 'eurgbp',
+};
 const MIN_SAMPLE = 20;
 const TENSION_TOLERANCE = 2;
 
@@ -979,9 +991,10 @@ serveWithErrorReporting("selfcheck", async (req: Request) => {
       const okParts: string[] = [];
       for (const contract of ASSET_CONTRACTS) {
         // Ключ реестра и ключ плитки пишутся по-разному: ряд «usd-eur» на
-        // экране — это «eurusd» в реестре (так валюта называется у источника).
-        // Без этой перестановки проверка искала бы «usdeur» и молчала бы.
-        const key = contract.id === 'usd-eur' ? 'eurusd' : contract.id.toLowerCase();
+        // экране — это «eurusd» в реестре (так валюта называется у источника),
+        // «eur-jpy» — «eurjpy». Таблица явная, а не «убрать дефис»: правило
+        // «дефис вон» на следующем ряду тихо ошиблось бы.
+        const key = REGISTRY_KEY_BY_ASSET[contract.id] ?? contract.id.toLowerCase();
         const rowsOfKey = rows.filter((row) => String(row.asset_key ?? '').toLowerCase() === key);
         const enabled = rowsOfKey.filter((row) => row.enabled === true);
         const primaries = enabled.filter((row) => row.is_primary === true);
