@@ -33,6 +33,9 @@ import {
  */
 const SATURATION_CAPS: Record<string, number> = {
   "usd-eur": 0.8,
+  // Валютные пары ЕЦБ: дневное изменение порядка десятых процента.
+  "eur-jpy": 1.2,
+  "eur-gbp": 0.8,
   gold: 2.5,
   silver: 4,
   platinum: 3,
@@ -250,6 +253,18 @@ const ASSET_SOURCE_META: Record<string, AssetSourceMeta> = {
     series: "Референсный курс EUR (пересчёт в USD/EUR)",
     url: "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
     note: "Дневные референсные курсы ЕЦБ.",
+  },
+  "eur-jpy": {
+    provider: "Европейский центральный банк",
+    series: "EUR/JPY — справочный курс ЕЦБ, JPY за 1 EUR",
+    url: "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
+    note: "Официальный справочный курс ЕЦБ на дату, без пересчёта: ЕЦБ публикует единицы валюты за 1 EUR. В выходные и праздники TARGET дата наблюдения отстаёт до трёх суток.",
+  },
+  "eur-gbp": {
+    provider: "Европейский центральный банк",
+    series: "EUR/GBP — справочный курс ЕЦБ, GBP за 1 EUR",
+    url: "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
+    note: "Официальный справочный курс ЕЦБ на дату: то же значение, что ЕЦБ публикует как GBP/EUR, но записанное как цена евро в фунтах. Не биржевая котировка.",
   },
   "brent-spot-eia": {
     provider: "U.S. Energy Information Administration",

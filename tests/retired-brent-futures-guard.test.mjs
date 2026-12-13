@@ -159,7 +159,9 @@ test('спот EIA — единственный Brent на каждой пове
   assert.equal(heatmap.includes('brent-stale-status'), false);
 
   const order = await read('src/data/liveAssets.ts');
-  assert.match(order, /'usd-eur', 'brent-spot-eia', 'gold'/);
+  // С 13.12.2026 между USD/EUR и Brent стоят валютные пары ЕЦБ (слоты 38–39):
+  // проверка требует, чтобы Brent шёл рядом с валютами, а не вместо них.
+  assert.match(order, /'usd-eur', 'eur-jpy', 'eur-gbp', 'brent-spot-eia', 'gold'/);
   const placeholders = await read('src/data/marketTypes.ts');
   assert.match(placeholders, /RETIRED_ASSET_IDS: readonly string\[\] = \['sp500', 'brent'\]/);
   assert.equal(/id: 'brent', name:/.test(placeholders), false, 'заготовка плитки фьючерса удалена');

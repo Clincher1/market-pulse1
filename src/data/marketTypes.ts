@@ -91,6 +91,10 @@ export const RETIRED_ASSET_IDS: readonly string[] = ['sp500', 'brent'];
  */
 export const assetPlaceholders: AssetData[] = [
   { id: 'usd-eur', name: 'USD/EUR', price: '—', change: 0, sparkline: [] },
+  // Валютные пары ЕЦБ (слоты 38–39): до первой публикации плитки стоят с
+  // прочерком, как и остальные, — числа в заготовке нет.
+  { id: 'eur-jpy', name: 'EUR/JPY', price: '—', change: 0, sparkline: [] },
+  { id: 'eur-gbp', name: 'EUR/GBP', price: '—', change: 0, sparkline: [] },
   { id: 'brent-spot-eia', name: 'Brent, спот (EIA)', price: '—', change: 0, sparkline: [] },
   { id: 'gold', name: 'Gold', price: '—', change: 0, sparkline: [] },
   { id: 'silver', name: 'Silver', price: '—', change: 0, sparkline: [] },

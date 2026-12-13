@@ -3,7 +3,8 @@ import { AssetData, RETIRED_ASSET_IDS } from './marketTypes';
 import { supabase } from '@/lib/supabase';
 
 // Brent на сайте — только спот U.S. EIA (слот 37); фьючерс BZ=F (слот 1) выбыл 12.2026.
-const ASSET_ORDER = ['usd-eur', 'brent-spot-eia', 'gold', 'silver', 'platinum', 'palladium', 'btc'];
+// Валюты ЕЦБ идут подряд: USD/EUR (слот 5), EUR/JPY (слот 38), EUR/GBP (слот 39).
+const ASSET_ORDER = ['usd-eur', 'eur-jpy', 'eur-gbp', 'brent-spot-eia', 'gold', 'silver', 'platinum', 'palladium', 'btc'];
 
 /**
  * Загружает активы из кэша Supabase (таблица cached_assets).
