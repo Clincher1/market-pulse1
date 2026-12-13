@@ -15,7 +15,10 @@ const PUBLIC_SERIES: Record<string, string> = {
   'usd-eur': 'eurusd_ecb_daily',
   'eur-jpy': 'eurjpy_ecb_daily',
   'eur-gbp': 'eurgbp_ecb_daily',
-  'brent-spot-eia': 'eia_brent_rbrte_d', btc: 'btc_kraken_xbtusd_daily',
+  'brent-spot-eia': 'eia_brent_rbrte_d',
+  'wti-cushing-eia': 'eia_wti_rwtc_d',
+  'henry-hub-eia': 'eia_henry_hub_rngwhhd_d',
+  btc: 'btc_kraken_xbtusd_daily',
   gold: 'gold_api_xau_observed_daily',
 };
 export function canExportChart(input: ChartCsvInput): boolean {

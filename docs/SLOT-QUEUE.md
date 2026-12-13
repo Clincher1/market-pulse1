@@ -112,6 +112,8 @@ git log --oneline --grep="Слот 4:"
 | 37 | `price.brent-spot-eia` | готов | дневной спот Brent RBRTE.D от U.S. EIA (public domain, атрибуция); единственный Brent на сайте с 12.2026, ряд ведётся писателем, публикуется в статическом снимке; замены нет и выбора нет — другой источник отдавал бы другой инструмент |
 | 38 | `price.eur-jpy` | готов | 13.12.2026: справочный курс ЕЦБ EUR/JPY из eurofxref (unit `jpy_per_eur`, ряд `eurjpy_ecb_daily`); плитка — слот 38, история пишется `update-prices-v2-shadow`, выбор не нужен: второй адрес того же файла ничего не добавит |
 | 39 | `price.eur-gbp` | готов | 13.12.2026: справочный курс ЕЦБ EUR/GBP (unit `gbp_per_eur`, ряд `eurgbp_ecb_daily`); значения пишутся как публикует ЕЦБ, без пересчёта; выбора нет по той же причине |
+| 40 | `price.wti-cushing-eia` | готов | 13.12.2026: дневной спот WTI Cushing (RWTC.D) от U.S. EIA, unit `usd_per_barrel`, ряд `eia_wti_rwtc_d`; не фьючерс NYMEX CL и не Brent — отдельный ключ, отдельная история |
+| 41 | `price.henry-hub-eia` | готов | 13.12.2026: дневной спот Henry Hub (RNGWHHD.D) от U.S. EIA, unit `usd_per_mmbtu`, ряд `eia_henry_hub_rngwhhd_d`; единица газа, не баррель нефти, публикация пачкой раз в неделю |
 <!-- SLOT-QUEUE:END -->
 
 ## 5. Порядок работы
