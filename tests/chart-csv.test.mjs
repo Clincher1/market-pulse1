@@ -47,9 +47,10 @@ test('CSV quotes delimiters/newlines and guards spreadsheet formulas in provider
   assert.ok(csv.text.includes('"symbol;""quoted""\nnext"'));
 });
 test('gold export identifies own UTC observations, never official closes', () => {
-  const csv = buildChartCsv({ ...input, assetId: 'gold', assetName: 'Золото', history: { ...history, assetId: 'gold', instrumentId: 'gold_api_xau_observed_daily', provider: 'gold-api.com · наши наблюдения UTC', providerSymbol: 'XAU' } });
+  const csv = buildChartCsv({ ...input, assetId: 'gold', assetName: 'Золото', sourceUrl: 'https://gold-api.com', history: { ...history, assetId: 'gold', instrumentId: 'gold_api_xau_observed_daily', provider: 'gold-api.com · наши наблюдения UTC', providerSymbol: 'XAU' } });
   assert.match(csv.text, /не официальный close/);
   assert.match(csv.text, /тройскую унцию/);
+  assert.equal(buildChartCsv({ ...input, assetId: 'gold', assetName: 'Золото', sourceUrl: 'https://goldprice.dev/', history: { ...history, assetId: 'gold', instrumentId: 'gold_api_xau_observed_daily', provider: 'GoldPrice.dev' } }), null);
 });
 let root, dom;
 const originalCreateUrl = URL.createObjectURL;

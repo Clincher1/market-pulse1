@@ -26,8 +26,24 @@ test('gold displays a live quote with empty history, no fake 0%, and an accumula
   assert.ok(tile);assert.match(tile.textContent,/3[\s\u00a0\u202f]?500/);
   assert.doesNotMatch(tile.textContent,/0,00|нет свежей цены/);
   await act(async()=>{tile.click();});
-  assert.match(document.body.textContent,/История gold-api.com накапливается/);
-  assert.match(document.body.textContent,/не официальный close/);
+  assert.match(document.body.textContent,/История по указанному источнику пока недоступна/);
+  assert.doesNotMatch(document.body.textContent,/Источник: gold-api.com/);
   assert.doesNotMatch(document.body.textContent,/Twelve Data/);
  }finally{await act(async()=>root.unmount());dom.window.close();delete globalThis.window;delete globalThis.document;}
+});
+test('GoldPrice.dev graph uses its own label and cannot export restricted points as gold-api.com', async () => {
+ const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://example.test' });
+ globalThis.window = dom.window; globalThis.document = dom.window.document; globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+ dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+ const root = createRoot(document.getElementById('root'));
+ try {
+  await act(async () => root.render(React.createElement(Component, { assets: [{ id: 'gold', name: 'Gold', price: '$3,500.0', change: 1, sparkline: [3400, 3450], sparkDates: ['2025-12-01', '2025-12-02'], asOf: '2025-12-03T12:00:00Z', sourceLabel: 'GoldPrice.dev · XAU/USD spot' }], loading: false, fallbackAssetIds: [] })));
+  const tile = [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-expanded') === 'false' && b.textContent.includes('Gold'));
+  await act(async () => tile.click());
+  const panel = document.getElementById('asset-panel');
+  assert.match(panel.textContent, /GoldPrice\.dev/);
+  assert.doesNotMatch(panel.textContent, /gold-api\.com · наши наблюдения UTC/);
+  const download = [...panel.querySelectorAll('button')].find(b => b.textContent.includes('Скачать точки графика'));
+  assert.ok(download?.disabled, 'GoldPrice.dev CSV должен быть недоступен');
+ } finally { await act(async () => root.unmount()); dom.window.close(); delete globalThis.window; delete globalThis.document; }
 });
