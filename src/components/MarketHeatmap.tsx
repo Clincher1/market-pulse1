@@ -14,6 +14,7 @@ import FreshnessDot from "./FreshnessDot";
 import { formatCapPercent, formatPercent } from "@/lib/percent";
 import { formatPriceText } from "@/lib/price";
 import { AssetData } from "@/data/marketTypes";
+import { goldHistoryFromCache } from "@/lib/goldHistory";
 import ExpandHint from "./ExpandHint";
 import CopyQuoteButton from './CopyQuoteButton';
 import DownloadChartCsvButton from './DownloadChartCsvButton';
@@ -333,7 +334,11 @@ const GOLDPRICE_META = {
 
 /** Фактический источник карточки: подпись из кэша важнее статичного списка. */
 function sourceMetaFor(assetId: string, providerLabel: string) {
-  if (assetId === "gold" && providerLabel.includes("GoldPrice.dev")) return GOLDPRICE_META;
+  if (assetId === "gold") {
+    const label = providerLabel.toLowerCase();
+    if (label.includes("goldprice.dev")) return GOLDPRICE_META;
+    if (!label.includes("gold-api.com")) return undefined;
+  }
   return ASSET_SOURCE_META[assetId as keyof typeof ASSET_SOURCE_META];
 }
 
@@ -1041,13 +1046,10 @@ function AssetPanel({
     let cancelled = false;
     setHistoryRangeDays(90);
     setHistoryState({ assetId: asset.id, status: "loading", history: null });
-    // Gold uses exactly the tile's new-source cache; never a second, divergent history.
-    const goldPoints = (asset.sparkDates ?? []).map((date, index) => ({ date, value: asset.sparkline[index] }));
+    // Keep the tile's series and its actual provider together; unknown source
+    // metadata fails closed instead of allowing an incorrectly labelled export.
     const request = asset.id === 'gold'
-      ? Promise.resolve(goldPoints.length >= 2 ? {
-          assetId: asset.id, instrumentId: 'gold_api_xau_observed_daily', provider: 'gold-api.com · наши наблюдения UTC',
-          providerSymbol: 'XAU', points: goldPoints, unfinishedDayExcluded: true,
-        } : null)
+      ? Promise.resolve(goldHistoryFromCache(asset))
       : fetchAssetPriceHistory(asset.id);
     request.then((history) => {
       if (cancelled) return;
@@ -1060,7 +1062,7 @@ function AssetPanel({
     return () => {
       cancelled = true;
     };
-  }, [asset.id, asset.sparkDates, asset.sparkline]);
+  }, [asset.id, asset.sourceLabel, asset.sparkDates, asset.sparkline]);
 
   const history =
     historyState.assetId === asset.id && historyState.status === "ready"
@@ -1281,7 +1283,7 @@ function AssetPanel({
             )}
           </div>
         ) : asset.id === 'gold' ? (
-          <p className="text-sm text-text-secondary">История gold-api.com накапливается с момента перехода. Для линии нужны два завершённых UTC-дня; прошлые значения не подставляются.</p>
+          <p className="text-sm text-text-secondary">История по указанному источнику пока недоступна или недостаточна: для линии нужны два датированных наблюдения. Чужие значения не подставляются.</p>
         ) : (
           <AssetChart
             values={points}

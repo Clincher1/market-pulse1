@@ -27,6 +27,8 @@ export function canExportChart(input: ChartCsvInput): boolean {
   try {
     const url = new URL(input.sourceUrl);
     if (url.protocol !== 'https:' || url.username || url.password) return false;
+    // Do not export a restricted GoldPrice.dev series under the gold-api ID.
+    if (assetId === 'gold' && (url.hostname !== 'gold-api.com' && url.hostname !== 'api.gold-api.com' || !history.provider.toLowerCase().startsWith('gold-api.com'))) return false;
   } catch { return false; }
   const original = new Map(history.points.map(point => [point.date, point.value]));
   if (original.size !== history.points.length) return false;
