@@ -35,7 +35,7 @@ export default function CbrMetalsReference() {
           не прошло. Проверяйте первоисточник.</p>
         : null}
     </div>
-    <div className="cbr-metals__table" role="region" aria-label="Учётные цены Банка России">
+    <div className="cbr-metals__table" role="region" aria-label="Учётные цены Банка России" tabIndex={0}>
           <table>
             <caption>Учётные цены на аффинированные драгоценные металлы, {document.unit}</caption>
             <thead><tr>
