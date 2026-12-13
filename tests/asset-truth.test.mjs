@@ -353,3 +353,33 @@ test('металл без дат ряда не сверяется и не выд
   assert.match(undated.reason, /дат/);
   assert.equal(undated.priceMismatch, undefined);
 });
+
+// --- Валютные пары ЕЦБ и энергия EIA: строки cached_assets с прода 13.12.2026 --
+
+const newRows = [
+  // Курс ЕЦБ на дату и спот EIA: цена — последняя точка ряда, процент — к
+  // предыдущей точке того же ряда (база «ряд», а не кавычка).
+  { id: 'eur-jpy', price: '174.42', change: -0.32, sparkline: [173.9, 174.25, 175.38, 174.98, 174.42], spark_dates: ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'], as_of: '2026-12-11 00:00:00+00' },
+  { id: 'eur-gbp', price: '0.8351', change: 0.1043, sparkline: [0.8349, 0.8339, 0.83418, 0.83505], spark_dates: ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'], as_of: '2026-12-11 00:00:00+00' },
+  { id: 'wti-cushing-eia', price: '$84.21', change: 0.7538, sparkline: [83.2, 83.58, 84.21], spark_dates: ['2026-12-04', '2026-12-07', '2026-12-08'], as_of: '2026-12-08 00:00:00+00' },
+  { id: 'henry-hub-eia', price: '$3.090', change: 21.6535, sparkline: [3.1, 2.84, 2.54, 3.09], spark_dates: ['2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08'], as_of: '2026-12-08 00:00:00+00' },
+];
+
+test('валютные пары ЕЦБ и энергия EIA сверяются, а не пропускаются как «неизвестный контракт»', () => {
+  // До этой правки selfcheck честно писал «база не проверена» для четырёх
+  // живых рядов: числа на плитках верные, но ни одно не сверялось.
+  for (const row of newRows) {
+    const verdict = checkChangeAgainstSeries(row);
+    assert.equal(verdict.checked, true, `${row.id} не проверяется`);
+    assert.equal(verdict.basis, 'series', `${row.id}: база должна быть рядом, не кавычкой`);
+    assert.equal(verdict.ok, true, `${row.id}: ${verdict.expected} против ${verdict.stored}`);
+  }
+});
+
+test('неверное изменение валюты и энергии краснеет', () => {
+  for (const row of newRows) {
+    const broken = checkChangeAgainstSeries({ ...row, change: 0 });
+    assert.equal(broken.checked, true);
+    assert.equal(broken.ok, false, `${row.id}: ноль прошёл как верное изменение`);
+  }
+});

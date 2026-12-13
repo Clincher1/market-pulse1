@@ -452,8 +452,14 @@ test('сторож: selfcheck сверяет первичный ряд реес�
   const source = await readFile(new URL('../supabase/functions/selfcheck/index.ts', import.meta.url), 'utf8');
   assert.match(source, /check\('asset_series_identity'/);
   assert.match(source, /historyInstrumentId/);
-  // Ключ реестра «eurusd» и ключ плитки «usd-eur» — не одно и то же слово.
-  assert.match(source, /contract\.id === 'usd-eur' \? 'eurusd'/);
+  // Ключ реестра «eurusd» и ключ плитки «usd-eur» — не одно и то же слово,
+  // как и «eurjpy» / «eur-jpy». Соответствие задаётся таблицей, а не
+  // случайным совпадением имён.
+  assert.match(source, /const REGISTRY_KEY_BY_ASSET: Record<string, string> = \{/);
+  for (const [assetId, registryKey] of [['usd-eur', 'eurusd'], ['eur-jpy', 'eurjpy'], ['eur-gbp', 'eurgbp']]) {
+    assert.ok(source.includes(`'${assetId}': '${registryKey}'`), `${assetId}: нет ключа реестра ${registryKey}`);
+  }
+  assert.match(source, /REGISTRY_KEY_BY_ASSET\[contract\.id\]/);
 });
 
 // --- Надёжность лент (11.11.2026) ------------------------------------------
