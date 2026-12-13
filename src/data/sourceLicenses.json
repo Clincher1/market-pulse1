@@ -203,8 +203,8 @@
     {
       "id": "bis",
       "publisher": "Bank for International Settlements (BIS)",
-      "usage": "candidate",
-      "takes": "Кандидат: ключевые ставки центральных банков, эффективные курсы. Сейчас не используется.",
+      "usage": "primary",
+      "takes": "Ключевые ставки центробанков: BIS WS_CBPOL, дневной ряд. Показываются шесть экономик (США, еврозона, Великобритания, Япония, Китай, Швейцария) в блоке «Денежная политика»: ставка, дата вступления в силу, изменение в п.п. Ключевая ставка Банка России здесь не берётся — она у ЦБ напрямую, в блоке «Россия».",
       "status": "pass",
       "basis": "public-text",
       "termsUrl": "https://data.bis.org/help/legal",
@@ -213,7 +213,7 @@
       "checkedHow": "Страница «Terms of permitted use of BIS statistics» прочитана напрямую.",
       "quote": "The use of the statistics is unrestricted, provided that: 1. if the statistics are reproduced, the BIS must be cited in your publication or product as the source of the statistics; … 3. your use of the statistics must not be potentially misleading, for example by implying endorsement or affiliation with the BIS or any body affiliated with the BIS; 4. if the statistics will be used in a commercial publication or product, their inclusion in the publication or product will not result in any additional charge to subscribers or other users.",
       "quoteLang": "en",
-      "restrictions": "Перевод — с пометкой, что это не официальный перевод BIS. Оговорка BIS: данные от российских органов BIS не получает с 28.02.2022 — ставку ЦБ РФ берём у ЦБ напрямую.",
+      "restrictions": "Перевод — с пометкой, что это не официальный перевод BIS. Проверено 13.12.2026: ряд RU в WS_CBPOL заполнен по 08.12.2026, в метаданных BIS источник ряда — Bank of Russia. Прежняя оговорка «BIS не получает данные от российских органов с 28.02.2022» к этому набору не подтвердилась; тем не менее ставку ЦБ РФ сайт берёт у ЦБ напрямую, чтобы не показывать один показатель дважды.",
       "attribution": "Source: BIS",
       "attributionUrl": "https://data.bis.org/help/legal"
     },

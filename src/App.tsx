@@ -5,6 +5,7 @@ import Header from '@/components/Header';
 const DailyBrief = lazy(() => import('@/components/DailyBrief'));
 const RussiaBusiness = lazy(() => import('@/components/RussiaBusiness'));
 const KeyAssets = lazy(() => import('@/components/KeyAssets'));
+const PolicyRates = lazy(() => import('@/components/PolicyRates'));
 import Footer from '@/components/Footer';
 import PAGE_TITLES from '@/lib/pageTitles.json';
 import MarketTicker from '@/components/MarketTicker';
@@ -208,6 +209,7 @@ function SectionPage({ view }: { view: SectionPageView }) {
               </p>
             </div>
             <SectionBoundary title="Мировые рынки"><Suspense fallback={<SectionFallback title="Мировые рынки" />}><KeyAssets /></Suspense></SectionBoundary>
+            <SectionBoundary title="Денежная политика"><Suspense fallback={<SectionFallback title="Денежная политика" />}><PolicyRates /></Suspense></SectionBoundary>
           </section>
         </>
       );
