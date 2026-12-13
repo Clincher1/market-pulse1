@@ -8,7 +8,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   EIA_ATTRIBUTION,
+  EIA_BRENT,
   EIA_FACET_SERIES,
+  EIA_HENRY_HUB,
+  EIA_WTI_CUSHING,
   EIA_INSTRUMENT,
   EIA_LABEL,
   EIA_LEGACY_SERIES_ID,
@@ -303,4 +306,63 @@ test('fetchEiaPoints: ошибка API приходит как исключен�
       return true;
     },
   );
+});
+
+// Слоты 40–41: те же маршруты и тот же разборщик, но другие серии и единицы.
+// Главная проверка здесь — что чужой ряд не читается под нашим ключом: цена
+// газа не должна попасть в ряд нефти, и наоборот.
+test('WTI: серия RWTC.D читается, единица — USD за баррель', () => {
+  const payload = {
+    response: {
+      data: [
+        { period: '2026-12-09', series: 'RWTC', value: '62.41' },
+        { period: '2026-12-08', series: 'RWTC', value: '61.90' },
+        { period: '2026-12-07', series: 'RBRTE', value: '78.00' },
+      ],
+    },
+  };
+  const points = parseEiaPoints(payload, EIA_WTI_CUSHING);
+  assert.deepEqual(points, [
+    { date: '2026-12-08', value: 61.9 },
+    { date: '2026-12-09', value: 62.41 },
+  ]);
+  assert.equal(EIA_WTI_CUSHING.unit, 'usd_per_barrel');
+  assert.equal(EIA_WTI_CUSHING.aliases.includes('RBRTE'), false);
+  // Параметры уходят в URLSearchParams, поэтому скобки закодированы: проверяем
+  // и маршрут, и значение фасета, а не буквальную форму строки.
+  assert.match(eiaDailyUrl(KEY, EIA_WTI_CUSHING), /^https:\/\/api\.eia\.gov\/v2\/petroleum\/pri\/spt\/data\//);
+  assert.match(eiaDailyUrl(KEY, EIA_WTI_CUSHING), /=RWTC&/);
+  assert.match(eiaSeriesIdUrl(KEY, EIA_WTI_CUSHING), /seriesid\/PET\.RWTC\.D/);
+});
+
+test('Henry Hub: серия RNGWHHD.D читается с газового маршрута, единица — USD за MMBtu', () => {
+  const payload = {
+    response: {
+      data: [
+        { period: '2026-12-09', series: 'RNGWHHD', value: '3.041' },
+        { period: '2026-12-08', series: 'RNGWHHD', value: '3.118' },
+        { period: '2026-12-07', series: 'RWTC', value: '61.90' },
+      ],
+    },
+  };
+  const points = parseEiaPoints(payload, EIA_HENRY_HUB);
+  assert.deepEqual(points, [
+    { date: '2026-12-08', value: 3.118 },
+    { date: '2026-12-09', value: 3.041 },
+  ]);
+  assert.equal(EIA_HENRY_HUB.unit, 'usd_per_mmbtu');
+  assert.match(eiaDailyUrl(KEY, EIA_HENRY_HUB), /^https:\/\/api\.eia\.gov\/v2\/natural-gas\/pri\/fut\/data\//);
+  // Газ дешевле нефти: диапазон ряда свой, иначе баррельная проверка молча
+  // отбросила бы нормальную цену газа как «вне правдоподобного».
+  assert.ok(EIA_HENRY_HUB.max < EIA_BRENT.max);
+  // 250 USD за MMBtu — уже не газ, а ошибка источника: диапазон ряда свой.
+  assert.throws(() => parseEiaPoints({ response: { data: [{ period: '2026-12-09', series: 'RNGWHHD', value: '250' }] } }, EIA_HENRY_HUB),
+    /вне правдоподобного диапазона/);
+});
+
+test('ряд Brent не принимает цену газа и наоборот: ключи серий не пересекаются', () => {
+  const gas = { response: { data: [{ period: '2026-12-09', series: 'RNGWHHD', value: '3.041' }] } };
+  assert.throws(() => parseEiaPoints(gas, EIA_BRENT), /ряд пуст/);
+  const oil = { response: { data: [{ period: '2026-12-09', series: 'RWTC', value: '62.41' }] } };
+  assert.throws(() => parseEiaPoints(oil, EIA_HENRY_HUB), /ряд пуст/);
 });

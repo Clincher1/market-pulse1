@@ -4,6 +4,8 @@ export const WORLD_ASSET_UNITS: Record<string, string> = {
   'eur-jpy': 'JPY за 1 EUR',
   'eur-gbp': 'GBP за 1 EUR',
   'brent-spot-eia': '$ за баррель',
+  'wti-cushing-eia': '$ за баррель',
+  'henry-hub-eia': '$ за MMBtu',
   gold: '$ за тройскую унцию',
   btc: '$ за BTC',
 };
@@ -18,6 +20,7 @@ export const WORLD_ASSET_UNITS: Record<string, string> = {
 export const INSTRUMENT_UNIT_LABELS: Record<string, string> = {
   usd_per_troy_ounce: 'USD за тройскую унцию',
   usd_per_barrel: 'USD за баррель',
+  usd_per_mmbtu: 'USD за MMBtu',
   usd_per_eur: 'USD за 1 EUR',
   gbp_per_eur: 'GBP за 1 EUR',
   jpy_per_eur: 'JPY за 1 EUR',

@@ -41,6 +41,9 @@ const HISTORY_INSTRUMENT_BY_ASSET: Record<string, string> = {
   // Спот Brent от U.S. EIA (слот 37): отдельный ряд с датой наблюдения,
   // публикуется с отставанием около недели.
   'brent-spot-eia': 'eia_brent_rbrte_d',
+  // Энергия EIA: свои ряды, единица газа — MMBtu, а не баррель.
+  'wti-cushing-eia': 'eia_wti_rwtc_d',
+  'henry-hub-eia': 'eia_henry_hub_rngwhhd_d',
   gold: 'gold_api_xau_observed_daily',
   silver: 'gold_api_xag_observed_daily',
   platinum: 'gold_api_xpt_observed_daily',

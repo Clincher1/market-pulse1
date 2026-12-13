@@ -16,7 +16,7 @@ async function loadWriter(name) {
   });
   return import(output.href);
 }
-const { makeAsset, fetchGold, fetchSilver, fetchPlatinum, fetchPalladium, fetchEcbEurPair } = await loadWriter('update-assets');
+const { makeAsset, fetchGold, fetchSilver, fetchPlatinum, fetchPalladium, fetchEcbEurPair, fetchEiaDaily } = await loadWriter('update-assets');
 const handler = globalThis.__assetWriterHandler;
 delete globalThis.__assetWriterHandler;
 const points = Array.from({ length: 8 }, (_, i) => ({ date: `2026-11-${12 + i}`, value: 3900 - i * 20 }));
@@ -96,11 +96,12 @@ test('handler: all gated sources are an explained no-op, not an empty 502', asyn
   assert.equal(result.skipped, true);
   assert.equal(result.reason, 'all_sources_gated');
   assert.equal(result.published, false);
-  // Девять планов: восемь прежних минус выбывший слот 1 (фьючерс BZ=F, Yahoo)
-  // плюс валютные пары ЕЦБ — EUR/JPY (слот 38) и EUR/GBP (слот 39).
-  assert.equal(result.skipped_by_gate.length, 9);
+  // Одиннадцать планов: восемь прежних минус выбывший слот 1 (фьючерс BZ=F,
+  // Yahoo), плюс валютные пары ЕЦБ — EUR/JPY (38) и EUR/GBP (39), плюс
+  // энергия EIA — WTI Cushing (40) и Henry Hub (41).
+  assert.equal(result.skipped_by_gate.length, 11);
   assert.ok(result.skipped_by_gate.every((slot) => slot.reasons.length > 0));
-  assert.equal(result.slots.length, 9);
+  assert.equal(result.slots.length, 11);
   assert.ok(result.slots.every((slot) => slot.slot_id !== 'price.brent'), 'фьючерс BZ=F больше не в плане писателя');
   assert.ok(result.slots.some((slot) => slot.slot_id === 'price.brent-spot-eia'));
   assert.deepEqual(result.errors, []);
@@ -255,4 +256,50 @@ test('EUR/JPY и EUR/GBP: курсы ЕЦБ пишутся как опублик
   assert.equal(g.meta.history_instrument, 'eurgbp_ecb_daily');
   assert.equal(g.row.change, 0.1199);
   assert.equal(xmlReads, 2, 'файл ЕЦБ читает загрузчик, слоты делят один документ');
+});
+
+test('энергия EIA: WTI и Henry Hub в своих строках, история — под своей серией', async (t) => {
+  const previousDeno = globalThis.Deno;
+  globalThis.Deno = { env: { get: key => key === 'EIA_API_KEY' ? 'fixture-eia-key' : key === 'SUPABASE_SERVICE_ROLE_KEY' ? 'fixture-service' : undefined } };
+  t.after(() => { if (previousDeno === undefined) delete globalThis.Deno; else globalThis.Deno = previousDeno; });
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    const target = String(url);
+    calls.push([target, init.method || 'GET', init.body ?? null]);
+    if (target.includes('api.eia.gov/v2/natural-gas/pri/fut/data/')) {
+      const rows = Array.from({ length: 10 }, (_, index) => ({
+        period: `2026-12-${String(index + 1).padStart(2, '0')}`,
+        series: 'RNGWHHD',
+        value: (3.2 - index * 0.02).toFixed(3),
+      })).reverse();
+      return Response.json({ response: { data: rows } });
+    }
+    if (target.includes('api.eia.gov/v2/petroleum/pri/spt/data/')) {
+      const rows = Array.from({ length: 10 }, (_, index) => ({
+        period: `2026-12-${String(index + 1).padStart(2, '0')}`,
+        series: 'RWTC',
+        value: (61 + index * 0.3).toFixed(2),
+      })).reverse();
+      return Response.json({ response: { data: rows } });
+    }
+    if (target.includes('/rpc/record_eia_energy_series')) return new Response(null, { status: 204 });
+    throw new Error('Unexpected request: ' + target);
+  });
+
+  const wti = await fetchEiaDaily('wti-cushing-eia', '2026-12-10T06:00:00Z', true);
+  assert.equal(wti.row.id, 'wti-cushing-eia');
+  assert.equal(wti.row.price, '$63.70');
+  assert.equal(wti.meta.unit, 'USD per barrel');
+  assert.equal(wti.meta.series, 'RWTC.D');
+  assert.equal(wti.meta.attribution, 'Source: U.S. Energy Information Administration');
+
+  const hub = await fetchEiaDaily('henry-hub-eia', '2026-12-10T06:00:00Z', true);
+  assert.equal(hub.row.id, 'henry-hub-eia');
+  assert.equal(hub.row.price, '$3.020');
+  assert.equal(hub.meta.unit, 'USD per MMBtu');
+  assert.equal(hub.meta.series, 'RNGWHHD.D');
+
+  const bodies = calls.filter(([, , body]) => body).map(([, , body]) => JSON.parse(body));
+  assert.deepEqual(bodies.map(body => body.p_series), ['RWTC.D', 'RNGWHHD.D'],
+    'каждая серия пишется под своим ключом истории');
 });

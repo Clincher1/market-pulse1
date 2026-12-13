@@ -96,6 +96,9 @@ export const assetPlaceholders: AssetData[] = [
   { id: 'eur-jpy', name: 'EUR/JPY', price: '—', change: 0, sparkline: [] },
   { id: 'eur-gbp', name: 'EUR/GBP', price: '—', change: 0, sparkline: [] },
   { id: 'brent-spot-eia', name: 'Brent, спот (EIA)', price: '—', change: 0, sparkline: [] },
+  // Энергия EIA: WTI Cushing (слот 40) и Henry Hub (слот 41).
+  { id: 'wti-cushing-eia', name: 'WTI, спот (EIA)', price: '—', change: 0, sparkline: [] },
+  { id: 'henry-hub-eia', name: 'Henry Hub, спот (EIA)', price: '—', change: 0, sparkline: [] },
   { id: 'gold', name: 'Gold', price: '—', change: 0, sparkline: [] },
   { id: 'silver', name: 'Silver', price: '—', change: 0, sparkline: [] },
   { id: 'platinum', name: 'Platinum', price: '—', change: 0, sparkline: [] },

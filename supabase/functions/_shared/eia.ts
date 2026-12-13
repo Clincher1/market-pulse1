@@ -41,16 +41,84 @@
  */
 
 export const EIA_SOURCE_ID = 'eia';
-export const EIA_SERIES_ID = 'RBRTE.D';
-/** Значение фасета `series` в маршруте v2 — id ряда без префикса и частоты. */
-export const EIA_FACET_SERIES = 'RBRTE';
-export const EIA_LEGACY_SERIES_ID = 'PET.RBRTE.D';
+
 /**
- * Как один и тот же ряд может быть назван в поле `series` строки ответа:
- * фасет (RBRTE), id с частотой (RBRTE.D, RBRTE_D) или прежний полный id.
- * Чужой ряд (RWTC и т. п.) в этот список не входит.
+ * Описание одного дневного ряда EIA. Один и тот же разборщик обслуживает
+ * нефтяной ряд (Brent, WTI Cushing) и газовый (Henry Hub): отличается только
+ * маршрут API, значение фасета, id ряда и правдоподобный диапазон цены.
+ * Единица измерения приходит вместе с рядом: баррель нефти и MMBtu газа —
+ * разные величины, и перепутать их на плитке нельзя.
  */
-export const EIA_SERIES_ALIASES: readonly string[] = [EIA_FACET_SERIES, EIA_SERIES_ID, 'RBRTE_D', EIA_LEGACY_SERIES_ID];
+export interface EiaSeriesSpec {
+  /** id ряда с частотой, как его называет EIA: RBRTE.D, RWTC.D, RNGWHHD.D. */
+  seriesId: string;
+  /** Значение фасета `series` в маршруте v2 — id без префикса и частоты. */
+  facet: string;
+  /** Прежний полный id для маршрута `v2/seriesid`. */
+  legacyId: string;
+  /** Как этот же ряд может быть назван в поле `series` строки ответа. */
+  aliases: readonly string[];
+  /** Путь маршрута v2 без `/v2/` и без `data/`. */
+  routePath: string;
+  /** Правдоподобный диапазон значения в единицах ряда. */
+  min: number;
+  max: number;
+  /** Единица реестра инструментов: usd_per_barrel или usd_per_mmbtu. */
+  unit: string;
+}
+
+function seriesAliases(facet: string, seriesId: string, legacyId: string): readonly string[] {
+  return [facet, seriesId, seriesId.replace('.', '_'), legacyId];
+}
+
+/** Europe Brent Spot Price FOB — слот 37. */
+export const EIA_BRENT: EiaSeriesSpec = {
+  seriesId: 'RBRTE.D',
+  facet: 'RBRTE',
+  legacyId: 'PET.RBRTE.D',
+  aliases: seriesAliases('RBRTE', 'RBRTE.D', 'PET.RBRTE.D'),
+  routePath: 'petroleum/pri/spt/data',
+  min: 1,
+  max: 1000,
+  unit: 'usd_per_barrel',
+};
+
+/**
+ * WTI Cushing Spot — слот 40. Тот же нефтяной маршрут `petroleum/pri/spt`,
+ * другая серия: цена физической нефти в Кушинге, не фьючерс NYMEX.
+ */
+export const EIA_WTI_CUSHING: EiaSeriesSpec = {
+  seriesId: 'RWTC.D',
+  facet: 'RWTC',
+  legacyId: 'PET.RWTC.D',
+  aliases: seriesAliases('RWTC', 'RWTC.D', 'PET.RWTC.D'),
+  routePath: 'petroleum/pri/spt/data',
+  min: 1,
+  max: 1000,
+  unit: 'usd_per_barrel',
+};
+
+/**
+ * Henry Hub Natural Gas Spot — слот 41. Газовый маршрут `natural-gas/pri/fut`,
+ * единица — доллары за MMBtu (а не за баррель): пересчёт в баррель нефтяного
+ * эквивалента здесь не делается, это была бы другая величина.
+ */
+export const EIA_HENRY_HUB: EiaSeriesSpec = {
+  seriesId: 'RNGWHHD.D',
+  facet: 'RNGWHHD',
+  legacyId: 'PET.RNGWHHD.D',
+  aliases: seriesAliases('RNGWHHD', 'RNGWHHD.D', 'PET.RNGWHHD.D'),
+  routePath: 'natural-gas/pri/fut/data',
+  min: 0.1,
+  max: 200,
+  unit: 'usd_per_mmbtu',
+};
+
+export const EIA_SERIES_ID = EIA_BRENT.seriesId;
+export const EIA_FACET_SERIES = EIA_BRENT.facet;
+export const EIA_LEGACY_SERIES_ID = EIA_BRENT.legacyId;
+/** Алиасы ряда Brent: чужой ряд (RWTC, RNGWHHD) в этот список не входит. */
+export const EIA_SERIES_ALIASES: readonly string[] = EIA_BRENT.aliases;
 export const EIA_INSTRUMENT = 'eia_brent_rbrte_d';
 export const EIA_LABEL = 'U.S. EIA · Europe Brent Spot Price FOB (RBRTE.D), дневной';
 export const EIA_HOME_URL = 'https://www.eia.gov/';
@@ -66,8 +134,8 @@ export const EIA_SERIESID_PATH = `https://api.eia.gov/v2/seriesid/${EIA_LEGACY_S
 export const EIA_REQUEST_LENGTH = 120;
 
 /** Правдоподобие цены спота Brent, USD за баррель. Совпадает с LIMITS писателя. */
-export const EIA_PRICE_MIN = 1;
-export const EIA_PRICE_MAX = 1000;
+export const EIA_PRICE_MIN = EIA_BRENT.min;
+export const EIA_PRICE_MAX = EIA_BRENT.max;
 
 export type EiaPoint = { date: string; value: number };
 export type EiaFetcher = (url: string, headers?: Record<string, string>) => Promise<unknown>;
@@ -88,9 +156,9 @@ export function eiaConfigured(getEnv: (name: string) => string | undefined): boo
  * Значение фасета — `RBRTE`: с `RBRTE.D` живой ответ 07.12.2026 содержал ноль
  * строк (неверное значение фасета EIA не считает ошибкой).
  */
-export function eiaDailyUrl(apiKey: string): string {
+export function eiaDailyUrl(apiKey: string, spec: EiaSeriesSpec = EIA_BRENT): string {
   const params = new URLSearchParams({
-    'facets[series][]': EIA_FACET_SERIES,
+    'facets[series][]': spec.facet,
     frequency: 'daily',
     'data[0]': 'value',
     'sort[0][column]': 'period',
@@ -98,12 +166,12 @@ export function eiaDailyUrl(apiKey: string): string {
     length: String(EIA_REQUEST_LENGTH),
     api_key: apiKey,
   });
-  return `${EIA_DAILY_PATH}?${params}`;
+  return `https://api.eia.gov/v2/${spec.routePath}/?${params}`;
 }
 
 /** Резервный адрес: тот же ряд через прежний маршрут seriesid. */
-export function eiaSeriesIdUrl(apiKey: string): string {
-  return `${EIA_SERIESID_PATH}?${new URLSearchParams({ api_key: apiKey })}`;
+export function eiaSeriesIdUrl(apiKey: string, spec: EiaSeriesSpec = EIA_BRENT): string {
+  return `https://api.eia.gov/v2/seriesid/${spec.legacyId}?${new URLSearchParams({ api_key: apiKey })}`;
 }
 
 function validIsoDate(iso: string): boolean {
@@ -188,7 +256,7 @@ function eiaShape(payload: Record<string, unknown>): string {
  * формата ISO, чужой `series`. Пустой результат и описание ошибки — исключение:
  * «нет данных» обязано выглядеть как отказ ряда, а не как ноль или прежняя цена.
  */
-export function parseEiaPoints(payload: unknown): EiaPoint[] {
+export function parseEiaPoints(payload: unknown, spec: EiaSeriesSpec = EIA_BRENT): EiaPoint[] {
   const message = eiaErrorMessage(payload);
   if (message) throw new Error(message);
   if (!isRecord(payload)) throw new Error('EIA: ответ не является объектом');
@@ -201,10 +269,10 @@ export function parseEiaPoints(payload: unknown): EiaPoint[] {
   if (rows) {
     for (const raw of rows) {
       if (!isRecord(raw)) continue;
-      if (raw.series !== undefined && !EIA_SERIES_ALIASES.includes(String(raw.series))) continue;
+      if (raw.series !== undefined && !spec.aliases.includes(String(raw.series))) continue;
       const date = normaliseEiaDate(raw.period);
       if (!date) continue;
-      const price = finitePrice(raw.value ?? raw[EIA_SERIES_ID]);
+      const price = finitePrice(raw.value ?? raw[spec.seriesId]);
       if (price === null) continue;
       byDate.set(date, price);
     }
@@ -213,7 +281,7 @@ export function parseEiaPoints(payload: unknown): EiaPoint[] {
     // Адрес запроса называет один ряд, поэтому единственный ответ — всегда он,
     // даже если поле с идентификатором названо иначе, чем в документации.
     // Несколько рядов без совпавшего идентификатора — не читаем ничего.
-    const series = entries.find((entry) => String(entry.series_id ?? '') === EIA_LEGACY_SERIES_ID) ??
+    const series = entries.find((entry) => String(entry.series_id ?? '') === spec.legacyId) ??
       (entries.length === 1 ? entries[0] : undefined);
     const data = series && Array.isArray(series.data) ? series.data : [];
     for (const row of data) {
@@ -226,7 +294,7 @@ export function parseEiaPoints(payload: unknown): EiaPoint[] {
       if (!isRecord(row)) continue;
       if (row.series !== undefined && !EIA_SERIES_ALIASES.includes(String(row.series))) continue;
       const date = normaliseEiaDate(row.period ?? row.date);
-      const price = finitePrice(row.value ?? row[EIA_SERIES_ID]);
+      const price = finitePrice(row.value ?? row[spec.seriesId]);
       if (date && price !== null) byDate.set(date, price);
     }
   } else {
@@ -242,10 +310,10 @@ export function parseEiaPoints(payload: unknown): EiaPoint[] {
   }
 
   for (const point of points) {
-    if (point.value < EIA_PRICE_MIN || point.value > EIA_PRICE_MAX) {
+    if (point.value < spec.min || point.value > spec.max) {
       throw new Error(
-        `EIA: цена ${point.value} за ${point.date} вне правдоподобного диапазона ` +
-          `${EIA_PRICE_MIN}..${EIA_PRICE_MAX} USD/баррель`,
+        `EIA: ${spec.seriesId}: цена ${point.value} за ${point.date} вне правдоподобного диапазона ` +
+          `${spec.min}..${spec.max} (${spec.unit})`,
       );
     }
   }
@@ -272,17 +340,18 @@ export async function fetchEiaPoints(
   fetcher: EiaFetcher,
   apiKey: string,
   fetchedAt: string,
+  spec: EiaSeriesSpec = EIA_BRENT,
 ): Promise<EiaPoint[]> {
   if (!apiKey) throw new Error('EIA: не задан EIA_API_KEY — ряд не запрашивается');
   const attempts: Array<[string, string]> = [
-    ['petroleum/pri/spt/data', eiaDailyUrl(apiKey)],
-    ['seriesid', eiaSeriesIdUrl(apiKey)],
+    [spec.routePath, eiaDailyUrl(apiKey, spec)],
+    ['seriesid', eiaSeriesIdUrl(apiKey, spec)],
   ];
   const failures: string[] = [];
   for (const [route, url] of attempts) {
     try {
       const payload = await fetcher(url);
-      const points = parseEiaPoints(payload);
+      const points = parseEiaPoints(payload, spec);
       const today = fetchedAt.slice(0, 10);
       const future = points.filter((point) => point.date > today);
       if (future.length) {

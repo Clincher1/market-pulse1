@@ -36,6 +36,9 @@ const SATURATION_CAPS: Record<string, number> = {
   // Валютные пары ЕЦБ: дневное изменение порядка десятых процента.
   "eur-jpy": 1.2,
   "eur-gbp": 0.8,
+  // WTI двигается вместе с Brent, газ прыгучее: обычный день у него больше.
+  "wti-cushing-eia": 4,
+  "henry-hub-eia": 6,
   gold: 2.5,
   silver: 4,
   platinum: 3,
@@ -271,6 +274,18 @@ const ASSET_SOURCE_META: Record<string, AssetSourceMeta> = {
     series: "RBRTE.D — спот Brent, $/баррель",
     url: "https://www.eia.gov/dnav/pet/hist/RBRTED.htm",
     note: "Спот Brent по данным U.S. EIA (ряд RBRTE.D): цена физической нефти, а не фьючерс. EIA публикует ряд с отставанием около недели, живой котировки нет — на плитке указана дата наблюдения.",
+  },
+  "wti-cushing-eia": {
+    provider: "U.S. Energy Information Administration",
+    series: "RWTC.D — спот WTI Cushing, $/баррель",
+    url: "https://www.eia.gov/dnav/pet/hist/RWTCD.htm",
+    note: "Спот WTI Cushing по данным U.S. EIA (ряд RWTC.D): цена физической нефти в Кушинге, а не фьючерс NYMEX CL. Публикуется с отставанием, живой котировки нет — на плитке дата наблюдения.",
+  },
+  "henry-hub-eia": {
+    provider: "U.S. Energy Information Administration",
+    series: "RNGWHHD.D — спот Henry Hub, $/MMBtu",
+    url: "https://www.eia.gov/dnav/ng/hist/rngwhhdD.htm",
+    note: "Спот Henry Hub по данным U.S. EIA (ряд RNGWHHD.D) в USD за MMBtu — единица газа, а не баррель нефти. Ряд выходит пачкой раз в неделю, поэтому дата наблюдения отстаёт сильнее нефтяных рядов.",
   },
   gold: {
     provider: "gold-api.com",

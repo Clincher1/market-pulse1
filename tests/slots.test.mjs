@@ -159,7 +159,8 @@ test('источник знает, какие слоты от него зави�
   assert.deepEqual(slotsForSource('stooq'), []);
   assert.ok(!sourcesInUse().includes('yahoo'));
   assert.ok(!sourcesInUse().includes('stooq'));
-  assert.deepEqual(slotsForSource('eia').map((slot) => slot.number), [37]);
+  // EIA даёт три ряда: Brent (37), WTI Cushing (40) и Henry Hub (41).
+  assert.deepEqual(slotsForSource('eia').map((slot) => slot.number), [37, 40, 41]);
 });
 
 test('выбывшие слоты Мосбиржи (9, 10, 11, 15, 16, 18, 19): номер занят, источников нет, выбрать ничего нельзя', () => {
