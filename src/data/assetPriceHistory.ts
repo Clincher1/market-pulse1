@@ -35,6 +35,9 @@ export interface AssetPriceHistory {
  */
 const HISTORY_INSTRUMENT_BY_ASSET: Record<string, string> = {
   'usd-eur': 'eurusd_ecb_daily',
+  // Валютные пары ЕЦБ (слоты 38–39): тот же файл eurofxref, отдельные ряды.
+  'eur-jpy': 'eurjpy_ecb_daily',
+  'eur-gbp': 'eurgbp_ecb_daily',
   // Спот Brent от U.S. EIA (слот 37): отдельный ряд с датой наблюдения,
   // публикуется с отставанием около недели.
   'brent-spot-eia': 'eia_brent_rbrte_d',

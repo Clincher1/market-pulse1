@@ -16,7 +16,7 @@ async function loadWriter(name) {
   });
   return import(output.href);
 }
-const { makeAsset, fetchGold, fetchSilver, fetchPlatinum, fetchPalladium } = await loadWriter('update-assets');
+const { makeAsset, fetchGold, fetchSilver, fetchPlatinum, fetchPalladium, fetchEcbEurPair } = await loadWriter('update-assets');
 const handler = globalThis.__assetWriterHandler;
 delete globalThis.__assetWriterHandler;
 const points = Array.from({ length: 8 }, (_, i) => ({ date: `2026-11-${12 + i}`, value: 3900 - i * 20 }));
@@ -96,10 +96,11 @@ test('handler: all gated sources are an explained no-op, not an empty 502', asyn
   assert.equal(result.skipped, true);
   assert.equal(result.reason, 'all_sources_gated');
   assert.equal(result.published, false);
-  // Семь планов: восемь прежних минус выбывший слот 1 (фьючерс BZ=F, Yahoo).
-  assert.equal(result.skipped_by_gate.length, 7);
+  // Девять планов: восемь прежних минус выбывший слот 1 (фьючерс BZ=F, Yahoo)
+  // плюс валютные пары ЕЦБ — EUR/JPY (слот 38) и EUR/GBP (слот 39).
+  assert.equal(result.skipped_by_gate.length, 9);
   assert.ok(result.skipped_by_gate.every((slot) => slot.reasons.length > 0));
-  assert.equal(result.slots.length, 7);
+  assert.equal(result.slots.length, 9);
   assert.ok(result.slots.every((slot) => slot.slot_id !== 'price.brent'), 'фьючерс BZ=F больше не в плане писателя');
   assert.ok(result.slots.some((slot) => slot.slot_id === 'price.brent-spot-eia'));
   assert.deepEqual(result.errors, []);
@@ -222,4 +223,36 @@ test('new gold shadow reads only; it never records observations', async (t) => {
   const result=await fetchGold('2026-10-28T12:00:01Z',{publish:false});
   assert.equal(result.row.change,-2.7778);
   assert.deepEqual(result.row.spark_dates,['2026-10-27']);
+});
+
+test('EUR/JPY и EUR/GBP: курсы ЕЦБ пишутся как опубликованы, без пересчёта', async () => {
+  // 13.12.2026: слоты 38–39. ЕЦБ публикует «единицы валюты за 1 EUR», поэтому
+  // значение идёт в плитку как есть; направление фиксирует unit реестра.
+  const dates = Array.from({ length: 10 }, (_, index) => `2026-12-${String(index + 1).padStart(2, '0')}`);
+  const jpy = [173.1, 173.4, 173.9, 174.25, 175.38, 174.98, 174.42, 174.1, 173.8, 174.42];
+  const gbp = [0.836, 0.8355, 0.8351, 0.8349, 0.8339, 0.83418, 0.83505, 0.8344, 0.8341, 0.8351];
+  const cubes = dates.map((date, index) =>
+    `<Cube time="${date}"><Cube currency="USD" rate="1.1612"/><Cube currency="JPY" rate="${jpy[index]}"/><Cube currency="GBP" rate="${gbp[index]}"/></Cube>`
+  ).join('');
+  const xml = `<Envelope><Cube><Cube time="2026-12-01">${cubes}</Cube></Cube></Envelope>`;
+  let xmlReads = 0;
+  const loader = () => { xmlReads += 1; return Promise.resolve(xml); };
+
+  const j = await fetchEcbEurPair('eur-jpy', 'JPY', (value) => value.toFixed(2), '2026-12-10T06:00:00Z', loader);
+  assert.equal(j.row.id, 'eur-jpy');
+  assert.equal(j.row.price, '174.42', 'иена за евро — как опубликовал ЕЦБ, не обратная величина');
+  assert.equal(j.meta.unit, 'JPY per 1 EUR');
+  assert.equal(j.meta.history_instrument, 'eurjpy_ecb_daily');
+  // Дата наблюдения — сама цена, предыдущая точка (173.80) — база процента.
+  assert.equal(j.row.change, 0.3567);
+  // Курс ЕЦБ на дату финален, поэтому последняя точка линии совпадает с датой наблюдения.
+  assert.equal(j.row.spark_dates.at(-1), '2026-12-10');
+  assert.equal(j.row.as_of, '2026-12-10');
+
+  const g = await fetchEcbEurPair('eur-gbp', 'GBP', (value) => value.toFixed(4), '2026-12-10T06:00:00Z', loader);
+  assert.equal(g.row.price, '0.8351');
+  assert.equal(g.meta.unit, 'GBP per 1 EUR');
+  assert.equal(g.meta.history_instrument, 'eurgbp_ecb_daily');
+  assert.equal(g.row.change, 0.1199);
+  assert.equal(xmlReads, 2, 'файл ЕЦБ читает загрузчик, слоты делят один документ');
 });

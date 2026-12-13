@@ -21,12 +21,13 @@ import {
 
 const DAY = 24 * 60;
 
-test('контракт: семь опубликованных рядов, ключи уникальны; выбывшие S&P 500 и фьючерс BZ=F не описаны', () => {
+test('контракт: девять опубликованных рядов, ключи уникальны; выбывшие S&P 500 и фьючерс BZ=F не описаны', () => {
   const ids = ASSET_CONTRACTS.map((contract) => contract.id);
   assert.equal(new Set(ids).size, ids.length);
-  // Семь: слот 37 — спот Brent от U.S. EIA — остался единственным Brent.
+  // Девять: слот 37 — спот Brent от U.S. EIA — остался единственным Brent,
+  // плюс валютные пары ЕЦБ: EUR/JPY (слот 38) и EUR/GBP (слот 39).
   assert.deepEqual(ids.sort(),
-    ['brent-spot-eia', 'btc', 'gold', 'palladium', 'platinum', 'silver', 'usd-eur']);
+    ['brent-spot-eia', 'btc', 'eur-gbp', 'eur-jpy', 'gold', 'palladium', 'platinum', 'silver', 'usd-eur']);
   // S&P 500 (слот 2) и фьючерс BZ=F (слот 1) убраны 12.2026: у владельцев
   // данных (Yahoo Finance) нет разрешения на публичное отображение, законной
   // замены фьючерсу нет. Контракта нет — писатель не запрашивает.

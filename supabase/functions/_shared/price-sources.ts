@@ -175,11 +175,15 @@ export const PRICE_SOURCES: PriceSourceSpec[] = [
     id: 'ecb',
     host: 'www.ecb.europa.eu',
     tier: 'first-party',
-    assets: ['usd-eur'],
+    assets: ['usd-eur', 'eur-jpy', 'eur-gbp'],
     endpoint: 'stats/eurofxref/eurofxref-hist-90d.xml',
     // Курс публикуется один раз в рабочий день около 16:00 CET. Каждые два
-    // часа — 12 запросов в сутки вместо 96, и ни одна публикация не пропущена.
-    dailyBudget: 24,
+    // часа — 12 окон в сутки вместо 96, и ни одна публикация не пропущена.
+    // С 13.12.2026 из этого файла публикуются три слота (USD/EUR, EUR/JPY,
+    // EUR/GBP); в сеть за запуск уходит не больше двух запросов (файл один и
+    // читается один раз), но квота считается по слотам: 12 окон × 3 = 36.
+    // Поэтому бюджет 40, а не 24 — иначе вечерние окна упирались бы в квоту.
+    dailyBudget: 40,
     minIntervalMinutes: 120,
     pauseAfterFailures: 3,
     pauseMinutes: 180,

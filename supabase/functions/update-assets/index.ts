@@ -103,6 +103,8 @@ const EXPECTED_NAMES: Record<string, string> = Object.fromEntries(
 
 const LIMITS: Record<string, { min: number; max: number; maxAbsChangePct: number }> = {
   "usd-eur": { min: 0.2, max: 3, maxAbsChangePct: 10 },
+  "eur-jpy": { min: 60, max: 400, maxAbsChangePct: 10 },
+  "eur-gbp": { min: 0.4, max: 2, maxAbsChangePct: 10 },
   "brent-spot-eia": { min: 1, max: 1000, maxAbsChangePct: 40 },
   gold: { min: 100, max: 50000, maxAbsChangePct: 20 },
   silver: { min: 1, max: 1000, maxAbsChangePct: 40 },
@@ -258,6 +260,11 @@ function formatUsd2(value: number): string {
 
 function formatFx(value: number): string {
   return value.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+}
+
+/** Иена за евро — величина порядка 170: четыре знака после запятой здесь шум. */
+function formatFx2(value: number): string {
+  return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 /**
@@ -582,6 +589,66 @@ async function fetchUsdEur(updatedAt: string): Promise<AssetResult> {
     format: formatFx,
     updatedAt,
     extraMeta: { unit: "EUR per 1 USD", ecb_eurusd_latest: latestEurUsd },
+  });
+}
+
+/**
+ * Один файл eurofxref на запуск: слоты 5, 38 и 39 — одна публикация ЕЦБ.
+ *
+ * Курсы трёх валют лежат в одном XML, поэтому второй и третий слот не ходят
+ * в сеть заново: они читают тот же загруженный документ. Счётчик квоты ЕЦБ
+ * при этом ведётся по слотам, и это учтено в `dailyBudget` источника.
+ */
+function ecbXmlOnce(): () => Promise<string> {
+  let inflight: Promise<string> | null = null;
+  return () => (inflight ??= fetchText("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml"));
+}
+
+/**
+ * Слоты 38–39: EUR/JPY и EUR/GBP по справочному курсу ЕЦБ.
+ *
+ * ЕЦБ публикует «единицы валюты за 1 EUR», поэтому значение пишется как есть,
+ * без пересчёта: направление зафиксировано `unit` в реестре инструментов
+ * (`jpy_per_eur`, `gbp_per_eur`). История этих рядов уже накапливается
+ * писателем `update-prices-v2-shadow` из того же файла, поэтому здесь только
+ * публикация плитки — своей истории этот путь не пишет и прошлых точек не
+ * переписывает.
+ */
+export async function fetchEcbEurPair(
+  id: "eur-jpy" | "eur-gbp",
+  currency: "JPY" | "GBP",
+  format: (value: number) => string,
+  updatedAt: string,
+  ecbXml: () => Promise<string>,
+): Promise<AssetResult> {
+  const text = await ecbXml();
+  const points: Point[] = [];
+  const blockPattern = /<Cube\s+time=["'](\d{4}-\d{2}-\d{2})["']>([\s\S]*?)<\/Cube>/g;
+  const ratePattern = new RegExp(`currency=["']${currency}["']\\s+rate=["']([0-9]+(?:\\.[0-9]+)?)["']`);
+  let match: RegExpExecArray | null;
+  while ((match = blockPattern.exec(text)) !== null) {
+    const rate = match[2].match(ratePattern);
+    const value = rate ? positiveNumber(rate[1]) : null;
+    if (value) points.push({ date: match[1], value });
+  }
+  if (points.length < 8) {
+    throw new Error(`${id}: ЕЦБ вернул всего ${points.length} курсов ${currency} — ряд не публикуется`);
+  }
+  const sorted = sortedPoints(points);
+  return makeAsset({
+    id,
+    name: EXPECTED_NAMES[id],
+    instrument: `${currency} per 1 EUR, ECB reference rate — как публикует ЕЦБ, без пересчёта`,
+    provider: "ECB",
+    points: sorted,
+    format,
+    updatedAt,
+    extraMeta: {
+      unit: currency === "JPY" ? "JPY per 1 EUR" : "GBP per 1 EUR",
+      ecb_currency: currency,
+      ecb_reference_latest: sorted.at(-1)?.value ?? null,
+      history_instrument: currency === "JPY" ? "eurjpy_ecb_daily" : "eurgbp_ecb_daily",
+    },
   });
 }
 
@@ -1131,8 +1198,12 @@ serveWithErrorReporting("update-assets", async (request) => {
     // Ключ читается только из окружения и никуда не выводится.
     const goldpriceActive = goldpriceConfigured((name) => Deno.env.get(name));
 
+    // Три валютных слота ЕЦБ читают один и тот же файл eurofxref за запуск.
+    const ecbXml = ecbXmlOnce();
     const plans: Array<{ slotId: string; load: (sourceId: string) => Promise<AssetResult> }> = [
       { slotId: "price.usd-eur", load: (sourceId) => fetchUsdEurBySource(sourceId, updatedAt) },
+      { slotId: "price.eur-jpy", load: () => fetchEcbEurPair("eur-jpy", "JPY", formatFx2, updatedAt, ecbXml) },
+      { slotId: "price.eur-gbp", load: () => fetchEcbEurPair("eur-gbp", "GBP", formatFx, updatedAt, ecbXml) },
       { slotId: "price.brent-spot-eia", load: () => fetchEiaBrentSpot(updatedAt, publish) },
       {
         slotId: "price.gold",
@@ -1263,7 +1334,7 @@ serveWithErrorReporting("update-assets", async (request) => {
       }, { status: 502 });
     }
 
-    const order = ["usd-eur", "brent-spot-eia", "gold", "silver", "platinum", "palladium", "btc"];
+    const order = ["usd-eur", "eur-jpy", "eur-gbp", "brent-spot-eia", "gold", "silver", "platinum", "palladium", "btc"];
     results.sort((a, b) => order.indexOf(a.row.id) - order.indexOf(b.row.id));
     const columns = publish ? await supportedColumns() : { asOf: false, sparkDates: false, sourceLabel: false };
     if (publish) {
