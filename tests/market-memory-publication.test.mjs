@@ -265,9 +265,12 @@ test('APPROVED — это pass и primary; warning, candidate и сверки п
     stooq: 'not-verified + выбывший',
     moex: 'blocked + выбывший',
     'twelve-data': 'blocked + выбывший',
-    bis: 'pass, но usage = candidate — не рабочий источник',
     frankfurter: 'pass, но transport — не самостоятельный источник данных',
   };
+  // BIS с 13.12.2026 — pass + primary (ставки центробанков), правило публикации его
+  // пропускает; в allowlist Market Memory он не входит, потому что там ценовые ряды,
+  // а ставки — процент, а не цена. Отдельная проверка ниже это и требует.
+  assert.equal(publishableSource('bis'), true, 'BIS: pass + primary — правило пропускает');
   for (const [id, reason] of Object.entries(denied)) {
     assert.ok(STATUS_BY_SOURCE.has(id), `${id} обязан быть в реестре: проверка статуса бессмысленна без строки`);
     assert.equal(publishableSource(id), false, `${id} (${reason}) не может проходить правило публикации`);
