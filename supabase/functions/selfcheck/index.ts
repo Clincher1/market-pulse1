@@ -6,6 +6,7 @@ import { ASSET_CONTRACTS, contractFor, freshnessVerdict, labelMatchesContract, q
 import { politenessVerdict } from "../_shared/price-sources.ts";
 import { registryVerdict } from "../_shared/slots.ts";
 import { findForeignResourceHosts } from "../_shared/loaded-resource-hosts.mjs";
+import { publishedSnapshotVerdict } from "../_shared/published-snapshot.mjs";
 import { backupTransitionNotification, getLatestBackupStatus } from "../_shared/backup-age.mjs";
 import { selfcheckFailureDelta } from "../_shared/selfcheck-alerts.mjs";
 import {
@@ -1158,6 +1159,20 @@ serveWithErrorReporting("selfcheck", async (req: Request) => {
       const started = Date.now();
       const res = await fetch(SITE, { signal: AbortSignal.timeout(20000) });
       return { ok: res.ok, detail: `HTTP ${res.status} за ${Date.now() - started} мс` };
+    }),
+
+    // 10b. Опубликованный снимок обязан быть свежим — это не то же самое, что
+    //      «база свежая». assets_asof и asset_quote_lag читают cached_assets:
+    //      их обновляет крон Supabase. Числа на сайте приходят из собранного
+    //      `data/snapshot.json`, и встать может именно конвейер снимка
+    //      (workflow, сборка, деплой) — тогда сайт отдаёт старые значения при
+    //      зелёном отчёте. До 13.12.2026 такой проверки не было ни одной.
+    check('site_snapshot_fresh', async () => {
+      const res = await fetch(SITE, { signal: AbortSignal.timeout(20000) });
+      if (!res.ok) {
+        return { ok: false, detail: `HTTP ${res.status}: опубликованный снимок не прочитать` };
+      }
+      return publishedSnapshotVerdict(await res.text(), new Date());
     }),
 
     // 13a. The «Россия» block is built by our own Vercel function, which reads
