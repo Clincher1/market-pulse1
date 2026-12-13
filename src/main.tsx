@@ -7,6 +7,7 @@ import './brand-refresh.css';
 import './lib/table-scroll-affordance.css';
 import './design-system.css';
 import './visual-refresh.css';
+import './theme.css';
 import { installTableScrollAffordances } from './lib/table-scroll-affordance';
 
 createRoot(document.getElementById('root')!).render(

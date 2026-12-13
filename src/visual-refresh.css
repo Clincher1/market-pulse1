@@ -626,7 +626,7 @@ select optgroup {
     color: var(--mobile-nav-color) !important;
     background: linear-gradient(180deg, #FFFFFF 0%, #F8FAFD 100%);
     box-shadow: 0 3px 8px rgb(35 54 82 / 0.09), inset 0 1px 0 #FFFFFF;
-    font-size: 0.67rem;
+    font-size: 0.75rem;
     font-weight: 800;
     line-height: 1.05;
     text-align: center;
@@ -842,7 +842,7 @@ select optgroup {
   max-width: 300px;
   margin: 4px auto 0;
   color: var(--hero-muted) !important;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   line-height: 1.45;
   text-align: center;
 }
@@ -1275,7 +1275,7 @@ select optgroup {
 
 @media (max-width: 760px) {
   #root .desktop-navigation__mobile-link {
-    font-size: 0.74rem;
+    font-size: 0.75rem;
     font-weight: 650;
   }
 }
@@ -1413,7 +1413,7 @@ select optgroup {
   }
 
   #root .desk-table {
-    font-size: 0.76rem;
+    font-size: 0.8125rem;
   }
 }
 
@@ -1451,6 +1451,8 @@ select optgroup {
   --color-ink: #F2F7FF;
   --color-ink-muted: #B8CBE4;
   --color-line: #35547C;
+  /* Предупреждение на тёмном фоне: #9a3412 здесь не читается. */
+  --warn-ink: #FFC46B;
 }
 
 html,
@@ -1500,7 +1502,12 @@ body {
   .market-heatmap, .market-ticker, .trust-strip, .system-status, .news-feed,
   .guide-teaser, .about-project, .section-boundary, .site-footer__panel,
   .page-signal-intro, .deferred-market-layout, .overview-status-panel,
-  .section-fallback, .initial-document__snapshot) {
+  .section-fallback, .initial-document__snapshot,
+  /* Карточка учётных цен ЦБ осталась светлой, когда весь сайт
+     уже был тёмным. Её текст по правилам ниже принудительно светлый — и
+     получалось белым по белому. Карточка обязана быть в этом же списке:
+     один список поверхностей, а не два разных мира на одной странице. */
+  .cbr-metals) {
   border-color: #35547C !important;
   background-color: #0D2140 !important;
   color: #F2F7FF !important;
@@ -1517,7 +1524,7 @@ body {
 #root :where(.overview-topics, .static-snapshot, .market-desk,
   .daily-brief, .daily-passport, .market-heatmap, .section-boundary,
   .page-signal-intro, .deferred-market-layout, .system-status, .news-feed,
-  .about-project, .site-footer__panel) {
+  .about-project, .site-footer__panel, .cbr-metals) {
   background: linear-gradient(145deg, #102747 0%, #0C203D 62%, #0B1D38 100%) !important;
   border: 1px solid #35547C !important;
   border-radius: 20px;
@@ -1941,7 +1948,7 @@ body {
 
 #root .overview-topic-card .overview-topic-card__description {
   color: #BDD0E8 !important;
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   line-height: 1.5;
 }
 

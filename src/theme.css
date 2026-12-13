@@ -1,0 +1,477 @@
+/* ==========================================================================
+   Единая тема и типографика Market Pulse
+   --------------------------------------------------------------------------
+   Зачем этот файл.
+
+   На сайте исторически лежали три слоя оформления: светлый редакционный
+   (`index.css`, `design-system.css`), «обновление бренда» (`brand-refresh.css`)
+   и «полночная» тема (`visual-refresh.css`, раздел `Market Pulse midnight
+   system`). Последний слой перекрашивал страницу в тёмно-синий через
+   `!important`, но перечислял поверхности поимённо — и всё, чего в списке не
+   было, оставалось светлым, а текст на нём принудительно становился светлым.
+   Так карточка учётных цен Банка России превращалась в белый лист с белыми
+   буквами: число верное, прочитать нельзя.
+
+   Здесь три вещи, которых не хватало:
+
+   1. Один набор токенов поверхности, текста и смысловых цветов. Компонент
+      больше не выбирает цвет сам — он берёт токен, а тему решает `:root`.
+      Поэтому следующая смена палитры не оставит «одну белую карточку».
+   2. Одна типографика. Минимальный кегль содержательного текста — 12 px
+      (0,75 rem), обычный — 15–16 px; мелкие подписи получают вес 550–600,
+      чтобы их читали, а не угадывали. Заголовки — 700–760, числа —
+      табличные, ссылки — 550.
+   3. Одна геометрия: секции — радиус 16 px (`--radius`), вложенные плитки —
+      12 px, отступы по шкале 8 px. Раньше на одной странице жили 15, 16, 17,
+      18 и 20 px.
+
+   Файл подключается последним (`src/main.tsx`), поэтому его правила
+   перекрывают всё, что было раньше. `!important` здесь — инструмент миграции:
+   без него не перебить более ранние `!important`. Когда старые слои будут
+   вычищены, эти флаги можно снимать по одному, ничего не меняя визуально.
+   ========================================================================== */
+
+:root {
+  /* Поверхности. Одна лестница: страница → карточка → плитка → утопленная. */
+  --surface-page: #07162d;
+  --surface-card: #0d2140;
+  --surface-raised: #12294a;
+  --surface-sunken: #0a1b34;
+
+  /* Линии: обычная рамка карточки и мягкий разделитель внутри неё. */
+  --rule: #35547c;
+  --rule-soft: #29486a;
+
+  /* Текст. Контраст к `--surface-card` указан в тесте темы. */
+  --text-strong: #f2f7ff;
+  --text-body: #e4eefb;
+  --text-muted: #b8cbe4;
+  --text-faint: #9db4d2;
+  --text-link: #83ddf1;
+  --text-warn: #ffc46b;
+  --text-up: #72e4b8;
+  --text-down: #ff8b9c;
+  --focus-ring: #72ddeb;
+
+  /* Типографическая шкала. Ниже 0,75 rem содержательный текст не опускается. */
+  --fs-label: 0.75rem;    /* 12 px — надзаголовки, шапки таблиц, сноски */
+  --fs-small: 0.8125rem;  /* 13 px — подписи, пояснения, статусы */
+  --fs-body: 0.9375rem;   /* 15 px — проза и табличные значения */
+
+  --weight-body: 450;
+  --weight-medium: 550;
+  --weight-strong: 650;
+  --weight-heading: 740;
+
+  --radius-tile: 12px;
+  --line-height-body: 1.65;
+  --line-height-small: 1.55;
+}
+
+/* --- 1. Основа ------------------------------------------------------------ */
+
+#root {
+  background: var(--surface-page) !important;
+  color: var(--text-body) !important;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 1rem;
+  font-weight: var(--weight-body);
+  line-height: var(--line-height-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+#root :where(h1) {
+  color: var(--text-strong) !important;
+  font-weight: 760;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+}
+
+/* Кегль заголовков не переписываем: он уже задан компонентами по сетке
+   (clamp от ширины экрана). Здесь — только вес, трекинг и цвет, то есть то,
+   чего в старых слоях было по три разных варианта на каждый уровень. */
+#root :where(h2) {
+  color: var(--text-strong) !important;
+  font-weight: var(--weight-heading);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+
+#root :where(h3) {
+  color: var(--text-strong) !important;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.32;
+}
+
+#root :where(h4, h5, h6) {
+  color: var(--text-strong) !important;
+  font-weight: var(--weight-strong);
+  line-height: 1.35;
+}
+
+/* Проза: интерлиньяж 1,65 и базовый цвет. Кегль и вес компоненты задают сами:
+   вводный абзац крупнее табличной подписи, и переписывать это одним правилом
+   значило бы стереть иерархию. Тонкий Inter на тёмном фоне выглядит светлее,
+   поэтому базовый вес поднят до 450 на самом корне. */
+#root :where(p, li, dd) {
+  color: var(--text-body) !important;
+  line-height: var(--line-height-body);
+}
+
+#root :where(small, figcaption, .text-xs, caption) {
+  font-size: var(--fs-small);
+  line-height: var(--line-height-small);
+  font-weight: var(--weight-medium);
+}
+
+/* Мелкие подписи, которые несут смысл: источник, время наблюдения, сноски.
+   Здесь вес выше — читателю важнее разобрать слова, чем сэкономить контраст. */
+#root :where(.static-snapshot__updated, .static-snapshot__coverage,
+  .static-snapshot__disclaimer, .static-snapshot__revision,
+  .static-snapshot__revision-warning, .period-basis-note, .freshness-legend,
+  .market-source, .market-desk__muted, .access-notice, .table-scroll-affordance__hint) {
+  font-size: var(--fs-small);
+  line-height: var(--line-height-small);
+  font-weight: var(--weight-medium);
+}
+
+#root .static-snapshot__disclaimer,
+#root .static-snapshot__coverage,
+#root .static-snapshot__updated,
+#root .period-basis-note,
+#root .freshness-legend,
+#root .market-source,
+#root .market-desk__muted {
+  color: var(--text-muted) !important;
+}
+
+/* Предупреждение о ревизии — единственное место, где мелкий текст кричит. */
+#root :where(.static-snapshot__revision, .static-snapshot__revision-warning) {
+  color: var(--text-warn) !important;
+  font-weight: var(--weight-strong);
+}
+
+/* --- 2. Ссылки и фокус ---------------------------------------------------- */
+
+#root a {
+  color: var(--text-link);
+  font-weight: var(--weight-medium);
+  text-decoration-color: rgb(131 221 241 / 0.45);
+  text-underline-offset: 0.18em;
+  transition: color 160ms ease, text-decoration-color 160ms ease;
+}
+
+#root a:hover {
+  color: #b2f4fa;
+  text-decoration-color: currentColor;
+}
+
+#root :where(a, button, [role="button"], summary, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--focus-ring) !important;
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* --- 3. Поверхности ------------------------------------------------------- */
+
+/* Единые правила поверхностей. Всё, что читается как «карточка
+   раздела», выглядит одинаково: тот же фон, та же рамка, тот же радиус и тот
+   же вертикальный ритм. */
+#root :where(.static-snapshot, .cbr-metals, .market-desk, .daily-brief,
+  .daily-passport, .market-heatmap, .section-boundary, .news-feed,
+  .about-project, .site-footer__panel, .overview-status-panel,
+  .section-fallback, .page-signal-intro, .overview-topics, .deferred-market-layout) {
+  border: 1px solid var(--rule) !important;
+  border-radius: var(--radius) !important;
+  background: var(--surface-card) !important;
+  background-image: none !important;
+  color: var(--text-body) !important;
+  box-shadow: none !important;
+}
+
+/* Плитки внутри карточек: светлее карточки на один шаг, радиус меньше. */
+#root :where(.static-snapshot__chart, .minute-grid article, .desk-watchlist article,
+  .initial-document__snapshot, .desk-empty, .pulse-orbit__status) {
+  border: 1px solid var(--rule-soft) !important;
+  border-radius: var(--radius-tile) !important;
+  background: var(--surface-raised) !important;
+  background-image: none !important;
+  color: var(--text-body) !important;
+  box-shadow: none !important;
+}
+
+/* Карточка учётных цен ЦБ: раньше единственная светлая поверхность на тёмной
+   странице. Теперь она такая же карточка, как соседи, и держит ту же сетку
+   отступов. */
+#root .cbr-metals {
+  padding: var(--space-3) !important;
+}
+
+#root .cbr-metals__intro h2 {
+  margin-block: 0 var(--space-1);
+}
+
+#root .cbr-metals__intro p {
+  max-width: 72ch;
+  color: var(--text-muted) !important;
+}
+
+#root .cbr-metals__intro .static-snapshot__revision-warning {
+  color: var(--text-warn) !important;
+}
+
+#root .cbr-metals__table table {
+  font-size: var(--fs-body);
+}
+
+/* --- 4. Таблицы ----------------------------------------------------------- */
+
+#root table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+#root thead th {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--rule) !important;
+  color: var(--text-muted) !important;
+  font-size: var(--fs-label);
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+#root :where(tbody th, tbody td) {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--rule-soft) !important;
+  color: var(--text-body) !important;
+  font-size: var(--fs-body);
+  font-weight: var(--weight-body);
+  line-height: 1.45;
+  vertical-align: top;
+}
+
+#root tbody th {
+  color: var(--text-strong) !important;
+  font-weight: var(--weight-strong);
+}
+
+#root tbody tr:last-child :where(th, td) {
+  border-bottom: 0 !important;
+}
+
+#root tbody tr:hover {
+  background: rgb(114 221 235 / 0.05) !important;
+}
+
+#root caption {
+  padding-block: var(--space-1);
+  color: var(--text-muted) !important;
+  font-size: var(--fs-small);
+  font-weight: var(--weight-medium);
+  text-align: left;
+}
+
+/* Числовые ячейки читаются как колонка: одинаковые разряды на одной линии. */
+#root :where(.tabular-nums, .static-snapshot__latest, .desk-price) {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+#root .static-snapshot__latest {
+  color: var(--text-strong) !important;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* Плитка статуса системы: зелёный #047857 на тёмном фоне давал 2,6:1 —
+   иконка и стрелка читались как случайные пятна. Теперь цвет смысловой
+   (ссылка / текст), а не «зелёный, потому что статус». */
+#root .overview-status-link {
+  border: 1px solid var(--rule-soft) !important;
+  border-radius: var(--radius-tile) !important;
+  background: var(--surface-raised) !important;
+  color: var(--text-body) !important;
+}
+
+#root :where(.overview-status-link__icon, .overview-status-link__arrow) {
+  color: var(--text-link) !important;
+}
+
+#root .overview-status-link__title {
+  color: var(--text-strong) !important;
+}
+
+#root :where(.overview-status-link__description, .overview-status-link__text) {
+  color: var(--text-muted) !important;
+}
+
+/* Карточки маршрутов — тот же радиус, что у остальных карточек. Раньше здесь
+   жили 18 px против 16 px рядом; на глаз это читалось как небрежность. */
+#root .overview-topics .overview-topic-card {
+  border-radius: var(--radius) !important;
+}
+
+/* --- 5. Полоса о доступе из России ---------------------------------------- */
+
+#root .access-notice {
+  border-color: rgb(255 196 107 / 0.38) !important;
+  background: rgb(255 196 107 / 0.1) !important;
+  color: var(--text-body) !important;
+}
+
+#root .access-notice strong {
+  color: var(--text-warn) !important;
+  font-weight: var(--weight-strong);
+}
+
+#root .access-notice__icon {
+  color: var(--text-warn) !important;
+}
+
+#root .table-scroll-affordance__hint {
+  color: var(--text-muted) !important;
+}
+
+/* --- 6. Брендовая подпись в шапке ----------------------------------------- */
+
+/* 8,6 px с трекингом 0,13em читались как серый шум. 11 px и вес 700 —
+   наименьший размер, при котором подпись остаётся подписью, а не текстурой. */
+#root .brand-tagline {
+  color: var(--text-muted) !important;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+
+#root .brand-tagline i {
+  color: var(--text-link);
+}
+
+/* --- 7. Декоративные микроподписи орбиты ---------------------------------- */
+
+/* Это `aria-hidden` графика, а не текст для чтения: увеличивать её до 12 px
+   значило бы сломать композицию героя. Держим 10 px и убираем там, где
+   прочитать их всё равно нельзя. */
+#root :where(.pulse-orbit__micro-label, .pulse-orbit__center-caption,
+  .pulse-orbit__center-label, .pulse-orbit__caption) {
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+
+@media (max-width: 1023px) {
+  #root :where(.pulse-orbit__micro-label, .pulse-orbit__center-caption) {
+    display: none !important;
+  }
+}
+
+#root .overview-hero .pulse-orbit__center-label {
+  font-size: 0.625rem !important;
+}
+
+/* --- 8. Кнопки и элементы управления -------------------------------------- */
+
+#root :where(button, [role="button"], input, select, textarea) {
+  font-size: var(--fs-small);
+  font-weight: var(--weight-medium);
+}
+
+#root :where(button, [role="button"]) > strong {
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #root :where(a, button, [role="button"], summary) {
+    transition: none !important;
+  }
+}
+
+/* --- 9. Навигация в подвале и контрастные состояния ----------------------- */
+/* У старых utility-классов `hover:bg-*` подстрока совпадала с глобальными
+   [class*="bg-…"]-правилами, поэтому фон применялся даже без наведения.
+   У всех ссылок подвала теперь собственная, одинаковая пара цветов. */
+#root .site-footer__links a.site-footer__link,
+#root .site-footer__links a.site-footer__link:visited {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--rule) !important;
+  border-radius: 12px;
+  background: #173657 !important;
+  color: var(--text-strong) !important;
+  font-size: 0.875rem;
+  font-weight: var(--weight-strong);
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+#root .site-footer__links a.site-footer__link:hover {
+  border-color: var(--focus-ring) !important;
+  background: #214b70 !important;
+  color: #fff !important;
+}
+
+#root .site-footer__links a.site-footer__link svg {
+  flex: none;
+  color: var(--text-link) !important;
+}
+
+/* Яркая акцентная заливка требует тёмного текста, в том числе у ссылки
+   «Перейти к содержанию», которая появляется при клавиатурном фокусе. */
+#root a.bg-accent-strong.text-white,
+#root a.bg-accent-strong.text-white:visited,
+#root a.bg-accent-strong.text-white:focus {
+  background: #72ddeb !important;
+  color: #07162d !important;
+}
+
+#root a.bg-accent-strong.text-white:hover {
+  background: #a2edf4 !important;
+  color: #07162d !important;
+}
+
+#root span.bg-accent-strong.text-white {
+  background: #72ddeb !important;
+  color: #07162d !important;
+}
+
+/* Бейджи разделов не должны зависеть от палитры светлой темы. */
+#root .section-theme-badge {
+  background: var(--surface-raised) !important;
+  color: var(--text-strong) !important;
+  font-size: var(--fs-label);
+  font-weight: var(--weight-strong);
+}
+
+/* В компонентах остались произвольные Tailwind-классы 10/11px, которых
+   сканирование CSS-исходников не видит. Не меняем SVG-графики: у их подписей
+   фиксированные координаты, увеличивать их нужно вместе с самой сеткой. */
+#root [class~="text-[10px]"]:not(text),
+#root [class~="text-[11px]"]:not(text) {
+  font-size: var(--fs-small);
+}
+
+/* Состояние загрузки остаётся различимым даже при недоступной кнопке. */
+#root .market-desk button:disabled {
+  opacity: 1;
+  color: var(--text-muted) !important;
+}
+
+/* На телефоне навигация занимает две строки. Не закрепляем её поверх
+   почти четверти экрана: меню остаётся наверху страницы и доступно при
+   прокрутке к началу. На планшетах и компьютерах шапка остаётся фиксированной. */
+@media (max-width: 767px) {
+  #root .site-header {
+    position: absolute;
+  }
+}
