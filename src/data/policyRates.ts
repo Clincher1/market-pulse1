@@ -22,6 +22,12 @@ export interface PolicyRate {
   ratePct: number;
   /** Дата, с которой действует текущее значение. */
   effectiveDate: string;
+  /**
+   * `false` — дата взята с начала окна запроса, а не из решения банка: ставка
+   * держится дольше, чем BIS отдал по запросу. Такую дату нельзя печатать как
+   * «действует с» — только как «не позднее».
+   */
+  effectiveDateExact: boolean;
   /** Последняя дата наблюдения BIS (может быть позже даты вступления в силу). */
   observedDate: string;
   previousRatePct: number | null;
@@ -48,6 +54,7 @@ interface CacheRow {
   instrument?: unknown;
   rate_pct?: unknown;
   effective_date?: unknown;
+  effective_date_exact?: unknown;
   observed_date?: unknown;
   previous_rate_pct?: unknown;
   change_pp?: unknown;
@@ -92,6 +99,7 @@ export function mapPolicyRateRow(row: CacheRow): PolicyRate | null {
     instrument: String(row.instrument ?? '').trim(),
     ratePct,
     effectiveDate,
+    effectiveDateExact: row.effective_date_exact !== false,
     observedDate: String(row.observed_date ?? '').slice(0, 10),
     previousRatePct: finiteOrNull(row.previous_rate_pct),
     changePp: finiteOrNull(row.change_pp),

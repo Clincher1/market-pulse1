@@ -191,6 +191,11 @@ export function summarisePolicyRate(observations, options = {}) {
   return {
     ratePct: latest.value,
     effectiveDate: points[runStart].date,
+    // Начало ряда не означает «в этот день ставку изменили»: если значение
+    // держится дольше запрошенного окна, первая точка ряда — просто граница
+    // окна. Такая дата годится только в форме «не позднее», иначе таблица
+    // утверждала бы дату решения, которой не видела.
+    effectiveDateExact: runStart > 0,
     observedDate: latest.date,
     previousRatePct: previous ? previous.value : null,
     changePp: previous ? Math.round((latest.value - previous.value) * 10000) / 10000 : null,
