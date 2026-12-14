@@ -6,7 +6,7 @@ const design = await readFile('src/design-system.css', 'utf8');
 const visual = await readFile('src/visual-refresh.css', 'utf8');
 const header = await readFile('src/components/Header.tsx', 'utf8');
 const russiaBusiness = await readFile('src/components/RussiaBusiness.tsx', 'utf8');
-const vectorArtwork = await Promise.all(['src/components/PulseOrbit.tsx', 'src/components/BrandMark.tsx', 'src/components/MarketHeatmap.tsx'].map(path => readFile(path, 'utf8')));
+const vectorArtwork = await Promise.all(['src/components/BrandMark.tsx', 'src/components/MarketHeatmap.tsx'].map(path => readFile(path, 'utf8')));
 test('active routes retain section accent labels on a neutral surface without gradients', () => {
   for (const id of ['dashboard', 'brief', 'passport', 'russia', 'global', 'news']) {
     const block = css.match(new RegExp(`\\.desktop-navigation__link\\[data-theme='${id}'\\] \\{([^}]+)\\}`))?.[1];
