@@ -1,12 +1,9 @@
 import snapshot from '../../../data/snapshot.json' with { type: 'json' };
 
 const SITE_URL = 'https://market-pulse1-eta.vercel.app/';
-const MAX_AGE_MS = 72 * 60 * 60 * 1000;
-// EIA publishes the spot series with a delay; the monitoring budget is 10 days.
-const EIA_BRENT_MAX_AGE_MS = 10 * 24 * 60 * 60 * 1000;
-const dayFormatter = new Intl.DateTimeFormat('ru-RU', {
-  day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC',
-});
+// A daily post must not present an hours-old quote as fresh. This display
+// threshold is separate from provider uptime and market-closure monitoring.
+const GOLD_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 const timeFormatter = new Intl.DateTimeFormat('ru-RU', {
   day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
   timeZone: 'Europe/Moscow',
@@ -32,58 +29,41 @@ function exportedDate(data, now) {
   return parsed && !parsed.dateOnly && parsed.date.getTime() <= now.getTime() ? parsed.date : null;
 }
 
-function figureLines(data, now, exportedAt) {
-  const figures = [
-    { ticker: 'RBRTE.D', label: 'Brent, спот (EIA)', maxAgeMs: EIA_BRENT_MAX_AGE_MS },
-    { ticker: 'XAU', label: 'Золото XAU/USD', maxAgeMs: MAX_AGE_MS },
-  ];
-  const items = Array.isArray(data?.items) ? data.items : [];
-  const blocks = [];
-  for (const { ticker, label, maxAgeMs } of figures) {
-    const item = items.find(candidate => candidate?.ticker === ticker);
-    if (!item || typeof item.value !== 'string' || !item.value.trim()) continue;
-    const observed = parseObservedAt(item.observedAt);
-    const value = Number(item.value);
-    if (!observed || !Number.isFinite(value) || value <= 0 ||
-        observed.date.getTime() > now.getTime() || observed.date.getTime() > exportedAt.getTime() ||
-        now.getTime() - observed.date.getTime() > maxAgeMs) continue;
-    const formatted = numberFormatter.format(value);
-    const sourceName = String(item.source?.name ?? '').toLowerCase();
-    if (ticker === 'RBRTE.D') {
-      if (sourceName !== 'u.s. eia' || !observed.dateOnly || item.unit !== 'USD за баррель') continue;
-      blocks.push([
-        `<b>${label}</b>`,
-        `<b>${formatted} USD / баррель</b>`,
-        `Наблюдение: ${dayFormatter.format(observed.date)}`,
-        '<a href="https://www.eia.gov/dnav/pet/hist/RBRTED.htm">Source: U.S. Energy Information Administration</a>',
-        'Публикация EIA выходит с задержкой.',
-      ].join('\n'));
-    } else {
-      if (observed.dateOnly || item.unit !== 'USD за тройскую унцию') continue;
-      const goldprice = sourceName === 'goldprice.dev';
-      if (!goldprice && sourceName !== 'gold-api.com') continue;
-      const sourceLine = goldprice
-        ? '<a href="https://goldprice.dev/">GoldPrice.dev</a> · задержка 15 минут'
-        : '<a href="https://gold-api.com/">gold-api.com</a>';
-      blocks.push([
-        `<b>${label}</b>`,
-        `<b>${formatted} USD / тр. унцию</b>`,
-        `${goldprice ? 'Время расчёта источника' : 'Время котировки'}: ${timeFormatter.format(observed.date)} МСК`,
-        sourceLine,
-      ].join('\n'));
-    }
+function goldBlock(data, now, exportedAt) {
+  const item = Array.isArray(data?.items) ? data.items.find(candidate => candidate?.ticker === 'XAU') : null;
+  const observed = parseObservedAt(item?.observedAt);
+  const value = typeof item?.value === 'string' && item.value.trim() ? Number(item.value) : NaN;
+  const sourceName = String(item?.source?.name ?? '').toLowerCase();
+  const goldprice = sourceName === 'goldprice.dev';
+  if (!exportedAt || !observed || observed.dateOnly || !Number.isFinite(value) || value <= 0 ||
+      observed.date.getTime() > now.getTime() || observed.date.getTime() > exportedAt.getTime() ||
+      now.getTime() - observed.date.getTime() > GOLD_MAX_AGE_MS ||
+      item.unit !== 'USD за тройскую унцию' || (!goldprice && sourceName !== 'gold-api.com')) {
+    return '<b>Золото XAU/USD</b>\nСвежая котировка недоступна.';
   }
-  return blocks;
+  const sourceLine = goldprice
+    ? '<a href="https://goldprice.dev/">GoldPrice.dev</a> · задержка 15 минут'
+    : '<a href="https://gold-api.com/">gold-api.com</a>';
+  return [
+    '<b>Золото XAU/USD</b>',
+    `<b>${numberFormatter.format(value)} USD / тр. унцию</b>`,
+    `${goldprice ? 'Время расчёта источника' : 'Время котировки'}: ${timeFormatter.format(observed.date)} МСК`,
+    sourceLine,
+  ].join('\n');
 }
 
 /** HTML is limited to static labels and allowlisted URLs; no upstream text is embedded. */
 export function dailyPostText(now = new Date(), data = snapshot) {
   const exported = exportedDate(data, now);
-  const blocks = exported ? figureLines(data, now, exported) : [];
   return [
     '<b>📊 Market Pulse · срез рынков</b>',
-    ...(blocks.length ? [`Снимок выгружен: ${timeFormatter.format(exported)} МСК`, ...blocks]
-      : ['Подходящие данные из снимка сейчас недоступны.']),
+    exported ? `Снимок выгружен: ${timeFormatter.format(exported)} МСК` : 'Время снимка не подтверждено.',
+    [
+      '<b>Brent</b>',
+      'Текущая котировка недоступна. Дневные данные EIA публикуются с задержкой; прошлую цену не выдаём за сегодняшнюю.',
+      '<a href="https://www.eia.gov/dnav/pet/hist/RBRTED.htm">Source: U.S. Energy Information Administration</a>',
+    ].join('\n'),
+    goldBlock(data, now, exported),
     `<a href="${SITE_URL}">Открыть Market Pulse →</a>`,
     'Не является инвестиционной рекомендацией.',
   ].join('\n\n');

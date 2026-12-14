@@ -179,6 +179,7 @@ export default function DailyBrief() {
             {` · закрытия ${formatSeriesValue(move.previousValue, asset.price)} → ${formatSeriesValue(move.value, asset.price)}`}
             {asset.sourceLabel ? ` · источник ${asset.sourceLabel}` : ''}
             {` · ${formatDateOnly(move.previousDate)} → ${formatDateOnly(move.date)}; (последнее / предыдущее − 1) × 100 %`}. Периоды активов могут различаться.
+            {['brent-spot-eia', 'wti-cushing-eia', 'henry-hub-eia'].includes(asset.id) && ' Данные EIA опубликованы с задержкой, это не текущая цена.'}
           </>
         ),
       });

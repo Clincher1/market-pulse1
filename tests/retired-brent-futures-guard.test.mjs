@@ -188,7 +188,8 @@ test('спот EIA — единственный Brent на каждой пове
   assert.doesNotMatch(series, /BZ=F|GSPC/);
 
   const telegram = await read('api/telegram/channel/daily-message.js');
-  assert.match(telegram, /ticker: 'RBRTE\.D', label: 'Brent, спот \(EIA\)'/);
+  assert.match(telegram, /Текущая котировка недоступна/);
+  assert.doesNotMatch(telegram, /ticker: 'RBRTE\.D'/);
   const brief = await read('api/brief-image.js');
   assert.match(brief, /KNOWN_ASSET_IDS = \['usd-eur', 'brent-spot-eia', 'gold', 'btc'\]/);
   assert.match(brief, /'brent-spot-eia' \? 'eia_brent_rbrte_d'/);

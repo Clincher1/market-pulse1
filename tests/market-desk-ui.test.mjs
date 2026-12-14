@@ -195,3 +195,11 @@ test('comparison table region is keyboard focusable and named', async () => {
   region.focus();
   assert.equal(document.activeElement, region);
 });
+
+test('Brent favorite identifies the price as delayed EIA data', async () => {
+  await mount({ stored: '["brent-spot-eia"]' });
+  const card = container.querySelector('.desk-watchlist article');
+  assert.match(card.textContent, /EIA с задержкой, не текущая цена/);
+  assert.match(card.textContent, /26\.10\.2026/);
+  assert.match(card.textContent, /27\.10\.2026/);
+});

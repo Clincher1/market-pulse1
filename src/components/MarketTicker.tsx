@@ -72,6 +72,9 @@ export default function MarketTicker() {
               <div className="mt-[var(--space-1)] truncate text-lg font-extrabold tabular-nums text-text-primary">
                 {missing ? '—' : formatPriceText(asset.price)}
               </div>
+              {['brent-spot-eia', 'wti-cushing-eia', 'henry-hub-eia'].includes(asset.id) && !missing && (
+                <div className="eia-delay-note mt-[var(--space-1)]">Данные EIA с задержкой, не текущая цена; % к предыдущему наблюдению.</div>
+              )}
               <div className="mt-[var(--space-1)] text-[11px] leading-tight text-text-secondary">
                 {loading && !missing ? 'проверяем источник…' : stamp || 'момент не указан'}
                 {isFallback && !missing ? ' · резервное значение' : ''}

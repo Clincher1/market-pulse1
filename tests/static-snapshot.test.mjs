@@ -66,7 +66,7 @@ test('home snapshot preserves all supplied values, dates, units, source links an
   const doc = dom.window.document;
   const section = doc.querySelector('[aria-labelledby="static-snapshot-title"]');
   assert.equal(section.querySelector('h2').textContent, 'Статический снимок данных');
-  assert.ok(section.textContent.includes('Данные актуальны на момент сборки'));
+  assert.ok(section.textContent.includes('дата каждого наблюдения может быть раньше'));
   const exportedAt = [...section.querySelectorAll('time')].find(time => time.dateTime === snapshot.exportedAt);
   assert.equal(exportedAt.dateTime, snapshot.exportedAt);
   assert.equal(exportedAt.textContent, formatObservationTimestamp(snapshot.exportedAt));
@@ -82,6 +82,7 @@ test('home snapshot preserves all supplied values, dates, units, source links an
     // Имя инструмента — литерал (в «Brent, спот (EIA)» есть скобки), поэтому startsWith, а не RegExp.
     assert.ok(figure.querySelector('img').getAttribute('alt').startsWith(`${item.instrument}. `), 'alt names the instrument');
     assert.ok(figure.textContent.includes(item.source.name));
+    if (item.ticker === 'RBRTE.D') assert.match(figure.textContent, /EIA с задержкой, не текущая цена/);
     assert.ok(figure.textContent.includes(Number(item.value).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })));
     if (observations.length < snapshotHistoryDays(item.ticker)) {
       assert.match(figure.textContent, /Период: \d{2}\.\d{2}\.\d{4} — \d{2}\.\d{2}\.\d{4} · \d+ наблюдени[еяй]/);
@@ -105,6 +106,10 @@ test('home snapshot preserves all supplied values, dates, units, source links an
     assert.equal(row.querySelector('th[scope="row"]').textContent, `${item.ticker} — ${item.instrument}`);
     const cells = row.querySelectorAll('td');
     assertSnapshotValueCell(cells[0], item);
+    if (item.ticker === 'RBRTE.D') {
+      assert.match(cells[0].textContent, /EIA с задержкой, не текущая цена/);
+      assert.equal(cells[2].querySelector('time').getAttribute('datetime'), item.observedAt);
+    }
     assert.equal(cells[1].textContent, item.unit);
     assert.equal(cells[2].querySelector('time').getAttribute('datetime'), item.observedAt);
     assert.equal(cells[2].textContent, formatObservationTimestamp(item.observedAt));

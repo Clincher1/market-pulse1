@@ -76,3 +76,11 @@ test('money card uses RUONIA source only when RUONIA is the main available value
   await mount(0, markets.filter(m => m.id !== 'key-rate'));
   assert.equal(fact('Стоимость денег').getAttribute('href'), 'https://www.cbr.ru/hd_base/ruonia/');
 });
+
+test('Brent business card dates and identifies the delayed historical price and change', async () => {
+  await mount(6.48);
+  const oil = fact('Нефть').textContent;
+  assert.match(oil, /20\.11\.2026/);
+  assert.match(oil, /наблюдение с задержкой, не текущая цена/);
+  assert.match(oil, /к предыдущему наблюдению/);
+});

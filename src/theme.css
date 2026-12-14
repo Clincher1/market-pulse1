@@ -496,3 +496,17 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+
+/* Отдельная метка у исторических значений энергоносителей EIA. */
+#root .eia-delay-note {
+  display: block;
+  color: #713f12 !important;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  border-radius: 0.375rem;
+  padding: 0.25rem 0.4rem;
+  font-size: var(--fs-small);
+  font-weight: var(--weight-strong);
+  line-height: var(--line-height-small);
+  overflow-wrap: anywhere;
+}
