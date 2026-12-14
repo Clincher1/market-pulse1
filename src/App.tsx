@@ -148,7 +148,6 @@ function DashboardPage() {
 
         <motion.div className="overview-hero__visual" {...appear(0.14)}>
           <PulseOrbit />
-          <p className="page-signal-intro__route-legend">Цвет маршрута — цвет раздела. Заполненный узел — вы здесь.</p>
         </motion.div>
       </section>
 

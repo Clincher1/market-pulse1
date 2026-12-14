@@ -1062,7 +1062,7 @@ function AssetPanel({
     return () => {
       cancelled = true;
     };
-  }, [asset.id, asset.sourceLabel, asset.sparkDates, asset.sparkline]);
+  }, [asset]);
 
   const history =
     historyState.assetId === asset.id && historyState.status === "ready"
@@ -1531,7 +1531,7 @@ function AssetPanel({
             </p>
           )}
           <p className="mt-[var(--space-2)] text-xs leading-relaxed text-text-secondary">
-            Это дневные закрытия, а не поток котировок в реальном времени.
+            Это дневные наблюдения, а не поток котировок в реальном времени. Не все они являются официальными закрытиями.
           </p>
         </section>
       </div>

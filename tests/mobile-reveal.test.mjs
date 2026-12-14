@@ -31,7 +31,8 @@ test('mobile reveal copy is opaque in CSS and motion never starts reveal content
 test('reduced motion is respected globally and absent IntersectionObserver leaves reveal content visible', () => {
   assert.match(main, /<MotionConfig reducedMotion="user">/);
   assert.match(files[0], /typeof IntersectionObserver !== 'undefined'/);
-  assert.match(files[2], /initial=\{false\}/);
+  assert.match(files[2], /prefers-reduced-motion: reduce/);
+  assert.doesNotMatch(files[2], /initial=\{\{\s*opacity:/);
 });
 
 test('mobile primary navigation scrolls horizontally and displays a right-edge fade cue', () => {

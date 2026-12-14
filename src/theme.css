@@ -475,3 +475,24 @@
     position: absolute;
   }
 }
+
+/* Длинные цитаты и адреса источников не должны обрезаться на узком экране. */
+#root main :where(blockquote, dd) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Описания меню читаются целиком, а не теряются за многоточием. */
+#root .desktop-navigation__menu-description {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+/* На очень узком телефоне заголовок должен помещаться внутри карточки. */
+#root .overview-topic-card__copy {
+  min-width: 0;
+}
+#root .overview-topic-card__title {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

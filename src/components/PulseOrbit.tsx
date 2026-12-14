@@ -1,159 +1,118 @@
-import { m as motion, useReducedMotion } from 'framer-motion';
-import { ArrowUpRight, Globe2, Landmark, Newspaper } from 'lucide-react';
-import { PAGE_PATHS } from '@/lib/routes';
+import { useCallback, useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { geoGraticule10, geoOrthographic, geoPath } from 'd3-geo';
+import { feature } from 'topojson-client';
+import type { GeometryCollection, Topology } from 'topojson-specification';
+import landTopology from 'world-atlas/land-110m.json';
 import BrandMark from './BrandMark';
+import './pulse-globe.css';
 
-const ORBIT_LINKS = [
-  {
-    href: PAGE_PATHS.russia,
-    label: 'Россия',
-    detail: 'рынки и бизнес',
-    icon: Landmark,
-    className: 'pulse-orbit__link--russia',
-  },
-  {
-    href: PAGE_PATHS.global,
-    label: 'Мир',
-    detail: 'мировые ориентиры',
-    icon: Globe2,
-    className: 'pulse-orbit__link--world',
-  },
-  {
-    href: PAGE_PATHS.news,
-    label: 'Публикации',
-    detail: 'источники и контекст',
-    icon: Newspaper,
-    className: 'pulse-orbit__link--news',
-  },
-];
+// Natural Earth land outlines via world-atlas (ISC; Natural Earth data is public domain).
+const topology = landTopology as unknown as Topology<{ land: GeometryCollection }>;
+const land = feature(topology, topology.objects.land);
+const graticule = geoGraticule10();
+const STEP = 0.38;
 
-/** Abstract vector artwork for the overview hero; it is not a live chart. */
+/** A decorative globe, not a map of market data. Drag, touch or use arrow keys. */
 export default function PulseOrbit() {
-  const reduceMotion = useReducedMotion();
+  const globeRef = useRef<HTMLDivElement>(null);
+  const landRef = useRef<SVGPathElement>(null);
+  const gridRef = useRef<SVGPathElement>(null);
+  const rotation = useRef<[number, number]>([-20, -15]);
+  const pointer = useRef<{ id: number; x: number; y: number } | null>(null);
+
+  const renderGlobe = useCallback(() => {
+    const projection = geoOrthographic().translate([200, 200]).scale(171)
+      .rotate([rotation.current[0], rotation.current[1], 0]).clipAngle(90).precision(0.6);
+    const path = geoPath(projection);
+    landRef.current?.setAttribute('d', path(land) ?? '');
+    gridRef.current?.setAttribute('d', path(graticule) ?? '');
+  }, []);
+
+  useEffect(() => {
+    renderGlobe();
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let visible = true;
+    let frame = 0;
+    let previous = 0;
+    const animate = (now: number) => {
+      if (!previous) previous = now;
+      if (now - previous >= 40) {
+        if (!pointer.current) {
+          rotation.current[0] = (rotation.current[0] + Math.min(now - previous, 100) * 0.003) % 360;
+          renderGlobe();
+        }
+        previous = now;
+      }
+      frame = window.requestAnimationFrame(animate);
+    };
+    const updateAnimation = () => {
+      if (visible && !media.matches && !frame) frame = window.requestAnimationFrame(animate);
+      if ((!visible || media.matches) && frame) {
+        window.cancelAnimationFrame(frame);
+        frame = 0;
+        previous = 0;
+      }
+    };
+    const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      updateAnimation();
+    });
+    if (globeRef.current) observer?.observe(globeRef.current);
+    media.addEventListener('change', updateAnimation);
+    updateAnimation();
+    return () => { window.cancelAnimationFrame(frame); observer?.disconnect(); media.removeEventListener('change', updateAnimation); };
+  }, [renderGlobe]);
+
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    pointer.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const drag = pointer.current;
+    if (!drag || drag.id !== event.pointerId) return;
+    rotation.current = [rotation.current[0] + (event.clientX - drag.x) * STEP,
+      Math.max(-85, Math.min(85, rotation.current[1] - (event.clientY - drag.y) * STEP))];
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    renderGlobe();
+  }
+  function endPointer(event: PointerEvent<HTMLDivElement>) {
+    if (pointer.current?.id === event.pointerId) pointer.current = null;
+  }
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const steps: Record<string, [number, number]> = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, 10], ArrowDown: [0, -10] };
+    const step = steps[event.key];
+    if (!step) return;
+    event.preventDefault();
+    rotation.current = [rotation.current[0] + step[0], Math.max(-85, Math.min(85, rotation.current[1] + step[1]))];
+    renderGlobe();
+  }
 
   return (
-    <nav
-      className="pulse-orbit"
-      aria-label="Быстрые ссылки: российские рынки, мировые рынки и публикации. Графика декоративная и не показывает рыночные данные."
-    >
-      <div className="pulse-orbit__aura pulse-orbit__aura--blue" aria-hidden="true" />
-      <div className="pulse-orbit__aura pulse-orbit__aura--mint" aria-hidden="true" />
-      <div className="pulse-orbit__mesh" aria-hidden="true" />
-
-      <svg
-        className="pulse-orbit__mobile-scene"
-        viewBox="0 0 360 300"
-        preserveAspectRatio="none"
-        fill="none"
-        aria-hidden="true"
-      >
-        <circle cx="180" cy="150" r="146" fill="#eef1f4" />
-        <ellipse className="pulse-orbit__mobile-track pulse-orbit__mobile-track--far" cx="180" cy="150" rx="140" ry="77" transform="rotate(-27 180 150)" />
-        <ellipse className="pulse-orbit__mobile-track pulse-orbit__mobile-track--near" cx="180" cy="150" rx="104" ry="57" transform="rotate(31 180 150)" />
-        <path
-          className="pulse-orbit__mobile-thread"
-          d="M24 207C75 122 119 99 163 133C208 168 247 211 334 89"
-          stroke="#6b7b8f"
-        />
-        <path
-          className="pulse-orbit__mobile-runner"
-          d="M24 207C75 122 119 99 163 133C208 168 247 211 334 89"
-          pathLength="100"
-          stroke="#6b7b8f"
-        />
-        <circle className="pulse-orbit__mobile-node pulse-orbit__mobile-node--mint" cx="56" cy="177" r="3.4" />
-        <circle className="pulse-orbit__mobile-node pulse-orbit__mobile-node--violet" cx="288" cy="119" r="4" />
-        <circle className="pulse-orbit__mobile-node pulse-orbit__mobile-node--cyan" cx="323" cy="104" r="2.8" />
-        <circle className="pulse-orbit__mobile-star" cx="107" cy="78" r="1.4" />
-        <circle className="pulse-orbit__mobile-star" cx="257" cy="62" r="1.2" />
-        <circle className="pulse-orbit__mobile-star" cx="302" cy="209" r="1.3" />
-        <circle className="pulse-orbit__mobile-star" cx="83" cy="242" r="1.1" />
-      </svg>
-
-      <svg className="pulse-orbit__chart" viewBox="0 0 640 600" fill="none" aria-hidden="true">
-        <circle className="pulse-orbit__chart-ring pulse-orbit__chart-ring--outer" cx="320" cy="292" r="252" />
-        <circle className="pulse-orbit__chart-ring pulse-orbit__chart-ring--inner" cx="320" cy="292" r="196" />
-        <ellipse className="pulse-orbit__chart-orbit" cx="320" cy="292" rx="239" ry="114" transform="rotate(-28 320 292)" />
-        <path d="M60 292H580M320 32V552" className="pulse-orbit__crosshair" />
-        <path d="M75 362H166L195 309L232 414L265 339L296 353L330 302L371 329L413 219L457 263L489 240L565 240V460H75V362Z" fill="rgba(90,100,114,0.08)" />
-        <path
-          d="M75 362H166L195 309L232 414L265 339L296 353L330 302L371 329L413 219L457 263L489 240L565 240"
-          className="pulse-orbit__chart-line"
-          pathLength="100"
-        />
-        <path
-          d="M75 362H166L195 309L232 414L265 339L296 353L330 302L371 329L413 219L457 263L489 240L565 240"
-          className="pulse-orbit__chart-runner"
-          pathLength="100"
-        />
-        <circle className="pulse-orbit__chart-node" cx="232" cy="414" r="5" />
-        <circle className="pulse-orbit__chart-node pulse-orbit__chart-node--bright" cx="413" cy="219" r="6" />
-        <circle className="pulse-orbit__chart-node pulse-orbit__chart-node--mint" cx="565" cy="240" r="5" />
-      </svg>
-
-      <div className="pulse-orbit__center" aria-hidden="true">
-        <span className="pulse-orbit__center-halo" />
-        <span className="pulse-orbit__center-label">MARKET PULSE</span>
-        <BrandMark className="pulse-orbit__brand" />
-        <svg className="pulse-orbit__mobile-mark" viewBox="0 0 100 54" fill="none" aria-hidden="true">
-          <path
-            d="M8 29H22L29 15L37 40L46 21L53 29H68L77 14"
-            stroke="#3f83a1"
-            strokeWidth="4.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            className="pulse-orbit__mobile-mark-flow"
-            d="M8 29H22L29 15L37 40L46 21L53 29H68L77 14"
-            pathLength="100"
-            stroke="#F0FFFC"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <circle className="pulse-orbit__mobile-mark-node" cx="77" cy="14" r="3.5" />
+    <div className="pulse-globe">
+      <div className="pulse-globe__halo" aria-hidden="true" />
+      <div ref={globeRef} className="pulse-globe__control" tabIndex={0} role="application"
+        aria-label="Декоративный земной шар Market Pulse. Вращайте мышью, пальцем или стрелками клавиатуры."
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endPointer}
+        onPointerCancel={endPointer} onLostPointerCapture={endPointer} onKeyDown={onKeyDown}>
+        <svg className="pulse-globe__map" viewBox="0 0 400 400" aria-hidden="true">
+          <defs>
+            <radialGradient id="globe-ocean" cx="35%" cy="25%" r="80%"><stop stopColor="#1c6381" /><stop offset="0.55" stopColor="#103b5c" /><stop offset="1" stopColor="#071b34" /></radialGradient>
+            <radialGradient id="globe-shade" cx="35%" cy="24%" r="78%"><stop offset="0.4" stopColor="#00162c" stopOpacity="0" /><stop offset="1" stopColor="#001020" stopOpacity="0.75" /></radialGradient>
+          </defs>
+          <circle cx="200" cy="200" r="171" fill="url(#globe-ocean)" />
+          <path ref={gridRef} className="pulse-globe__grid" />
+          <path ref={landRef} className="pulse-globe__land" />
+          <circle cx="200" cy="200" r="171" fill="url(#globe-shade)" />
+          <circle cx="200" cy="200" r="171" className="pulse-globe__edge" />
         </svg>
-        <span className="pulse-orbit__center-caption">факты · источники · контекст</span>
+        <div className="pulse-globe__emblem" aria-hidden="true">
+          <span className="pulse-globe__ring" />
+          <BrandMark className="pulse-globe__mark" />
+        </div>
       </div>
-
-      <div className="pulse-orbit__status" aria-hidden="true">
-        <span className="pulse-orbit__status-dot" />
-        <span>КАРТА РЫНКОВ</span>
-        <span className="pulse-orbit__status-divider" />
-        <span>БЕЗ ЛИШНЕГО ШУМА</span>
-      </div>
-
-      {ORBIT_LINKS.map((link, index) => {
-        const Icon = link.icon;
-        return (
-          <motion.a
-            key={link.href}
-            href={link.href}
-            className={`pulse-orbit__link ${link.className}`}
-            initial={false}
-            animate={{ y: 0, scale: 1 }}
-            transition={
-              reduceMotion || typeof IntersectionObserver === 'undefined'
-                ? { duration: 0 }
-                : { duration: 0.54, delay: 0.2 + index * 0.11, ease: 'easeOut' }
-            }
-            whileHover={reduceMotion ? undefined : { y: -5, scale: 1.035 }}
-            whileTap={reduceMotion ? undefined : { scale: 0.98 }}
-          >
-            <span className="pulse-orbit__link-icon" aria-hidden="true">
-              <Icon className="h-[18px] w-[18px]" />
-            </span>
-            <span className="pulse-orbit__link-copy">
-              <span className="pulse-orbit__link-title">{link.label}</span>
-              <span className="pulse-orbit__link-detail">{link.detail}</span>
-            </span>
-            <ArrowUpRight className="pulse-orbit__link-arrow" aria-hidden="true" />
-          </motion.a>
-        );
-      })}
-
-      <span className="pulse-orbit__micro-label" aria-hidden="true">OBSERVE · VERIFY · UNDERSTAND</span>
-    </nav>
+      <p className="pulse-globe__hint">Вращайте шар мышью или пальцем</p>
+    </div>
   );
 }

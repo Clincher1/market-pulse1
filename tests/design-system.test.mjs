@@ -55,7 +55,7 @@ test('buttons and navigation use one coherent navy-and-cyan control style', asyn
 test('route legend and period-basis note use existing displayed history endpoints', () => {
   const legend = 'Цвет маршрута — цвет раздела. Заполненный узел — вы здесь.';
   assert.ok(intro.includes(legend));
-  assert.ok(dashboard.includes(legend));
+  assert.ok(!dashboard.includes(legend), "the globe is no longer a route diagram");
   assert.match(intro, /<title>Вы здесь<\/title>/);
   assert.match(heatmap, /Процент периода считается по последним датированным точкам ряда/);
   assert.match(heatmap, /function tileColor\(change: number, cap: number, paletteId: PaletteId\)/);
