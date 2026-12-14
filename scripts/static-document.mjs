@@ -136,6 +136,7 @@ function renderSnapshotCharts(snapshot) {
       <figcaption>
         <strong>${escape(row.instrument)}</strong>
         <span class="static-snapshot__latest">${escape(snapshotNumberFormat.format(Number(row.value)))} ${escape(row.unit)}</span>
+        ${row.ticker === 'RBRTE.D' ? '<span class="eia-delay-note">Дневное наблюдение EIA с задержкой, не текущая цена.</span>' : ''}
         ${row.revision ? `<small class="static-snapshot__revision">Значение за дату пересмотрено источником${row.revision.status === 'pending review' ? ' · ожидает проверки' : ''}</small>` : ''}
         <span>Наблюдение: <time datetime="${escape(row.observedAt)}">${escape(snapshotDateLabel(row.observedAt))}</time></span>
         <span>Источник: <a href="${escape(row.source.url)}">${escape(row.source.name)}</a></span>
@@ -156,7 +157,7 @@ function renderSnapshot() {
   const rows = snapshot.items.map(row => `
               <tr>
                 <th scope="row">${escape(row.ticker)} — ${escape(row.instrument)}</th>
-                <td>${escape(Number(row.value).toFixed(2))}${row.revision ? `<br><small class="static-snapshot__revision">Значение за дату пересмотрено источником${row.revision.status === 'pending review' ? ' · ожидает проверки' : ''}</small>` : ''}</td>
+                <td>${escape(Number(row.value).toFixed(2))}${row.ticker === 'RBRTE.D' ? '<span class="eia-delay-note">Дневное наблюдение EIA с задержкой, не текущая цена.</span>' : ''}${row.revision ? `<br><small class="static-snapshot__revision">Значение за дату пересмотрено источником${row.revision.status === 'pending review' ? ' · ожидает проверки' : ''}</small>` : ''}</td>
                 <td>${escape(row.unit)}</td>
                 <td class="static-snapshot__date"><time datetime="${escape(row.observedAt)}">${escape(formatObservationTimestamp(row.observedAt))}</time></td>
                 <td><a href="${escape(row.source.url)}">${escape(row.source.name)}</a></td>
@@ -166,8 +167,8 @@ function renderSnapshot() {
         <section aria-labelledby="static-snapshot-title">
           <h2 id="static-snapshot-title">Статический снимок данных</h2>
           ${revisionWarning}
-          <p>Данные актуальны на момент сборки. Это сохранённый снимок доступных данных,
-          а не котировки в реальном времени; даты наблюдений указаны отдельно.</p>
+          <p>Снимок содержит данные, доступные при выгрузке; дата каждого наблюдения может быть раньше.
+          Это не котировки в реальном времени.</p>
           <p>Снимок выгружен:
             <time datetime="${escape(snapshot.exportedAt)}">${escape(formatObservationTimestamp(snapshot.exportedAt))}</time>.
             Данные могут поступать с задержкой.</p>

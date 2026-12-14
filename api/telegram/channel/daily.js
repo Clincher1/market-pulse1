@@ -113,6 +113,7 @@ export function createTelegramChannelDailySender({ env = process.env, fetchImpl 
       const sent = await telegramCall(fetchImpl, token, 'sendMessage', {
         chat_id: channelId,
         text: dailyPostText(now()),
+        parse_mode: 'HTML',
         disable_web_page_preview: true,
       });
       if (!sent.ok) {

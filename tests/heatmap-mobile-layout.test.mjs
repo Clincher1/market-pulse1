@@ -67,3 +67,16 @@ test('heatmap change and scale wrap independently instead of clipping the scale 
   assert.match(html, /Цвет показывает направление и силу изменения/);
   dom.window.close();
 });
+
+test('Brent tile makes its historical date, delay and change basis visible', () => {
+  const dom = new JSDOM(renderToStaticMarkup(React.createElement(MarketHeatmap, {
+    loading: false, assets: [{ id: 'brent-spot-eia', name: 'Brent, спот (EIA)', price: '$101.36', change: 6.48,
+      sparkline: [95.19, 101.36], sparkDates: ['2026-12-07', '2026-12-08'], asOf: '2026-12-08', sourceLabel: 'U.S. EIA' }],
+  })));
+  const tile = dom.window.document.querySelector('.heat-tile');
+  assert.match(tile.textContent, /101,36/);
+  assert.match(tile.textContent, /за 8 дек/);
+  assert.match(tile.textContent, /EIA с задержкой, не текущая цена/);
+  assert.match(tile.textContent, /изменение за выбранный период ряда/);
+  dom.window.close();
+});

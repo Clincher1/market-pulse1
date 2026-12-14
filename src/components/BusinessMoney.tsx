@@ -115,13 +115,13 @@ function toneOf(value: number | null | undefined): 'up' | 'down' | 'flat' {
 function brentFact(
   asset: { price: string; change: number | null; asOf: string | null } | null,
 ): Fact {
-  const observed = asset?.asOf ? shortDate(asset.asOf.slice(0, 10)) : null;
+  const observed = asset?.asOf ? formatObservationTimestamp(asset.asOf.slice(0, 10)) : null;
   return {
     id: 'brent-spot-eia',
     icon: Ship,
     title: 'Нефть',
     value: asset ? formatPriceText(asset.price) : null,
-    unit: 'Brent, спот (EIA), $ за баррель',
+    unit: 'Brent, спот (EIA), $ за баррель · дневное наблюдение с задержкой, не текущая цена. Изменение — к предыдущему наблюдению.',
     secondary: null,
     change: typeof asset?.change === 'number' && Number.isFinite(asset.change) ? pctText(asset.change) : null,
     changeTone: toneOf(asset?.change),
@@ -129,7 +129,7 @@ function brentFact(
     freshnessAsOf: asset?.asOf ?? null,
     provider: 'U.S. Energy Information Administration · спот Brent, ряд RBRTE.D',
     sourceUrl: 'https://www.eia.gov/dnav/pet/hist/RBRTED.htm',
-    check: 'если продаёте сырьё или покупаете топливо — цена в договоре считается от такого ориентира',
+    check: 'сверьте дату, инструмент и условия вашего договора; EIA публикует наблюдение с задержкой',
   };
 }
 

@@ -459,13 +459,14 @@ function HeatTile({
   // нужно явно сказать, что дата наблюдения отстаёт от сегодняшней, иначе
   // прошлонедельная цена выглядит застрявшей. У плиток с живой котировкой
   // (золото, BTC) и у курса ЕЦБ дата наблюдения и так напечатана рядом.
+  const isEiaDaily = ['brent-spot-eia', 'wti-cushing-eia', 'henry-hub-eia'].includes(asset.id);
   const observationLag = asset.id === 'brent-spot-eia' ? observationLagLabel(asset.asOf) : '';
   const observationLagText = observationLag ? ` Дата наблюдения отстает: ${observationLag}.` : '';
   const tooltip =
     `${asset.name}: ${formatPriceText(asset.price)}` +
     // Если источник сказал, на какой момент верна цена, показываем именно это.
     // Если нет — только время записи в кэш, и тогда «обновлено», а не «на».
-    (observed ? `, цена ${observed}` : asOf ? `, обновлено ${asOf} МСК` : "") +
+    (observed ? `, цена ${observed}` : isEiaDaily ? ", дата наблюдения неизвестна" : asOf ? `, обновлено ${asOf} МСК` : "") +
     `, изменение за горизонт «${horizon.label}» ` +
     `(${horizon.id === "day" ? (asset.id === 'gold' ? "к последнему нашему наблюдению завершённых UTC-суток" : "цена к предыдущему закрытию; не ход между двумя точками графика") : `${intervals} ${observationsWord(intervals)} источника`}): ` +
     `${horizonChangeValue === null ? "недостаточно данных" : formatChange(change)}. ` +
@@ -474,6 +475,7 @@ function HeatTile({
     "Площадь плитки одинакова для всех активов и ничего не кодирует. " +
     "Нажмите на плитку, чтобы развернуть график, статистику периода, диапазон сохранённых значений и источник данных." +
     observationLagText +
+    (isEiaDaily ? " Дневное наблюдение EIA с задержкой, не текущая цена." : "") +
     (goldMarketClosed === true ? " Рынок золота закрыт по расписанию; показана последняя известная котировка." : "") +
     (quoteTimeUnverified ? " Внимание: время котировки не подтверждено (отсутствует, некорректно или находится в будущем)." : quoteStale ? " Внимание: момент котировки старше допустимого интервала." : "") +
     (isFallback
@@ -534,6 +536,10 @@ function HeatTile({
           {isFallback ? "—" : <LiveQuoteValue assetId={asset.id} value={formatPriceText(asset.price)} />}
         </div>
 
+        {isEiaDaily && !isFallback && (
+          <span className="eia-delay-note mt-[var(--space-1)]">Дневное наблюдение EIA с задержкой, не текущая цена; % — изменение за выбранный период ряда.</span>
+        )}
+
         <div data-testid="heat-tile-change-scale" className="mt-[var(--space-2)] flex flex-wrap items-baseline justify-between gap-[var(--space-1)]">
           <span className={`text-sm font-extrabold tabular-nums ${isFallback ? 'text-text-secondary' : directionalTextClass(change, paletteId)}`}>
             {isFallback || horizonChangeValue === null
@@ -563,7 +569,7 @@ function HeatTile({
             ) : (
               <span>{provider}</span>
             )}
-            {(observed || asset.updatedAt) && <span>{observed || `обновлено ${asOf} МСК`}</span>}
+            {(observed || asset.updatedAt || isEiaDaily) && <span>{observed || (isEiaDaily ? 'дата наблюдения неизвестна' : `обновлено ${asOf} МСК`)}</span>}
             {observationLag && <span data-testid="observation-lag">{observationLag}</span>}
           </div>
         )}
@@ -1158,7 +1164,7 @@ function AssetPanel({
                 {" "}
                 (
                 {observationLabel(asset.asOf) ||
-                  `обновлено ${moscowClock(asset.updatedAt)} МСК`}
+                  (['brent-spot-eia', 'wti-cushing-eia', 'henry-hub-eia'].includes(asset.id) ? 'дата наблюдения неизвестна' : `обновлено ${moscowClock(asset.updatedAt)} МСК`)}
                 )
                 {/* Кто ответил за число. Источник слота выбирается вручную,
                     поэтому площадка подписывается рядом с ценой: иначе цена
@@ -1172,8 +1178,9 @@ function AssetPanel({
             >
               {isFallback ? "—" : formatChange(asset.change)}
             </span>{" "}
-            {asset.id === 'gold' ? 'к последнему наблюдению завершённых UTC-суток' : 'за день'}
+            {asset.id === 'gold' ? 'к последнему наблюдению завершённых UTC-суток' : ['brent-spot-eia', 'wti-cushing-eia', 'henry-hub-eia'].includes(asset.id) ? 'к предыдущему наблюдению EIA' : 'за день'}
           </p>
+          {['brent-spot-eia', 'wti-cushing-eia', 'henry-hub-eia'].includes(asset.id) && <p className="eia-delay-note">Дневное наблюдение EIA с задержкой, не текущая цена.</p>}
           {asset.id === 'gold' && <p className="mt-[var(--space-1)] text-xs text-text-secondary">{sourceMetaFor('gold', asset.sourceLabel ?? '')?.note ?? ASSET_SOURCE_META.gold.note}</p>}
           <CopyQuoteButton key={asset.id} asset={asset} sourceUrl={meta?.url ?? ''} unavailable={isFallback} />
         </div>

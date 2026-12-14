@@ -23,7 +23,7 @@ export default function StaticMarketSnapshot() {
       {annotationsAvailable === false
         ? <p className="static-snapshot__revision-warning">Журнал пересмотров источника временно недоступен; снимок обновлён, но пометки ревизий могут быть неполными.</p>
         : null}
-      <p>Данные актуальны на момент сборки; это сохранённый снимок, а не котировки в реальном времени. Источник и дата наблюдения указаны отдельно.</p>
+      <p>Снимок содержит данные, доступные при выгрузке; дата каждого наблюдения может быть раньше. Это не котировки в реальном времени.</p>
       <p className="static-snapshot__updated">Снимок выгружен: <time dateTime={snapshot.exportedAt}>{formatObservationTimestamp(snapshot.exportedAt)}</time></p>
     </div>
     <div className="static-snapshot__charts" aria-label="Динамика последних дневных наблюдений">
@@ -48,6 +48,7 @@ export default function StaticMarketSnapshot() {
           <figcaption>
             <strong>{item.instrument}</strong>
             <span className="static-snapshot__latest">{valueFormat.format(Number(item.value))} {item.unit}</span>
+            {item.ticker === 'RBRTE.D' && <span className="eia-delay-note">Дневное наблюдение EIA с задержкой, не текущая цена.</span>}
             {revisionLabel ? <small className="static-snapshot__revision">{revisionLabel}</small> : null}
             <span>Наблюдение: <time dateTime={item.observedAt}>{dateLabel(item.observedAt)}</time></span>
             <span>Источник: <a href={item.source.url} rel="noreferrer">{item.source.name}</a></span>
@@ -79,7 +80,7 @@ export default function StaticMarketSnapshot() {
             : null;
           return <tr key={item.ticker}>
           <th scope="row">{item.ticker} — {item.instrument}</th>
-          <td>{Number(item.value).toFixed(2)}{revisionLabel ? <><br /><small className="static-snapshot__revision">{revisionLabel}</small></> : null}</td>
+          <td>{Number(item.value).toFixed(2)}{item.ticker === 'RBRTE.D' && <span className="eia-delay-note">Дневное наблюдение EIA с задержкой, не текущая цена.</span>}{revisionLabel ? <><br /><small className="static-snapshot__revision">{revisionLabel}</small></> : null}</td>
           <td>{item.unit}</td>
           <td className="static-snapshot__date"><time dateTime={item.observedAt}>{formatObservationTimestamp(item.observedAt)}</time></td>
           <td><a href={item.source.url} rel="noreferrer">{item.source.name}</a></td>
