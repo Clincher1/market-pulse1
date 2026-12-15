@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import {
   CBR_METALS, CBR_METALS_MAX_AGE_DAYS, CBR_METALS_SOURCE, buildCbrMetalsDocument,
   cbrMetalsIsStale, cbrMetalsRefreshDue, parseCbrMetalsXml, validateCbrMetalsDocument,
+  buildCbrMetalsSchedule, effectiveCbrMetals,
 } from '../src/lib/cbrMetals.mjs';
 import { updateCbrMetals } from '../scripts/update-cbr-metals.mjs';
 import { addStaticDocument } from '../scripts/static-document.mjs';
@@ -132,16 +133,22 @@ test('Устаревание считается по календарным дн
   assert.equal(cbrMetalsIsStale(document, day(CBR_METALS_MAX_AGE_DAYS + 1)), true);
   assert.equal(cbrMetalsIsStale(document, day(-1)), true);
   assert.equal(CBR_METALS_MAX_AGE_DAYS, 10);
+  assert.equal(cbrMetalsIsStale({ ...document, effectiveDate: '2026-12-15' }, new Date('2026-12-14T21:00:00Z')), false, 'Moscow midnight, not UTC midnight');
 });
 
-test('Очередь к cbr.ru: не больше одной попытки в московские сутки и только после 15:45 МСК', () => {
-  const document = pinnedDocument;
-  assert.equal(cbrMetalsRefreshDue(document, new Date('2026-12-09T13:00:00Z')), false, 'уже была попытка сегодня');
-  assert.equal(cbrMetalsRefreshDue(document, new Date('2026-12-10T12:00:00Z')), false, '15:00 МСК — слишком рано');
-  assert.equal(cbrMetalsRefreshDue(document, new Date('2026-12-10T12:44:00Z')), false, '15:44 МСК — слишком рано');
-  assert.equal(cbrMetalsRefreshDue(document, new Date('2026-12-10T12:46:00Z')), true, '15:46 МСК — пора');
-  assert.equal(cbrMetalsRefreshDue(document, new Date('2026-12-10T21:30:00Z')), false, '00:30 МСК — до публикации');
-  assert.equal(cbrMetalsRefreshDue(document, new Date('2026-12-11T13:00:00Z')), true, '16:00 МСК следующих суток');
+test('source checks run each morning and retry after 15:45 until tomorrow is available', () => {
+  const morning = { ...pinnedDocument, effectiveDate: '2026-12-10', lastAttemptOn: '2026-12-10', retrievedAt: '2026-12-10T05:00:00Z' };
+  assert.equal(cbrMetalsRefreshDue(morning, new Date('2026-12-10T12:44:00Z')), false);
+  assert.equal(cbrMetalsRefreshDue(morning, new Date('2026-12-10T12:46:00Z')), true);
+  const afternoon = { ...morning, retrievedAt: '2026-12-10T13:00:00Z' };
+  assert.equal(cbrMetalsRefreshDue(afternoon, new Date('2026-12-10T14:59:59Z')), false);
+  assert.equal(cbrMetalsRefreshDue(afternoon, new Date('2026-12-10T15:00:00Z')), true);
+  const announced = { ...afternoon, next: { effectiveDate: '2026-12-11', values: pinnedDocument.values } };
+  assert.equal(cbrMetalsRefreshDue(announced, new Date('2026-12-10T20:00:00Z')), false);
+  assert.equal(cbrMetalsRefreshDue(announced, new Date('2026-12-10T21:00:00Z')), true, 'midnight Moscow starts a new check');
+  const missingCurrent = { ...morning, effectiveDate: '2026-12-09' };
+  assert.equal(cbrMetalsRefreshDue(missingCurrent, new Date('2026-12-10T06:59:00Z')), false);
+  assert.equal(cbrMetalsRefreshDue(missingCurrent, new Date('2026-12-10T07:00:00Z')), true, 'retry an old current date during the morning too');
 });
 
 test('Обновление: не дёргает сеть, если попытка сегодня уже была', async t => {
@@ -162,15 +169,15 @@ test('Обновление: новая дата ЦБ заменяет файл, 
   await writeFile(path, `${JSON.stringify(pinnedDocument)}\n`);
   const newer = xml(record('04.12.2026', '1', '9737,7'), record('04.12.2026', '2', '116,81'),
     record('04.12.2026', '3', '3562,83'), record('04.12.2026', '4', '2547,98'),
-    record('08.12.2026', '1', '10100,55'), record('08.12.2026', '2', '124,1'),
-    record('08.12.2026', '3', '3670,2'), record('08.12.2026', '4', '2580,4'));
+    record('10.12.2026', '1', '10100,55'), record('10.12.2026', '2', '124,1'),
+    record('10.12.2026', '3', '3670,2'), record('10.12.2026', '4', '2580,4'));
   const result = await updateCbrMetals({
     path, now: new Date('2026-12-10T13:00:00Z'),
     fetchImpl: async () => new Response(newer, { status: 200 }),
   });
   assert.equal(result.status, 'updated');
   const written = JSON.parse(await readFile(path, 'utf8'));
-  assert.equal(written.effectiveDate, '2026-12-08');
+  assert.equal(written.effectiveDate, '2026-12-10');
   assert.equal(written.values.XAU, '10100.55');
   assert.equal(written.lastAttemptOn, '2026-12-10');
   assert.equal(written.retrievedAt, '2026-12-10T13:00:00.000Z');
@@ -181,7 +188,7 @@ test('Обновление: новая дата ЦБ заменяет файл, 
   });
   assert.equal(same.status, 'unchanged');
   const afterSame = JSON.parse(await readFile(path, 'utf8'));
-  assert.equal(afterSame.effectiveDate, '2026-12-08');
+  assert.equal(afterSame.effectiveDate, '2026-12-10');
   assert.equal(afterSame.lastAttemptOn, '2026-12-11');
 });
 
@@ -234,4 +241,53 @@ test('Статическая страница показывает блок уч
   assert.ok(html.includes(CBR_METALS_SOURCE.url));
   assert.ok(html.includes(CBR_METALS_SOURCE.methodologyUrl));
   assert.match(html, /не инвестиционная рекомендация/);
+});
+
+
+test('tomorrow prices are requested and activate at midnight Moscow, not before', async t => {
+  const path = await tempDocumentPath(t);
+  await writeFile(path, JSON.stringify({ ...pinnedDocument, effectiveDate: '2026-12-04', lastAttemptOn: '2026-12-08', retrievedAt: '2026-12-08T13:00:00Z' }));
+  let requested;
+  const result = await updateCbrMetals({ path, now: new Date('2026-12-09T13:00:00Z'),
+    fetchImpl: async url => { requested = new URL(url); return new Response(xml(twoDays,
+      record('10.12.2026', '1', '10100,55'), record('10.12.2026', '2', '124,1'),
+      record('10.12.2026', '3', '3670,2'), record('10.12.2026', '4', '2580,4'))); } });
+  assert.equal(requested.searchParams.get('date_req2'), '10.12.2026');
+  assert.equal(result.document.effectiveDate, '2026-12-05');
+  assert.equal(result.document.next.effectiveDate, '2026-12-10');
+  assert.equal(effectiveCbrMetals(result.document, new Date('2026-12-09T20:59:59Z')).effectiveDate, '2026-12-05');
+  assert.equal(effectiveCbrMetals(result.document, new Date('2026-12-09T21:00:00Z')).effectiveDate, '2026-12-10');
+  await updateCbrMetals({ path, now: new Date('2026-12-09T21:10:00Z'), fetchImpl: async () => { throw new Error('offline'); } });
+  assert.equal(JSON.parse(await readFile(path, 'utf8')).effectiveDate, '2026-12-10', 'known next price remains active even if source is offline');
+});
+
+test('incomplete future records and rolled-back source cannot replace valid current data', async t => {
+  const path = await tempDocumentPath(t);
+  await writeFile(path, JSON.stringify(pinnedDocument));
+  const futureIncomplete = xml(twoDays, record('10.12.2026', '1', '10000'));
+  const result = await updateCbrMetals({ path, now: new Date('2026-12-09T13:00:00Z'), force: true,
+    fetchImpl: async () => new Response(futureIncomplete) });
+  assert.equal(result.status, 'rejected');
+  assert.equal(JSON.parse(await readFile(path, 'utf8')).effectiveDate, pinnedDocument.effectiveDate);
+  assert.throws(() => buildCbrMetalsSchedule(parseCbrMetalsXml(xml(record('10.12.2026', '1', '10000'))), new Date('2026-12-09T13:00:00Z')));
+});
+
+test('same-day source corrections are not silently discarded', async t => {
+  const path = await tempDocumentPath(t);
+  await writeFile(path, JSON.stringify(pinnedDocument));
+  const corrected = xml(record('09.12.2026', '1', '10100,55'), record('09.12.2026', '2', '124,1'),
+    record('09.12.2026', '3', '3670,2'), record('09.12.2026', '4', '2580,4'));
+  const result = await updateCbrMetals({ path, now: new Date('2026-12-10T13:00:00Z'), fetchImpl: async () => new Response(corrected) });
+  assert.equal(result.status, 'updated');
+  assert.equal(JSON.parse(await readFile(path, 'utf8')).values.XAU, '10100.55');
+});
+
+test('a previously obtained future set survives an older partial source response', async t => {
+  const path = await tempDocumentPath(t);
+  const scheduled = { ...pinnedDocument, effectiveDate: '2026-12-05', lastAttemptOn: '2026-12-08',
+    next: { effectiveDate: '2026-12-10', values: { XAU: '10100.55', XAG: '124.1', XPT: '3670.2', XPD: '2580.4' } } };
+  await writeFile(path, JSON.stringify(scheduled));
+  const result = await updateCbrMetals({ path, now: new Date('2026-12-09T13:00:00Z'), force: true,
+    fetchImpl: async () => new Response(xml(twoDays)) });
+  assert.deepEqual(result.document.next, scheduled.next);
 });

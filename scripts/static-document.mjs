@@ -5,7 +5,7 @@ import methodology from '../src/lib/methodology.json' with { type: 'json' };
 import { formatObservationTimestamp } from '../src/lib/dateDisplay.mjs';
 import { isRetiredSnapshotTicker } from '../src/lib/retiredSeries.mjs';
 import {
-  CBR_METALS, CBR_METALS_MAX_AGE_DAYS, CBR_METALS_SOURCE, cbrMetalsIsStale, validateCbrMetalsDocument,
+  CBR_METALS, CBR_METALS_MAX_AGE_DAYS, CBR_METALS_SOURCE, cbrMetalsIsStale, effectiveCbrMetals, validateCbrMetalsDocument,
 } from '../src/lib/cbrMetals.mjs';
 import { SNAPSHOT_CHART_FILES, observationsLabel, snapshotHistoryDays } from '../src/lib/snapshotSeries.mjs';
 
@@ -209,23 +209,28 @@ function renderCbrMetals() {
   } catch {
     return '';
   }
-  const effectiveLabel = snapshotDateLabel(document.effectiveDate);
-  const stale = cbrMetalsIsStale(document, new Date());
+  const now = new Date();
+  const effective = effectiveCbrMetals(document, now);
+  const effectiveLabel = snapshotDateLabel(effective.effectiveDate);
+  const stale = cbrMetalsIsStale(effective, now);
+  const verificationOld = now.getTime() - Date.parse(document.retrievedAt) > 36 * 60 * 60 * 1000;
   const rows = CBR_METALS.map(metal => `
               <tr>
                 <th scope="row">${escape(metal.ticker)} — ${escape(metal.instrument)}</th>
-                <td>${escape(snapshotNumberFormat.format(Number(document.values[metal.ticker])))}</td>
+                <td>${escape(snapshotNumberFormat.format(Number(effective.values[metal.ticker])))}</td>
                 <td>${escape(document.unit)}</td>
-                <td class="static-snapshot__date"><time datetime="${escape(document.effectiveDate)}">${escape(effectiveLabel)}</time></td>
+                <td class="static-snapshot__date"><time datetime="${escape(effective.effectiveDate)}">${escape(effectiveLabel)}</time></td>
                 <td><a href="${escape(CBR_METALS_SOURCE.url)}">${escape(CBR_METALS_SOURCE.name)}</a></td>
               </tr>`).join('');
   return `
         <section class="cbr-metals" aria-labelledby="cbr-metals-title">
           <h2 id="cbr-metals-title">Учётные цены Банка России на драгоценные металлы</h2>
           <p>Справочно: официальные учётные цены в рублях за грамм, действуют с
-            <time datetime="${escape(document.effectiveDate)}">${escape(effectiveLabel)}</time>.
+            <time datetime="${escape(effective.effectiveDate)}">${escape(effectiveLabel)}</time>.
             Это не котировки рынка: ЦБ РФ рассчитывает их по лондонскому споту на 15:30 МСК
             и официальному курсу доллара.</p>
+          <p>Последняя успешная проверка источника: <time datetime="${escape(document.retrievedAt)}">${escape(formatObservationTimestamp(document.retrievedAt))}</time>. Сверяйте дату действия с первоисточником.</p>
+          ${verificationOld ? '<p class="static-snapshot__revision-warning">Источник давно не подтверждён. Новые значения могли появиться — проверьте Банк России.</p>' : ''}
           ${stale ? `<p class="static-snapshot__revision-warning">Последняя учётная цена старше ${CBR_METALS_MAX_AGE_DAYS} дней: возможно, публикация приостановлена или обновление не прошло. Проверяйте первоисточник.</p>` : ''}
           <div class="cbr-metals__table" role="region" aria-label="Учётные цены Банка России">
               <table>
@@ -243,6 +248,7 @@ function renderCbrMetals() {
               </tbody>
               </table>
           </div>
+          ${effective.next ? `<p class="static-snapshot__disclaimer">ЦБ уже опубликовал цены с ${escape(snapshotDateLabel(effective.next.effectiveDate))}: ${CBR_METALS.map(metal => `${escape(metal.instrument)} ${escape(snapshotNumberFormat.format(Number(effective.next.values[metal.ticker])))}`).join(' · ')} ₽/г. Они вступят в силу в указанную дату.</p>` : ''}
           <p class="static-snapshot__disclaimer">Справочные значения, не инвестиционная рекомендация.
             Порядок установления цен — <a href="${escape(CBR_METALS_SOURCE.methodologyUrl)}">на сайте Банка России</a>.</p>
         </section>`;

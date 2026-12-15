@@ -142,6 +142,31 @@ export function buildCbrMetalsDocument(rows, { retrievedAt, lastAttemptOn } = {}
   };
 }
 
+/** Select the currently effective complete set and, if published, the next set.
+ * Future prices must never displace today's prices before midnight in Moscow. */
+export function buildCbrMetalsSchedule(rows, now = new Date()) {
+  const observations = validateCbrMetalsObservations(rows);
+  const today = moscowParts(now).date;
+  const current = observations.filter(row => row.effectiveDate <= today);
+  if (!current.length) throw new Error('CBR metals: no currently effective observations');
+  const doc = buildCbrMetalsDocument(current, { retrievedAt: now.toISOString(), lastAttemptOn: today });
+  const futureDates = [...new Set(observations.filter(row => row.effectiveDate > today).map(row => row.effectiveDate))].sort();
+  if (futureDates.length) {
+    const nextDate = futureDates[0];
+    const next = buildCbrMetalsDocument(observations.filter(row => row.effectiveDate === nextDate), { retrievedAt: now.toISOString(), lastAttemptOn: today });
+    doc.next = { effectiveDate: next.effectiveDate, values: next.values };
+  }
+  return doc;
+}
+
+/** Choose the price in force on the Moscow calendar day. */
+export function effectiveCbrMetals(document, now = new Date()) {
+  const today = moscowParts(now).date;
+  return document.next && document.next.effectiveDate <= today
+    ? { ...document, effectiveDate: document.next.effectiveDate, values: document.next.values, next: undefined }
+    : document;
+}
+
 /** Проверяет документ из репозитория перед показом блока. */
 export function validateCbrMetalsDocument(document) {
   if (!document || typeof document !== 'object') throw new Error('CBR metals: document missing');
@@ -168,16 +193,21 @@ export function validateCbrMetalsDocument(document) {
     };
   });
   validateCbrMetalsObservations(rows);
+  if (document.next != null) {
+    if (!validIsoDate(document.next.effectiveDate) || document.next.effectiveDate <= document.effectiveDate) {
+      throw new Error('CBR metals: invalid next effective date');
+    }
+    // Apply exactly the same source, completeness and value checks to future prices.
+    validateCbrMetalsDocument({ ...document, ...document.next, next: undefined });
+  }
   return document;
 }
 
 /** Возраст учётной цены в календарных днях (по дате, не по времени суток). */
 export function cbrMetalsAgeDays(document, today) {
-  const now = typeof today === 'string' ? new Date(`${today}T00:00:00Z`) : today;
-  if (!Number.isFinite(now?.getTime())) throw new Error('CBR metals: invalid today');
-  const current = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const effective = new Date(`${document.effectiveDate}T00:00:00Z`);
-  return Math.round((current - effective) / 86_400_000);
+  const date = typeof today === 'string' ? today : (Number.isFinite(today?.getTime()) ? moscowParts(today).date : '');
+  if (!validIsoDate(date)) throw new Error('CBR metals: invalid today');
+  return Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${document.effectiveDate}T00:00:00Z`)) / 86_400_000);
 }
 
 export function cbrMetalsIsStale(document, today) {
@@ -197,13 +227,18 @@ function moscowParts(now) {
   };
 }
 
-/**
- * Очередь к `cbr.ru`: не больше одного запроса в московские сутки, и только
- * после 15:45 МСК — раньше ЦБ РФ учётные цены на завтра обычно не публикует.
- */
+/** Check on a new Moscow day. Retry old current prices every two hours, and
+ * after the normal publication time retry until the next set is obtained. */
 export function cbrMetalsRefreshDue(document, now = new Date()) {
   if (!Number.isFinite(now?.getTime())) throw new Error('CBR metals: invalid now');
   const { date, minutes } = moscowParts(now);
-  if (document?.lastAttemptOn === date) return false;
-  return minutes >= 15 * 60 + 45;
+  if (!document || document.lastAttemptOn !== date) return true;
+  const waitingForCurrent = document.effectiveDate < date && !(document.next && document.next.effectiveDate <= date);
+  if (!waitingForCurrent && (minutes < 15 * 60 + 45 || (document.next && document.next.effectiveDate > date))) return false;
+  const last = new Date(document.retrievedAt);
+  if (!Number.isFinite(last.getTime())) return true;
+  const lastParts = moscowParts(last);
+  if (lastParts.date !== date) return true;
+  if (!waitingForCurrent && lastParts.minutes < 15 * 60 + 45) return true;
+  return now.getTime() - last.getTime() >= 2 * 60 * 60 * 1000;
 }
