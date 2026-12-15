@@ -107,7 +107,7 @@ test('built pages expose useful, distinct semantic HTML and working links withou
       // Одна метка времени экспорта, по одной на строку таблицы и по одной на график.
       // Плюс блок учётных цен ЦБ РФ: дата в подписи и по одной в каждой из четырёх строк.
       const cbrTimes = doc.querySelectorAll('.cbr-metals time').length;
-      assert.equal(cbrTimes, route === '' ? 5 : 0);
+      assert.equal(cbrTimes, route === '' ? 6 : 0);
       assert.equal(doc.querySelectorAll('time').length,
         route === '' ? 1 + visibleSnapshotItems.length + chartedSnapshotItems.length + cbrTimes : 0);
       dom.window.close();

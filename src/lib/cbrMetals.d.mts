@@ -24,6 +24,7 @@ export type CbrMetalsDocument = {
   methodologyUrl: string;
   retrievedAt: string;
   lastAttemptOn: string;
+  next?: { effectiveDate: string; values: Record<string, string> };
 };
 
 export const CBR_METALS_SOURCE: { name: string; url: string; xmlUrl: string; methodologyUrl: string };
@@ -38,6 +39,8 @@ export function buildCbrMetalsDocument(
   rows: CbrMetalsObservation[],
   meta?: { retrievedAt?: string; lastAttemptOn?: string },
 ): CbrMetalsDocument;
+export function buildCbrMetalsSchedule(rows: CbrMetalsObservation[], now?: Date): CbrMetalsDocument;
+export function effectiveCbrMetals(document: CbrMetalsDocument, now?: Date): CbrMetalsDocument;
 export function validateCbrMetalsDocument(document: unknown): CbrMetalsDocument;
 export function cbrMetalsAgeDays(document: CbrMetalsDocument, today: string | Date): number;
 export function cbrMetalsIsStale(document: CbrMetalsDocument, today: string | Date): boolean;

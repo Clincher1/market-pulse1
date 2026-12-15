@@ -89,9 +89,10 @@ jobs:
         id: typecheck_functions
         working-directory: supabase/functions
         run: npx -y deno@2 check */index.ts _shared/*.ts
-      # Reference block only: official CBR accounting prices, refreshed at most
-      # once per Moscow day after 15:45 MSK. Network or parsing failures keep the
-      # previous committed file and never fail the snapshot run.
+      # Reference block only: official CBR accounting prices, checked daily,
+      # with bounded retries for an old current date and after publication time.
+      # Network or parsing failures retain the previous reference data; the
+      # independent snapshot push completes before the failure is reported.
       #
       # Шаг стоит после всех проверок: он переписывает data/cbr-metals.json в
       # рабочем дереве, и проверка, которая читает этот файл как образец, не
@@ -303,6 +304,14 @@ jobs:
             exit "$code"
           fi
 
+      # The reference failure must not block the unrelated market snapshot push,
+      # but must reach the existing workflow-failure notification afterwards.
+      - name: Report CBR metals refresh failure
+        if: steps.refresh_cbr_metals.outcome == 'failure'
+        run: |
+          echo '::error::CBR metals refresh failed; the previous dated data remains visible.'
+          exit 1
+
       - name: Send Better Stack heartbeat after successful refresh
         id: betterstack_heartbeat
         if: success() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
@@ -344,6 +353,7 @@ jobs:
           OUTCOME_LINT: ${{ steps.lint_repository.outcome }}
           OUTCOME_BUILD: ${{ steps.build_app.outcome }}
           OUTCOME_DENO: ${{ steps.typecheck_functions.outcome }}
+          OUTCOME_CBR_METALS: ${{ steps.refresh_cbr_metals.outcome }}
           OUTCOME_CHANGED_GUARD: ${{ steps.snapshot_changes.outcome }}
           OUTCOME_MAIN_GUARD: ${{ steps.main_guard.outcome }}
           OUTCOME_COMMIT: ${{ steps.commit_snapshot.outcome }}
@@ -364,6 +374,7 @@ jobs:
           [[ "$OUTCOME_LINT" == failure ]] && failed+=("lint")
           [[ "$OUTCOME_BUILD" == failure ]] && failed+=("build")
           [[ "$OUTCOME_DENO" == failure ]] && failed+=("Deno typecheck")
+          [[ "$OUTCOME_CBR_METALS" == failure ]] && failed+=("CBR metals refresh")
           [[ "$OUTCOME_CHANGED_GUARD" == failure ]] && failed+=("snapshot changed-file guard")
           [[ "$OUTCOME_MAIN_GUARD" == failure ]] && failed+=("main revision guard")
           [[ "$OUTCOME_COMMIT" == failure ]] && failed+=("local snapshot commit")

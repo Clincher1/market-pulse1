@@ -1,7 +1,7 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import {
-  CBR_METALS_SOURCE, buildCbrMetalsDocument, cbrMetalsRefreshDue, parseCbrMetalsXml,
+  CBR_METALS_SOURCE, buildCbrMetalsSchedule, cbrMetalsRefreshDue, effectiveCbrMetals, parseCbrMetalsXml,
   validateCbrMetalsDocument,
 } from '../src/lib/cbrMetals.mjs';
 
@@ -9,8 +9,8 @@ import {
  * Обновляет справочный файл учётных цен Банка России (`data/cbr-metals.json`).
  *
  * Правила, из-за которых скрипт не похож на обычную загрузку:
- *  - не больше одного запроса к `cbr.ru` в московские сутки и только после
- *    15:45 МСК: ЦБ РФ публикует цены на следующий день во второй половине дня;
+ *  - утренняя проверка и повторные запросы не чаще раза в два часа после
+ *    15:45 МСК, пока опубликованные цены на следующий день не получены;
  *  - сеть и разбор не роняют сборку: при любой ошибке остаётся прошлый файл,
  *    а сборщик снимка продолжает работу (кэш — часть репозитория);
  *  - документ проверяется теми же валидаторами, что и при показе на сайте.
@@ -48,9 +48,16 @@ export async function updateCbrMetals({
   xmlUrl = CBR_METALS_SOURCE.xmlUrl,
   force = false,
 } = {}) {
-  const current = await readDocument(path);
+  let current = await readDocument(path);
+  if (current) {
+    const effective = effectiveCbrMetals(current, now);
+    if (effective.effectiveDate !== current.effectiveDate) {
+      await writeDocument(path, effective);
+      current = effective;
+    }
+  }
   if (!force && current && !cbrMetalsRefreshDue(current, now)) {
-    return { status: 'skipped', reason: 'already attempted today or before 15:45 MSK', document: current };
+    return { status: 'skipped', reason: 'waiting for the next scheduled source check', document: current };
   }
   // Окно две недели: последняя действующая дата всегда внутри ответа, даже после
   // праздников, а документ получает весь набор четырёх металлов.
@@ -59,7 +66,9 @@ export async function updateCbrMetals({
   }).format(now);
   const from = new Date(`${today}T00:00:00Z`);
   from.setUTCDate(from.getUTCDate() - 14);
-  const url = `${xmlUrl}?date_req1=${dateParam(from.toISOString().slice(0, 10))}&date_req2=${dateParam(today)}`;
+  const through = new Date(`${today}T00:00:00Z`);
+  through.setUTCDate(through.getUTCDate() + 1);
+  const url = `${xmlUrl}?date_req1=${dateParam(from.toISOString().slice(0, 10))}&date_req2=${dateParam(through.toISOString().slice(0, 10))}`;
 
   let xml;
   try {
@@ -75,18 +84,18 @@ export async function updateCbrMetals({
   }
 
   try {
-    const document = buildCbrMetalsDocument(parseCbrMetalsXml(xml), {
-      retrievedAt: now.toISOString(), lastAttemptOn: today,
-    });
-    if (!force && current && current.effectiveDate === document.effectiveDate) {
-      // ЦБ ещё не поднял новые цены: фиксируем только попытку, чтобы не
-      // повторять запрос в те же сутки.
-      const attempted = { ...current, retrievedAt: document.retrievedAt, lastAttemptOn: document.lastAttemptOn };
-      await writeDocument(path, attempted);
-      return { status: 'unchanged', document: attempted };
+    const document = buildCbrMetalsSchedule(parseCbrMetalsXml(xml), now);
+    const effective = current && effectiveCbrMetals(current, now);
+    if (effective && document.effectiveDate < effective.effectiveDate) {
+      throw new Error('CBR metals: source response would roll back the effective date');
     }
+    // Do not discard a previously verified future publication if the source
+    // temporarily returns an older subset. Same-date revisions are retained.
+    if (effective?.next && !document.next) document.next = effective.next;
+    const changed = !current || JSON.stringify([effective.effectiveDate, effective.values, effective.next ?? null]) !==
+      JSON.stringify([document.effectiveDate, document.values, document.next ?? null]);
     await writeDocument(path, document);
-    return { status: 'updated', document };
+    return { status: changed ? 'updated' : 'unchanged', document };
   } catch (error) {
     process.stderr.write(`CBR metals: response rejected, keeping previous file — ${error.message}\n`);
     return { status: 'rejected', reason: error.message, document: current };
@@ -97,4 +106,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const result = await updateCbrMetals({ force: process.argv.includes('--force') });
   process.stdout.write(`CBR metals: ${result.status}${result.reason ? ` (${result.reason})` : ''}` +
     `${result.document ? `, effective ${result.document.effectiveDate}` : ''}\n`);
+  if (result.status === 'unavailable' || result.status === 'rejected') process.exitCode = 1;
 }

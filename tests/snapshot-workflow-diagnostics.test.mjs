@@ -261,3 +261,16 @@ test('App authentication reaches git only via process-scoped config, not logs or
   assert.ok(!visible.includes(basic));
   assert.deepEqual(r.commands, [['push', 'origin', 'HEAD:main'], ['rev-parse', 'HEAD']]);
 }));
+
+
+test('CBR failures are surfaced after the unrelated snapshot push, not silently reported as success', () => {
+  const refresh = step('Refresh CBR precious-metals reference prices');
+  assert.match(refresh, /continue-on-error: true/);
+  const report = step('Report CBR metals refresh failure');
+  assert.match(report, /steps\.refresh_cbr_metals\.outcome == 'failure'/);
+  assert.match(report, /exit 1/);
+  assert.match(step('Notify Telegram if snapshot update failed'), /OUTCOME_CBR_METALS.*steps\.refresh_cbr_metals\.outcome/);
+  assert.match(step('Notify Telegram if snapshot update failed'), /CBR metals refresh/);
+  assert.ok(workflow.indexOf('      - name: Report CBR metals refresh failure') > workflow.indexOf('      - name: Push snapshot commit (approved App, no force)'));
+  assert.ok(workflow.indexOf('      - name: Report CBR metals refresh failure') < workflow.indexOf('      - name: Notify Telegram if snapshot update failed'));
+});
