@@ -19,9 +19,16 @@ import { addStaticDocument } from '../scripts/static-document.mjs';
 const root = new URL('../', import.meta.url);
 const repositoryDocument = JSON.parse(await readFile(new URL('data/cbr-metals.json', root), 'utf8'));
 
+// Полностью независимый образец: в производственном файле может появиться
+// `next` или другие поля, которые не должны менять сценарии с фиксированными датами.
 const pinnedDocument = validateCbrMetalsDocument({
-  ...repositoryDocument,
+  schemaVersion: 1,
+  currency: 'RUB',
+  unit: '₽/г',
   effectiveDate: '2026-12-09',
+  values: { XAU: '10192.08', XAG: '122.47', XPT: '3689.46', XPD: '2579.58' },
+  source: { name: CBR_METALS_SOURCE.name, url: CBR_METALS_SOURCE.url },
+  methodologyUrl: CBR_METALS_SOURCE.methodologyUrl,
   retrievedAt: '2026-12-09T16:56:00Z',
   lastAttemptOn: '2026-12-09',
 });
