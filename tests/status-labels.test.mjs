@@ -77,6 +77,13 @@ test('retired market_memory check and label are absent', async () => {
   assert.doesNotMatch(source, /market_memory_(?:stats|events|analogues)_v1/);
 });
 
+test('published CBR metals check describes the independent source comparison', () => {
+  assert.equal(serverChecks().includes('published_cbr_metals'), true);
+  assert.match(CHECK_LABELS.published_cbr_metals.hint, /Четыре/);
+  assert.match(CHECK_LABELS.published_cbr_metals.hint, /XML Банка России/);
+  assert.match(CHECK_LABELS.published_cbr_metals.cadence, /раз в час/);
+});
+
 test('price truth description covers all five assets and distinguishes quote from close', () => {
   assert.match(CHECK_LABELS.asset_change_truth.hint, /все пять/);
   assert.match(CHECK_LABELS.asset_change_truth.hint, /непроверенной/);
