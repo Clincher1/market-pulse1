@@ -7,6 +7,7 @@ import { politenessVerdict } from "../_shared/price-sources.ts";
 import { registryVerdict } from "../_shared/slots.ts";
 import { findForeignResourceHosts } from "../_shared/loaded-resource-hosts.mjs";
 import { publishedSnapshotVerdict } from "../_shared/published-snapshot.mjs";
+import { cbrMetalsCheckUrl, publishedCbrMetalsVerdict } from "../_shared/published-cbr-metals.mjs";
 import { backupTransitionNotification, getLatestBackupStatus } from "../_shared/backup-age.mjs";
 import { selfcheckFailureDelta } from "../_shared/selfcheck-alerts.mjs";
 import {
@@ -1186,6 +1187,18 @@ serveWithErrorReporting("selfcheck", async (req: Request) => {
         return { ok: false, detail: `HTTP ${res.status}: опубликованный снимок не прочитать` };
       }
       return publishedSnapshotVerdict(await res.text(), new Date());
+    }),
+
+    // Independently compare the actual published table to the current CBR XML;
+    // a fresh snapshot alone does not prove the accounting prices are current.
+    check('published_cbr_metals', async () => {
+      const now = new Date();
+      const [site, cbr] = await Promise.all([
+        fetch(SITE, { signal: AbortSignal.timeout(20000) }),
+        fetch(cbrMetalsCheckUrl(now), { signal: AbortSignal.timeout(20000) }),
+      ]);
+      if (!site.ok || !cbr.ok) return { ok: false, detail: `сверка недоступна: сайт HTTP ${site.status}, ЦБ HTTP ${cbr.status}` };
+      return publishedCbrMetalsVerdict(await site.text(), await cbr.text(), now);
     }),
 
     // 13a. The «Россия» block is built by our own Vercel function, which reads
