@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 150" role="img" aria-labelledby="chart-title chart-desc">
-  <title id="chart-title">Платина, спот XPT/USD: 1 335,71, наблюдение 17.12</title>
-  <desc id="chart-desc">Линейный график 7 фактических наблюдений за период 11.12 — 17.12. Подписаны шкалы значений и дат; последняя точка показывает 1 335,71.</desc>
+  <title id="chart-title">Платина, спот XPT/USD: 1 337,69, наблюдение 17.12</title>
+  <desc id="chart-desc">Линейный график 7 фактических наблюдений за период 11.12 — 17.12. Подписаны шкалы значений и дат; последняя точка показывает 1 337,69.</desc>
   <defs><linearGradient id="area-XPT" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#16C784" stop-opacity=".38"/><stop offset="100%" stop-color="#16C784" stop-opacity=".025"/></linearGradient></defs>
-  <line x1="96" x2="402" y1="18.00" y2="18.00" stroke="#536174" stroke-width="1"/><text x="88" y="23.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">1 341,94</text>
-  <line x1="96" x2="402" y1="68.00" y2="68.00" stroke="#536174" stroke-width="1"/><text x="88" y="73.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">1 309,73</text>
-  <line x1="96" x2="402" y1="118.00" y2="118.00" stroke="#536174" stroke-width="1"/><text x="88" y="123.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">1 277,53</text>
+  <line x1="96" x2="402" y1="18.00" y2="18.00" stroke="#536174" stroke-width="1"/><text x="88" y="23.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">1 344,16</text>
+  <line x1="96" x2="402" y1="68.00" y2="68.00" stroke="#536174" stroke-width="1"/><text x="88" y="73.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">1 310,72</text>
+  <line x1="96" x2="402" y1="118.00" y2="118.00" stroke="#536174" stroke-width="1"/><text x="88" y="123.00" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">1 277,29</text>
   <line x1="96" x2="96" y1="18" y2="118" stroke="#64748B" stroke-width="1.5" />
   <line x1="96" x2="402" y1="118" y2="118" stroke="#64748B" stroke-width="1.5" />
-  <polygon points="96,118 96.00,67.28 147.00,67.28 198.00,59.28 249.00,108.32 300.00,68.16 351.00,82.96 402.00,27.68 402,118" fill="url(#area-XPT)" />
-  <polyline fill="none" stroke="#16C784" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="96.00,67.28 147.00,67.28 198.00,59.28 249.00,108.32 300.00,68.16 351.00,82.96 402.00,27.68" />
-  <circle cx="96.00" cy="67.28" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="147.00" cy="67.28" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="198.00" cy="59.28" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <polygon points="96,118 96.00,68.79 147.00,68.79 198.00,61.08 249.00,108.32 300.00,69.64 351.00,83.89 402.00,27.68 402,118" fill="url(#area-XPT)" />
+  <polyline fill="none" stroke="#16C784" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="96.00,68.79 147.00,68.79 198.00,61.08 249.00,108.32 300.00,69.64 351.00,83.89 402.00,27.68" />
+  <circle cx="96.00" cy="68.79" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="147.00" cy="68.79" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="198.00" cy="61.08" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
   <circle cx="249.00" cy="108.32" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="300.00" cy="68.16" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
-  <circle cx="351.00" cy="82.96" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="300.00" cy="69.64" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
+  <circle cx="351.00" cy="83.89" r="3.5" fill="#151B23" stroke="#16C784" stroke-width="2" />
   <circle cx="402.00" cy="27.68" r="8" fill="#16C784" fill-opacity=".18" />
   <circle cx="402.00" cy="27.68" r="4.5" fill="#16C784" stroke="#F0F6FC" stroke-width="2" />
-  <text x="402" y="20.00" text-anchor="end" fill="#16C784" font-family="Arial, sans-serif" font-size="20" font-weight="700">1 335,71</text>
+  <text x="402" y="20.00" text-anchor="end" fill="#16C784" font-family="Arial, sans-serif" font-size="20" font-weight="700">1 337,69</text>
   <text x="96" y="143" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">11.12</text>
   <text x="402" y="143" text-anchor="end" fill="#C1CAD4" font-family="Arial, sans-serif" font-size="20">17.12</text>
 </svg>
