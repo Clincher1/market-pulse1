@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "exportedAt": "2026-12-20T00:29:12.873567Z",
+  "exportedAt": "2026-12-20T00:30:45.700961Z",
   "items": [
     {
       "ticker": "RBRTE.D",
@@ -247,5 +247,5 @@
       }
     ]
   },
-  "lastSuccessfulHeartbeatAt": "2026-12-20T00:29:15.620Z"
+  "lastSuccessfulHeartbeatAt": "2026-12-20T00:30:47.865Z"
 }
