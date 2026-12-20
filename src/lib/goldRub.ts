@@ -18,8 +18,10 @@ export const GRAMS_PER_TROY_OUNCE = 31.1034768;
 
 export interface DatedValue {
   value: number;
-  /** Дата наблюдения в ISO (YYYY-MM-DD). */
+  /** Дата наблюдения в ISO (YYYY-MM-DD, UTC). */
   date: string;
+  /** Время источника, если используется последняя котировка. */
+  asOf?: string;
 }
 
 export interface GoldRubFact {
@@ -36,7 +38,7 @@ export interface GoldRubFact {
 }
 
 export interface GoldRubInput {
-  /** Точка дневного ряда золота: доллары за тройскую унцию и дата закрытия. */
+  /** Датированная цена золота в долларах за тройскую унцию. */
   gold: DatedValue | null;
   /** Кто опубликовал цену золота (подпись плитки мирового блока), если известен. */
   goldSource?: string | null;
@@ -49,8 +51,9 @@ export interface GoldRubInput {
 const NBSP = '\u00A0';
 
 function isIsoDate(value: unknown): value is string {
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
-    && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
 function fmt(value: number, digits: number): string {
@@ -87,6 +90,22 @@ export function pickGoldObservation(
   return { value: values[values.length - 1], date: dates[dates.length - 1] };
 }
 
+/** Последняя цена из той же плитки золота; время берём у источника, не из кэша. */
+export function pickCurrentGoldQuote(
+  asset: { price?: string | null; asOf?: string | null; sourceLabel?: string | null } | null | undefined,
+): DatedValue | null {
+  if (!asset?.sourceLabel?.trim() || typeof asset.price !== 'string' || typeof asset.asOf !== 'string') return null;
+  const text = asset.price.trim();
+  // Формат цены писателя: $3,657.88. Не принимаем произвольный текст как число.
+  if (!/^\$?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(text)) return null;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(asset.asOf) || !isIsoDate(asset.asOf.slice(0, 10))) return null;
+  const time = Date.parse(asset.asOf);
+  const value = Number(text.replace(/[$,]/g, ''));
+  if (!Number.isFinite(time) || !Number.isFinite(value) || value <= 0) return null;
+  const asOf = new Date(time).toISOString();
+  return { value, date: asOf.slice(0, 10), asOf };
+}
+
 /** Из двух опубликованных чисел — рублей за грамм; без любого слагаемого — null. */
 export function buildGoldRub(input: GoldRubInput): GoldRubFact | null {
   const { gold, usdRub, usdRubDate } = input;
@@ -96,10 +115,12 @@ export function buildGoldRub(input: GoldRubInput): GoldRubFact | null {
   const rubPerGram = (gold.value / GRAMS_PER_TROY_OUNCE) * usdRub;
   if (!Number.isFinite(rubPerGram) || rubPerGram <= 0) return null;
 
-  // Подпись источника вроде «GoldPrice.dev · XAU/USD spot, задержка 15 минут»:
-  // для формулы нужно только имя.
-  const source = (input.goldSource ?? '').split('·')[0].trim();
-  const goldLabel = `закрытие ${ruDate(gold.date)}${source ? `, ${source}` : ''}`;
+  // Время провайдера может означать расчёт/кэш, не время сделки.
+  const stamp = gold.asOf && Number.isFinite(Date.parse(gold.asOf))
+    ? new Date(gold.asOf).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'
+    : `${ruDate(gold.date)} (дневное наблюдение, не официальный close)`;
+  const sourceNote = input.goldSource?.trim() ? `, ${input.goldSource.trim()}` : '';
+  const goldLabel = `цена источника на ${stamp}${sourceNote}`;
   const sameDate = gold.date === usdRubDate;
   return {
     rubPerGram,

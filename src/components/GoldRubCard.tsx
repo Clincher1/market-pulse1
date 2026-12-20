@@ -33,9 +33,9 @@ export default function GoldRubCard({ fact, goldSource = null }: { fact: GoldRub
               <>
                 {' '}(<a href="https://goldprice.dev/" target="_blank" rel="noreferrer noopener" data-testid="goldprice-attribution">GoldPrice.dev</a>)
               </>
-            ) : null} пересчитана в рубли по
-            официальному курсу; в банке или ювелирном магазине грамм стоит дороже на
-            премию и НДС, и сайт эту разницу не оценивает.
+            ) : null} пересчитана в рубли по официальному курсу. Время цены — отметка
+            поставщика, не обязательно время сделки; в банке или магазине цена может
+            отличаться из-за наценки и налогов.
           </div>
         </div>
       </div>

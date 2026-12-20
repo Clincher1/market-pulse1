@@ -5,6 +5,7 @@ import {
   GRAMS_PER_TROY_OUNCE,
   buildGoldRub,
   pickGoldObservation,
+  pickCurrentGoldQuote,
   ruDate,
 } from '../src/lib/goldRub.ts';
 
@@ -40,7 +41,7 @@ test('грамм в рублях = ($/унц. ÷ 31,1035 г) × курс; фор
   assert.equal(fact.sameDate, false);
   assert.equal(
     plain(fact.basis),
-    'золото — закрытие 06.12.2026, GoldPrice.dev; курс — официальный курс Банка России на 05.12.2026. Даты не совпадают: сайт не подгоняет наблюдения друг под друга',
+    'золото — цена источника на 06.12.2026 (дневное наблюдение, не официальный close), GoldPrice.dev · XAU/USD spot, задержка 15 минут; курс — официальный курс Банка России на 05.12.2026. Даты не совпадают: сайт не подгоняет наблюдения друг под друга',
   );
 });
 
@@ -50,7 +51,7 @@ test('если в ряду золота есть закрытие на дату 
   const fact = buildGoldRub({ gold: observation, usdRub: 83.3782, usdRubDate: '2026-12-05' });
   assert.ok(fact);
   assert.equal(fact.sameDate, true);
-  assert.equal(plain(fact.basis), 'золото — закрытие 05.12.2026; курс — официальный курс Банка России на 05.12.2026');
+  assert.equal(plain(fact.basis), 'золото — цена источника на 05.12.2026 (дневное наблюдение, не официальный close); курс — официальный курс Банка России на 05.12.2026');
   assert.equal(Math.round(fact.rubPerGram * 100) / 100, Math.round(((3800.02 / 31.1034768) * 83.3782) * 100) / 100);
 });
 
@@ -87,9 +88,28 @@ test('без любого слагаемого строка не считает�
 test('подпись источника золота необязательна: без неё basis называет только закрытие и банк', () => {
   const fact = buildGoldRub({ gold: { value: 3809.59, date: '2026-12-06' }, usdRub: 83.3782, usdRubDate: '2026-12-06' });
   assert.ok(fact);
-  assert.equal(plain(fact.basis), 'золото — закрытие 06.12.2026; курс — официальный курс Банка России на 06.12.2026');
+  assert.equal(plain(fact.basis), 'золото — цена источника на 06.12.2026 (дневное наблюдение, не официальный close); курс — официальный курс Банка России на 06.12.2026');
 });
 
 test('дата в подписи — день.месяц.год, как на плитках курсов', () => {
   assert.equal(ruDate('2026-12-05'), '05.12.2026');
+});
+
+test('расчёт использует последнюю цену золота с источником и временем, а не старый дневной ряд', () => {
+  const asset = { price: '$3,657.88', asOf: '2026-12-18T22:08:00.574Z', sourceLabel: 'GoldPrice.dev · XAU/USD spot, задержка 15 минут', sparkline: [3694.19], sparkDates: ['2026-12-17'] };
+  const gold = pickCurrentGoldQuote(asset);
+  assert.deepEqual(gold, { value: 3657.88, date: '2026-12-18', asOf: '2026-12-18T22:08:00.574Z' });
+  const fact = buildGoldRub({ gold, goldSource: asset.sourceLabel, usdRub: 83.4458, usdRubDate: '2026-12-19' });
+  assert.match(plain(fact.formula), /3 657,88/);
+  assert.match(fact.basis, /2026-12-18 22:08 UTC/);
+  assert.match(fact.basis, /задержка 15 минут/);
+  assert.doesNotMatch(fact.basis, /закрытие/);
+  assert.ok(Math.abs(fact.rubPerGram - 3657.88 / 31.1034768 * 83.4458) < 1e-8);
+});
+
+test('без цены, точного времени или источника расчёт из текущей котировки не строится', () => {
+  const valid = { price: '$3,657.88', asOf: '2026-12-18T22:08:00Z', sourceLabel: 'GoldPrice.dev' };
+  for (const change of [{ price: '—' }, { price: '$3,65oops' }, { price: '$0' }, { asOf: null }, { asOf: '2026-02-30T00:00:00Z' }, { asOf: '2026-12-18' }, { sourceLabel: null }]) {
+    assert.equal(pickCurrentGoldQuote({ ...valid, ...change }), null);
+  }
 });
