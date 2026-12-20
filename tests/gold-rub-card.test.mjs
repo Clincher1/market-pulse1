@@ -76,31 +76,32 @@ after(async () => { await rm(dir, { recursive: true, force: true }); });
 const plain = (text) => String(text ?? '').replaceAll('\u00A0', ' ');
 
 test('карточка «золото в рублях» — расчёт сайта: формула, обе даты, метка «не биржевая котировка»', async () => {
-  // В ряду золота есть закрытие на дату курса — берётся оно, даты совпадают.
+  // Дневной ряд содержит старую точку на дату курса; берём последнюю датированную цену.
   await mount({ assets: [GOLD], markets: [cbr('usd-rub', 'USD/RUB', 83.3782, '2026-12-05'), cbr('eur-rub', 'EUR/RUB', 90.2736, '2026-12-05')] });
   const card = container.querySelector('[data-testid="gold-rub-card"]');
   assert.ok(card, 'карточка должна быть, когда есть курс ЦБ и датированное закрытие золота');
   const text = plain(card.textContent);
   assert.match(text, /расчёт сайта/i);
   assert.match(text, /не биржевая котировка/);
-  const expected = (3800.02 / 31.1034768) * 83.3782;
+  const expected = (3758.9 / 31.1034768) * 83.3782;
   assert.ok(text.includes(`${expected.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replaceAll('\u00A0', ' ')} ₽/г`), text);
-  assert.ok(text.includes('3 800,02 $/унц. ÷ 31,1035 г/унц. × 83,3782 ₽/$'), text);
-  assert.ok(text.includes('золото — закрытие 05.12.2026, GoldPrice.dev; курс — официальный курс Банка России на 05.12.2026'), text);
-  assert.doesNotMatch(text, /Даты не совпадают/);
+  assert.ok(text.includes('3 758,90 $/унц. ÷ 31,1035 г/унц. × 83,3782 ₽/$'), text);
+  assert.ok(text.includes('цена источника на 2026-12-07 12:55 UTC, GoldPrice.dev'), text);
+  assert.match(text, /задержка 15 минут/);
+  assert.match(text, /Даты не совпадают/);
   assert.doesNotMatch(text, /мосбирж|imoex|rgbi/i);
   // Free-тариф GoldPrice.dev: рядом с расчётом стоит видимая ссылка-кредит.
   assert.ok(card.querySelector('a[href="https://goldprice.dev/"]'), 'ссылка-кредит GoldPrice.dev');
 });
 
-test('нет закрытия на дату курса — берётся последнее, а расхождение дат названо прямо', async () => {
+test('отсутствие точки истории не подменяет последнюю цену золота', async () => {
   const gold = { ...GOLD, sparkline: [3784.11, 3812.4, 3809.59], sparkDates: ['2026-12-03', '2026-12-04', '2026-12-06'] };
   await mount({ assets: [gold], markets: [cbr('usd-rub', 'USD/RUB', 83.3782, '2026-12-05')] });
   const card = container.querySelector('[data-testid="gold-rub-card"]');
   assert.ok(card);
   const text = plain(card.textContent);
-  assert.ok(text.includes('3 809,59 $/унц.'), text);
-  assert.ok(text.includes('закрытие 06.12.2026, GoldPrice.dev'), text);
+  assert.ok(text.includes('3 758,90 $/унц.'), text);
+  assert.ok(text.includes('цена источника на 2026-12-07 12:55 UTC, GoldPrice.dev'), text);
   assert.ok(text.includes('Даты не совпадают: сайт не подгоняет наблюдения друг под друга'), text);
 });
 
@@ -111,6 +112,6 @@ test('резервная заглушка мирового блока («—») 
   await mount({ assets: [GOLD], markets: [cbr('eur-rub', 'EUR/RUB', 90.2736, '2026-12-05')] });
   assert.equal(container.querySelector('[data-testid="gold-rub-card"]'), null, 'без официального курса USD строки нет');
   await cleanup();
-  await mount({ assets: [{ ...GOLD, sparkline: [], sparkDates: null }], markets: [cbr('usd-rub', 'USD/RUB', 83.3782, '2026-12-05')] });
-  assert.equal(container.querySelector('[data-testid="gold-rub-card"]'), null, 'без датированного закрытия золота строки нет');
+  await mount({ assets: [{ ...GOLD, asOf: null }], markets: [cbr('usd-rub', 'USD/RUB', 83.3782, '2026-12-05')] });
+  assert.equal(container.querySelector('[data-testid="gold-rub-card"]'), null, 'без времени котировки золота строки нет');
 });

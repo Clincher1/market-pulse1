@@ -21,7 +21,7 @@ import { formatPercent as formatPercentShared } from '@/lib/percent';
 import { startPolling } from '@/lib/polling';
 import { buildMoneySpreads } from '@/lib/spreads';
 import { formatObservationTimestamp } from '@/lib/dateDisplay.mjs';
-import { buildGoldRub, pickGoldObservation } from '@/lib/goldRub';
+import { buildGoldRub, pickCurrentGoldQuote } from '@/lib/goldRub';
 import { useLiveAssets } from '@/hooks/useLiveAssets';
 import {
   fetchRussiaInsights,
@@ -320,7 +320,7 @@ export default function RussiaBusiness() {
     const gold = assets.find((item) => item.id === 'gold');
     if (!gold || gold.price === '—') return null;
     return buildGoldRub({
-      gold: pickGoldObservation(gold, usd.asOf),
+      gold: pickCurrentGoldQuote(gold),
       goldSource: gold.sourceLabel ?? null,
       usdRub: usd.value,
       usdRubDate: usd.asOf?.slice(0, 10),
