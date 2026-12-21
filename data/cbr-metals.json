@@ -14,6 +14,15 @@
     "url": "https://www.cbr.ru/hd_base/metall/metall_base_new/"
   },
   "methodologyUrl": "https://www.cbr.ru/hd_base/metall/",
-  "retrievedAt": "2026-12-21T13:01:36.202Z",
-  "lastAttemptOn": "2026-12-21"
+  "retrievedAt": "2026-12-21T15:31:17.149Z",
+  "lastAttemptOn": "2026-12-21",
+  "next": {
+    "effectiveDate": "2026-12-22",
+    "values": {
+      "XAU": "9707.22",
+      "XAG": "113.78",
+      "XPT": "3509.6",
+      "XPD": "2419.01"
+    }
+  }
 }
