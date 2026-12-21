@@ -48,10 +48,11 @@ export const SOURCE_BUDGETS: Record<string, number> = {
   // Yahoo (фьючерс BZ=F, S&P 500) убран 12.2026 вместе с рядами; его бюджет здесь не нужен.
   eia: 60,
   kraken: 300,
-  'gold-api': 300,
+  'gold-api': 500,
+  'goldprice-dev': 90,
   coinbase: 300,
   binance: 300,
   twelve: 100,
-  ecb: 24,
+  ecb: 40,
   frankfurter: 24,
 };
