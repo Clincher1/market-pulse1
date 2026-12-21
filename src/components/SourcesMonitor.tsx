@@ -4,6 +4,7 @@ import { SOURCE_BUDGETS, fetchSlotSources, fetchSourceStates } from '@/data/sour
 import { fetchLiveAssets } from '@/data/liveAssets';
 import type { AssetData } from '@/data/marketTypes';
 import { formatObservationTimestamp } from '@/lib/dateDisplay.mjs';
+import { hasUnverifiedTradeTime } from '@/lib/asOf';
 import {
   isInternalSlot,
   groupSlotRows,
@@ -148,7 +149,7 @@ export default function SourcesMonitor() {
                     <div className="text-[11px] text-text-secondary">{primary?.why ?? 'нет включённого источника'}</div>
                     {actual && <div className="mt-[var(--space-1)] text-[11px] text-text-secondary">
                       Источник показанного значения: {actual.sourceLabel || 'не указан'}
-                      {actual.asOf ? ` · наблюдение ${formatObservationTimestamp(actual.asOf)}` : ' · дата не указана'}
+                      {actual.asOf ? ` · ${hasUnverifiedTradeTime(actual.id, actual.asOf) ? (actual.id === 'btc' ? 'получено сайтом, время сделки не подтверждено' : 'отметка поставщика, время сделки не подтверждено') : 'наблюдение'} ${formatObservationTimestamp(actual.asOf)}` : ' · дата не указана'}
                     </div>}
                     {backup.length > 0 && (
                       <div className="mt-[var(--space-1)] text-[11px] text-text-secondary">

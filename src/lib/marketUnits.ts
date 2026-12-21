@@ -7,6 +7,9 @@ export const WORLD_ASSET_UNITS: Record<string, string> = {
   'wti-cushing-eia': '$ за баррель',
   'henry-hub-eia': '$ за MMBtu',
   gold: '$ за тройскую унцию',
+  silver: '$ за тройскую унцию',
+  platinum: '$ за тройскую унцию',
+  palladium: '$ за тройскую унцию',
   btc: '$ за BTC',
 };
 

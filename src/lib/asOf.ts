@@ -237,3 +237,16 @@ export function freshnessTone(
   if (lag.startsWith('отстаёт')) return 'stale';
   return label.startsWith('на ') ? 'live' : 'closed';
 }
+
+/** The provider/cache timestamp is not evidence of the time of the last trade. */
+export function hasUnverifiedTradeTime(id: string, asOf?: string | null): boolean {
+  return ['gold', 'silver', 'platinum', 'palladium', 'btc'].includes(id)
+    && observationLabel(asOf).startsWith('на ');
+}
+
+/** Keep daily observations as dates; label intraday provider timestamps honestly. */
+export function assetObservationLabel(id: string, asOf?: string | null): string {
+  const label = observationLabel(asOf);
+  if (!hasUnverifiedTradeTime(id, asOf)) return label;
+  return `${id === 'btc' ? 'получено сайтом' : 'отметка поставщика'} ${label}`;
+}

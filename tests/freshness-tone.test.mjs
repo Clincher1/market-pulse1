@@ -35,3 +35,14 @@ test('future intraday observations and an invalid reference clock cannot be labe
   assert.equal(quoteTimestampUnverified('2026-12-02T00:00:00Z', now), true);
   assert.equal(quoteTimestampUnverified('2026-12-02T17:59:00.000Z', now), false);
 });
+
+test('provider and retrieval timestamps are not labelled as trade times', async () => {
+  const { assetObservationLabel, hasUnverifiedTradeTime } = await import('../src/lib/asOf.ts');
+  for (const id of ['gold', 'silver', 'platinum', 'palladium']) {
+    assert.match(assetObservationLabel(id, '2026-12-20T06:15:00Z'), /^отметка поставщика на /);
+    assert.equal(hasUnverifiedTradeTime(id, '2026-12-20T06:15:00Z'), true);
+    assert.equal(hasUnverifiedTradeTime(id, '2026-12-20'), false);
+  }
+  assert.match(assetObservationLabel('btc', '2026-12-20T06:15:00Z'), /^получено сайтом на /);
+  assert.match(assetObservationLabel('brent-spot-eia', '2026-12-15'), /^за /);
+});

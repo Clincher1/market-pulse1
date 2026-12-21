@@ -310,3 +310,14 @@ test('истёкшая пауза не считается паузой', () => {
   assert.equal(verdict.ok, true);
   assert.doesNotMatch(verdict.detail, /пауза/);
 });
+
+test('public source budgets stay in sync with actual gateway budgets', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const text = await readFile(new URL('../src/data/sourceMonitor.ts', import.meta.url), 'utf8');
+  for (const id of ['eia', 'kraken', 'gold-api', 'goldprice-dev', 'coinbase', 'binance', 'ecb', 'frankfurter']) {
+    const escaped = id.replaceAll('-', '\\-');
+    const match = text.match(new RegExp(`(?:'${escaped}'|\\b${escaped})\\s*:\\s*(\\d+)`));
+    assert.ok(match, `missing budget for ${id}`);
+    assert.equal(Number(match[1]), sourceSpec(id).dailyBudget, `${id} budget drift`);
+  }
+});
