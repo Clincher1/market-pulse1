@@ -47,3 +47,18 @@ test('GoldPrice.dev graph uses its own label and cannot export restricted points
   assert.ok(download?.disabled, 'GoldPrice.dev CSV должен быть недоступен');
  } finally { await act(async () => root.unmount()); dom.window.close(); delete globalThis.window; delete globalThis.document; }
 });
+
+test('silver tile reports provider timestamp, not a fresh trade', async () => {
+ const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://example.test' });
+ globalThis.window = dom.window; globalThis.document = dom.window.document; globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+ const root = createRoot(document.getElementById('root'));
+ try {
+  const asOf = new Date(Date.now() - 60_000).toISOString();
+  await act(async () => root.render(React.createElement(Component, { assets: [{ id: 'silver', name: 'Silver', price: '$42.50', change: 0, sparkline: [42,42.5], sparkDates: ['2026-12-18','2026-12-19'], asOf, sourceLabel: 'gold-api.com' }], loading: false, fallbackAssetIds: [] })));
+  const tile = [...document.querySelectorAll('button')].find(b => b.textContent.includes('Silver'));
+  assert.match(tile.textContent, /отметка поставщика/);
+  assert.match(tile.getAttribute('title'), /Время последней сделки не подтверждено/);
+  assert.equal(tile.querySelector('[data-freshness]').getAttribute('data-freshness'), 'closed');
+  assert.match(tile.querySelector('[data-freshness]').getAttribute('title'), /не доказывает свежесть рынка/);
+ } finally { await act(async () => root.unmount()); dom.window.close(); delete globalThis.window; delete globalThis.document; }
+});

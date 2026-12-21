@@ -168,7 +168,7 @@ function renderSnapshot() {
           <h2 id="static-snapshot-title">Статический снимок данных</h2>
           ${revisionWarning}
           <p>Снимок содержит данные, доступные при выгрузке; дата каждого наблюдения может быть раньше.
-          Это не котировки в реальном времени.</p>
+          Это не котировки в реальном времени. Для металлов время — отметка поставщика, а не подтверждённое время последней сделки.</p>
           <p>Снимок выгружен:
             <time datetime="${escape(snapshot.exportedAt)}">${escape(formatObservationTimestamp(snapshot.exportedAt))}</time>.
             Данные могут поступать с задержкой.</p>

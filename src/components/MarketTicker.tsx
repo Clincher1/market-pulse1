@@ -1,6 +1,6 @@
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import { useLiveAssets } from '@/hooks/useLiveAssets';
-import { observationLabel } from '@/lib/asOf';
+import { assetObservationLabel } from '@/lib/asOf';
 import { formatPercent } from '@/lib/percent';
 import { formatPriceText } from '@/lib/price';
 
@@ -49,7 +49,7 @@ export default function MarketTicker() {
               : direction === 'down'
                 ? 'text-negative'
                 : 'text-text-secondary';
-          const stamp = missing ? 'нет данных' : observationLabel(asset.asOf);
+          const stamp = missing ? 'нет данных' : assetObservationLabel(asset.id, asset.asOf);
 
           return (
             <li

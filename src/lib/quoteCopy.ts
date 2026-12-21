@@ -2,6 +2,7 @@ import type { AssetData } from '@/data/marketTypes';
 import { WORLD_ASSET_UNITS } from './marketUnits';
 import { formatPriceText } from './price';
 import { validDate } from './marketDesk';
+import { hasUnverifiedTradeTime } from './asOf';
 import { formatObservationTimestamp } from './dateDisplay.mjs';
 
 /** Copy an observation, never the cache refresh time or a fabricated fallback. */
@@ -22,7 +23,9 @@ export function quoteCopyText(asset: AssetData, sourceUrl: string, unavailable =
     asset.name,
     `Значение: ${formatPriceText(asset.price)}`,
     `Единица: ${unit}`,
-    `Дата наблюдения${asOf.length === 10 ? '' : ' и время (UTC)'}: ${displayedAsOf}`,
+    hasUnverifiedTradeTime(asset.id, asOf)
+      ? `${asset.id === 'btc' ? 'Время получения сайтом' : 'Время отметки поставщика'} (UTC): ${displayedAsOf}; время последней сделки не подтверждено`
+      : `Дата наблюдения${asOf.length === 10 ? '' : ' и время (UTC)'}: ${displayedAsOf}`,
     `Источник: ${asset.sourceLabel}`,
     `Ссылка источника: ${sourceUrl}`,
     'Market Pulse · сохранённое наблюдение, не обещание цены прямо сейчас.',

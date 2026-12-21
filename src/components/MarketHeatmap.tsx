@@ -9,7 +9,7 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
-import { freshnessTone, isGoldSpotMarketClosed, moscowClock, observationLabel, observationLagLabel, quoteTimestampUnverified } from "@/lib/asOf";
+import { assetObservationLabel, freshnessTone, hasUnverifiedTradeTime, isGoldSpotMarketClosed, moscowClock, observationLagLabel, quoteTimestampUnverified } from "@/lib/asOf";
 import FreshnessDot from "./FreshnessDot";
 import { formatCapPercent, formatPercent } from "@/lib/percent";
 import { formatPriceText } from "@/lib/price";
@@ -433,7 +433,8 @@ function HeatTile({
     : change > 0
       ? TrendingUp
       : TrendingDown;
-  const observed = observationLabel(asset.asOf);
+  const observed = assetObservationLabel(asset.id, asset.asOf);
+  const unknownTradeTime = hasUnverifiedTradeTime(asset.id, asset.asOf);
   const asOf = moscowClock(asset.updatedAt);
   // Match the quote-age budgets used by the backend data contract (daily series —
   // the EIA Brent spot, the ECB reference rate — have no minute budget: their
@@ -466,7 +467,7 @@ function HeatTile({
     `${asset.name}: ${formatPriceText(asset.price)}` +
     // Если источник сказал, на какой момент верна цена, показываем именно это.
     // Если нет — только время записи в кэш, и тогда «обновлено», а не «на».
-    (observed ? `, цена ${observed}` : isEiaDaily ? ", дата наблюдения неизвестна" : asOf ? `, обновлено ${asOf} МСК` : "") +
+    (observed ? `, ${unknownTradeTime ? observed : `цена ${observed}`}` : isEiaDaily ? ", дата наблюдения неизвестна" : asOf ? `, обновлено ${asOf} МСК` : "") +
     `, изменение за горизонт «${horizon.label}» ` +
     `(${horizon.id === "day" ? (asset.id === 'gold' ? "к последнему нашему наблюдению завершённых UTC-суток" : "цена к предыдущему закрытию; не ход между двумя точками графика") : `${intervals} ${observationsWord(intervals)} источника`}): ` +
     `${horizonChangeValue === null ? "недостаточно данных" : formatChange(change)}. ` +
@@ -477,7 +478,7 @@ function HeatTile({
     observationLagText +
     (isEiaDaily ? " Дневное наблюдение EIA с задержкой, не текущая цена." : "") +
     (goldMarketClosed === true ? " Рынок золота закрыт по расписанию; показана последняя известная котировка." : "") +
-    (quoteTimeUnverified ? " Внимание: время котировки не подтверждено (отсутствует, некорректно или находится в будущем)." : quoteStale ? " Внимание: момент котировки старше допустимого интервала." : "") +
+    (quoteTimeUnverified ? " Внимание: временная отметка отсутствует, некорректна или находится в будущем." : unknownTradeTime ? ` Время последней сделки не подтверждено; отметка не доказывает свежесть рынка.${quoteStale ? " Отметка старше допустимого интервала." : ""}` : quoteStale ? " Внимание: момент котировки старше допустимого интервала." : "") +
     (isFallback
       ? " Внимание: свежая цена для этой плитки не получена, поэтому цена и изменение не показаны."
       : "");
@@ -553,7 +554,7 @@ function HeatTile({
 
         {!isFallback && (
           <div className="mt-[var(--space-1)] flex flex-wrap items-center gap-x-[var(--space-1)] gap-y-[var(--space-1)] text-[11px] font-medium text-text-muted">
-            <FreshnessDot asOf={asset.asOf} maxAgeMinutes={quoteMaxAgeMinutes} marketClosed={goldMarketClosed === true} />
+            <FreshnessDot asOf={asset.asOf} maxAgeMinutes={quoteMaxAgeMinutes} marketClosed={goldMarketClosed === true} timestampIsNotTradeTime={unknownTradeTime} />
             {goldpriceAttribution ? (
               // Видимая ссылка на goldprice.dev рядом с котировкой — условие
               // коммерческого показа на бесплатном тарифе GoldPrice.dev.
@@ -1163,7 +1164,7 @@ function AssetPanel({
               <span className="text-text-secondary">
                 {" "}
                 (
-                {observationLabel(asset.asOf) ||
+                {assetObservationLabel(asset.id, asset.asOf) ||
                   (['brent-spot-eia', 'wti-cushing-eia', 'henry-hub-eia'].includes(asset.id) ? 'дата наблюдения неизвестна' : `обновлено ${moscowClock(asset.updatedAt)} МСК`)}
                 )
                 {/* Кто ответил за число. Источник слота выбирается вручную,
@@ -1766,7 +1767,7 @@ export default function MarketHeatmap({
           <span>Цвет показывает направление и силу изменения; процент — точное значение.</span>
         </div>
         <p className="freshness-legend">
-          Точка перед источником: зелёная — свежая котировка; серая — дневное закрытие или время котировки не подтверждено; янтарная — котировка старше допустимого интервала или дата отстаёт на день и более.
+          Точка перед источником: зелёная — свежая котировка; серая — дневное наблюдение или время сделки не подтверждено; янтарная — котировка старше допустимого интервала или дата отстаёт на день и более.
         </p>
         <p className="mt-[var(--space-2)] text-xs leading-relaxed text-text-secondary">
           {paletteId === "colorblind"

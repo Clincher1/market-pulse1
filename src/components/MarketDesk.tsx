@@ -6,7 +6,7 @@ import { fetchRussiaInsightsShared, type RussiaMarketIndicator } from '@/data/ru
 import type { AssetData } from '@/data/marketTypes';
 import { assetObservations, compareAssets, dateLabel, DESK_ASSET_IDS, DESK_UNITS, deskValue, latestMove, validDate } from '@/lib/marketDesk';
 import { formatPercent } from '@/lib/percent';
-import { cbrNoPublicationExpected, observationLabel, observationLagLabel } from '@/lib/asOf';
+import { assetObservationLabel, cbrNoPublicationExpected, hasUnverifiedTradeTime, observationLagLabel } from '@/lib/asOf';
 import FreshnessDot from './FreshnessDot';
 import { formatPriceText } from '@/lib/price';
 import { niceTicks, formatTick, tickStep } from '@/lib/chartAxis';
@@ -61,12 +61,12 @@ function MinuteSummary({ assets }: { assets: AssetData[] }) {
           <p className="market-desk__muted">{deskValue(world.first)} → {deskValue(world.last)} {DESK_UNITS[world.asset.id]}</p>
           <p>{dateLabel(world.from)} → {dateLabel(world.till)}</p>
           {['brent-spot-eia', 'wti-cushing-eia', 'henry-hub-eia'].includes(world.asset.id) && <p className="eia-delay-note">Дневные данные EIA с задержкой, не текущая цена.</p>}
-          <p className="market-desk__muted market-source"><FreshnessDot asOf={world.asset.asOf} />{world.asset.sourceLabel || 'Источник не указан в кэше'} · два последних датированных наблюдения · (последнее / предыдущее − 1) × 100 %</p>
+          <p className="market-desk__muted market-source"><FreshnessDot asOf={world.asset.asOf} timestampIsNotTradeTime={hasUnverifiedTradeTime(world.asset.id, world.asset.asOf)} />{world.asset.sourceLabel || 'Источник не указан в кэше'} · два последних датированных наблюдения · (последнее / предыдущее − 1) × 100 %</p>
         </> : <p>Датированное изменение пока недоступно. Смотрите состояние загрузки ниже.</p>}
         <a href="/world">Котировки и сравнение <ArrowUpRight size={14} aria-hidden="true" /></a>
       </article>
     </div>
-    <p className="freshness-legend">Точка перед источником: зелёная — live-котировка; серая — дневное закрытие или день без публикации по календарю источника; янтарная — дата отстаёт на день и более.</p>
+    <p className="freshness-legend">Точка перед источником: зелёная — свежая котировка; серая — дневное наблюдение, день без публикации или время сделки не подтверждено; янтарная — дата отстаёт на день и более.</p>
   </section>;
 }
 
@@ -177,7 +177,7 @@ export default function MarketDesk({ summary = false }: { summary?: boolean }) {
             <p className="desk-price">{unavailable ? '—' : formatPriceText(asset.price)}</p>
             {id === 'brent-spot-eia' && !unavailable && <p className="eia-delay-note">Дневное наблюдение EIA с задержкой, не текущая цена.</p>}
             {move ? <><strong>{formatPercent(move.change)}</strong><p className="market-desk__muted">Ряд: {deskValue(move.first)} → {deskValue(move.last)} {DESK_UNITS[id]}</p><p className="market-desk__muted">{dateLabel(move.from)} → {dateLabel(move.till)}</p></> : <p className="market-desk__muted">Датированное изменение недоступно</p>}
-            <p className="market-desk__muted">{unavailable ? 'Котировка не получена' : `${asset.sourceLabel || 'Источник не указан'} · ${observationLabel(asset.asOf) || 'Дата цены неизвестна'}`}</p>
+            <p className="market-desk__muted">{unavailable ? 'Котировка не получена' : `${asset.sourceLabel || 'Источник не указан'} · ${assetObservationLabel(asset.id, asset.asOf) || 'Дата цены неизвестна'}`}</p>
             {!unavailable && <p className="market-desk__muted">{observationLagLabel(asset.asOf)}</p>}
           </article>;
         })}

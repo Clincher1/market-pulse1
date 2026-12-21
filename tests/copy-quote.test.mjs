@@ -59,3 +59,11 @@ test('missing Clipboard API also provides manual copy; changed observation clear
   assert.equal(document.querySelector('textarea'), null);
   assert.equal(document.querySelector('[role="status"]').textContent, '');
 });
+
+test('copied precious-metal timestamps do not claim to be trade times', () => {
+  const quote = { ...asset, id: 'silver', name: 'Silver', asOf: '2026-12-20T06:15:00Z', sourceLabel: 'gold-api.com' };
+  const text = quoteCopyText(quote, 'https://gold-api.com/');
+  assert.match(text, /Время отметки поставщика/);
+  assert.match(text, /время последней сделки не подтверждено/);
+  assert.doesNotMatch(text, /Дата наблюдения и время/);
+});

@@ -553,7 +553,7 @@ export function freshnessVerdict(
     note:
       age === null
         ? `${contract.id}: даты наблюдения нет, а ${asOfMeaning(contract.asOfKind)} обязателен`
-        : `${contract.id}: ${hours} ч (${asOfMeaning(contract.asOfKind)}), допустимо ${allowedHours} ч`,
+        : `${contract.id}: ${hours} ч (${['gold', 'silver', 'platinum', 'palladium'].includes(contract.id) ? 'отметка поставщика, не время сделки' : contract.id === 'btc' ? 'время получения, не время сделки' : asOfMeaning(contract.asOfKind)}), допустимо ${allowedHours} ч`,
   };
 }
 
@@ -632,7 +632,7 @@ export function quoteLagVerdict(
       ok: true,
       ageMinutes: age,
       allowedMinutes: contract.quoteLagMinutes,
-      note: `${contract.id}: рынок закрыт, отставание ${age === null ? '—' : `${String(Math.round(age / 6) / 10).replace('.', ',')} ч`} допустимо`,
+      note: `${contract.id}: рынок закрыт по расписанию, возраст отметки ${age === null ? '—' : `${String(Math.round(age / 6) / 10).replace('.', ',')} ч`}; время сделки не подтверждено`,
     };
   }
   const ok = age !== null && age <= contract.quoteLagMinutes;
@@ -649,6 +649,6 @@ export function quoteLagVerdict(
     note:
       age === null
         ? `${contract.id}: рынок открыт, а даты наблюдения нет`
-        : `${contract.id}: рынок открыт, цена отстала на ${hours} ч, допустимо ${contract.quoteLagMinutes} мин`,
+        : `${contract.id}: рынок открыт по расписанию, возраст отметки ${hours} ч, допустимо ${contract.quoteLagMinutes} мин; время сделки не подтверждено`,
   };
 }

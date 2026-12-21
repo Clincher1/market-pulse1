@@ -209,7 +209,7 @@ test('свежесть: у каждого ряда свой порог, а не 
   assert.equal(gold.ok, true);
   assert.equal(gold.ageMinutes, 11 * 60);
   assert.equal(gold.allowedMinutes, 72 * 60);
-  assert.match(gold.note, /момент котировки/);
+  assert.match(gold.note, /отметка поставщика, не время сделки/);
   // Курс ЕЦБ: сутки — норма, порог трое суток.
   assert.equal(freshnessVerdict({ id: 'usd-eur', as_of: '2026-11-10T00:00:00Z' }, now).ok, true);
   // Спот EIA публикуется с отставанием около недели: пять дней — норма...
@@ -321,7 +321,7 @@ test('задержка: на открытом рынке одиннадцать 
   assert.equal(gold.applicable, true);
   assert.equal(gold.open, true);
   assert.equal(gold.ok, false);
-  assert.match(gold.note, /отстала на 10,8 ч/);
+  assert.match(gold.note, /возраст отметки 10,8 ч/);
 });
 
 test('задержка: свежая котировка проходит, ряд без «сейчас» не проверяется', () => {
@@ -493,4 +493,14 @@ test('gold history failure does not force a restricted fallback', async () => {
   const source = await readFile(new URL('../supabase/functions/update-assets/index.ts', import.meta.url), 'utf8');
   assert.match(source, /live price valid; observed history unavailable/);
   assert.doesNotMatch(source, /storedGoldHistory|fetchGoldSeries/);
+});
+test('selfcheck reports provider/retrieval age rather than claiming recent trades', () => {
+  const now = new Date('2026-12-21T10:00:00Z');
+  for (const id of ['gold', 'silver', 'platinum', 'palladium', 'btc']) {
+    const row = { id, as_of: '2026-12-21T09:50:00Z' };
+    assert.match(quoteLagVerdict(row, now).note, /возраст отметки/);
+    assert.match(quoteLagVerdict(row, now).note, /время сделки не подтверждено/);
+    assert.doesNotMatch(quoteLagVerdict(row, now).note, /цена отстала/);
+    assert.match(freshnessVerdict(row, now).note, /не время сделки/);
+  }
 });
