@@ -91,3 +91,7 @@ verify_jwt = false
 # Cron target: no gateway JWT, x-cron-secret checked in code (BIS policy rates).
 [functions.update-policy-rates]
 verify_jwt = false
+
+# Backup fallback: protected by x-cron-secret inside the function.
+[functions.dispatch-backup-workflow]
+verify_jwt = false
