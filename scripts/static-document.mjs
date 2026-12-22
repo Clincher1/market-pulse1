@@ -202,14 +202,13 @@ function renderSnapshot() {
 
 // Справочный блок учётных цен ЦБ РФ рядом со снимком. Файл может отсутствовать
 // (например, до первого прогона обновления) — тогда блока нет, страница цела.
-function renderCbrMetals() {
+function renderCbrMetals({ document: inputDocument, now = new Date() } = {}) {
   let document;
   try {
-    document = validateCbrMetalsDocument(JSON.parse(readFileSync(new URL('../data/cbr-metals.json', import.meta.url), 'utf8')));
+    document = validateCbrMetalsDocument(inputDocument ?? JSON.parse(readFileSync(new URL('../data/cbr-metals.json', import.meta.url), 'utf8')));
   } catch {
     return '';
   }
-  const now = new Date();
   const effective = effectiveCbrMetals(document, now);
   const effectiveLabel = snapshotDateLabel(effective.effectiveDate);
   const stale = cbrMetalsIsStale(effective, now);
@@ -315,7 +314,7 @@ export function notFoundDocument(html) {
     </div>`);
 }
 
-export function staticDocument(route) {
+export function staticDocument(route, { cbrMetals } = {}) {
   const page = routes[route];
   if (!page) throw new Error(`Unknown public route: ${route}`);
   // «Память рынка» и «Состояние системы» — отдельные страницы без пункта в основной
@@ -334,7 +333,7 @@ export function staticDocument(route) {
         <h1>${escape(page.title)}</h1>
         <p>${escape(descriptions[page.key])}</p>
         ${route === '' ? `<p class="initial-document__access"><strong>Сайт открывается с территории России только через VPN.</strong> Адрес размещён на Vercel и из российских сетей не отвечает — это ограничение хостинга, а не сбой данных. Включите VPN, чтобы загрузились снимок, графики и учётные цены ЦБ.</p>` : ''}
-        ${route === '' ? `${renderSnapshot()}${renderCbrMetals()}` : ''}
+        ${route === '' ? `${renderSnapshot()}${renderCbrMetals(cbrMetals)}` : ''}
         ${route === 'about' ? renderMethodology() : ''}
         <section aria-labelledby="initial-sources">
           <h2 id="initial-sources">Откуда берутся данные?</h2>
@@ -358,10 +357,10 @@ export function staticDocument(route) {
     </div>`;
 }
 
-export function addStaticDocument(html, route) {
+export function addStaticDocument(html, route, options) {
   if (!/<div id="root"><\/div>/.test(html)) {
     throw new Error('Expected one empty React root before inserting the initial document');
   }
-  return html.replace('<div id="root"></div>', () => `<div id="root">${staticDocument(route)}</div>`)
+  return html.replace('<div id="root"></div>', () => `<div id="root">${staticDocument(route, options)}</div>`)
     .replace('</head>', () => `  <script type="application/ld+json">${websiteJsonLd}</script>\n${route === '' ? `  <script type="application/ld+json">${snapshotJsonLd()}</script>\n` : ''}  </head>`);
 }

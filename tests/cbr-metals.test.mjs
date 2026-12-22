@@ -237,17 +237,38 @@ test('Обновление: --force игнорирует дневную очер
 });
 
 test('Статическая страница показывает блок учётных цен со ссылкой на ЦБ РФ', () => {
-  const html = addStaticDocument('<div id="root"></div>', '');
+  const html = addStaticDocument('<div id="root"></div>', '', {
+    cbrMetals: { document: pinnedDocument, now: new Date('2026-12-09T12:00:00Z') },
+  });
   assert.match(html, /id="cbr-metals-title"/);
   for (const metal of CBR_METALS) {
     assert.match(html, new RegExp(`${metal.ticker} — ${metal.instrument}`));
   }
-  // Страница собирается из рабочего файла, поэтому дата берётся из него.
-  assert.match(html, new RegExp(repositoryDocument.effectiveDate));
+  assert.match(html, /datetime="2026-12-09"/);
   assert.match(html, /Учётные цены на аффинированные драгоценные металлы, ₽\/г/);
   assert.ok(html.includes(CBR_METALS_SOURCE.url));
   assert.ok(html.includes(CBR_METALS_SOURCE.methodologyUrl));
   assert.match(html, /не инвестиционная рекомендация/);
+});
+
+test('Статическая таблица переключает цены ЦБ ровно в полночь Москвы', () => {
+  const document = { ...pinnedDocument, next: {
+    effectiveDate: '2026-12-10',
+    values: { XAU: '10100.55', XAG: '124.1', XPT: '3670.2', XPD: '2580.4' },
+  } };
+  const render = now => addStaticDocument('<div id="root"></div>', '', {
+    cbrMetals: { document, now: new Date(now) },
+  }).match(/<section class="cbr-metals"[\s\S]*?<\/section>/)[0];
+  const before = render('2026-12-09T20:59:59Z');
+  const after = render('2026-12-09T21:00:00Z');
+  assert.match(before, /<time datetime="2026-12-09">/);
+  assert.match(before, /они вступят в силу в указанную дату/i);
+  assert.match(after, /<time datetime="2026-12-10">/);
+  assert.doesNotMatch(after, /<time datetime="2026-12-09">/);
+  assert.doesNotMatch(after, /они вступят в силу в указанную дату/i);
+  // Verify values as well as dates; spaces in Russian thousands groups vary by runtime.
+  assert.match(before.replace(/[\s\u00a0\u202f]/g, ''), /10192,08/);
+  assert.match(after.replace(/[\s\u00a0\u202f]/g, ''), /10100,55/);
 });
 
 
